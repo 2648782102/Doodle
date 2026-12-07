@@ -11,6 +11,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import { buildBoardModelContext } from "../../../board/view/app-context.js";
 import { diffBoardItems, isEmptyDiff } from "../../../board/model/diff.js";
 import { showConnectedNotice, showConnectionNotice, showError } from "./banner.js";
+import { bindNotifyButton } from "./notify-button.js";
 import type { BoardCache } from "./board-cache.js";
 import { RECONNECT_COPY, connectBoardUpdates } from "./reconnect.js";
 import type { SyncChannel } from "./sync-state.js";
@@ -155,6 +156,17 @@ export function createBoardTransport(options: {
   let activeMcpApp: McpAppFallback | null = null;
   let publishedRevision = -1;
   let lastPublishedSnapshot: BoardSnapshot | null = null;
+  /**
+   * The board when this page opened, then the board at the last successful send.
+   *
+   * Publishing model context moves `lastPublishedSnapshot` on every edit, which
+   * would make the button's delta empty. This baseline moves only when the
+   * person actually delivers a message.
+   */
+  let notifyBaseline: BoardSnapshot | null = null;
+  const ensureNotifyBaseline = (snapshot: BoardSnapshot) => {
+    if (!notifyBaseline) notifyBaseline = snapshot;
+  };
 
   /**
    * Remember every snapshot that came back from the board.
@@ -179,12 +191,14 @@ export function createBoardTransport(options: {
         throw new Error("Invalid board snapshot from host");
       }
       remember(data);
+      ensureNotifyBaseline(data);
       return data;
     }
     const response = await fetch("/api/board");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json() as BoardSnapshot;
     remember(data);
+    ensureNotifyBaseline(data);
     return data;
   };
 
@@ -289,41 +303,37 @@ export function createBoardTransport(options: {
   ): void => {
     const button = document.querySelector<HTMLButtonElement>("#doodleNotifyAgent");
     if (!button) return;
-    const updateVisibility = () => {
-      const capabilities = hostApp?.getHostCapabilities();
-      button.hidden = !capabilities?.updateModelContext?.text || !capabilities?.message?.text;
+    const capabilities = () => hostApp?.getHostCapabilities();
+    const canSend = () => {
+      const current = capabilities();
+      return Boolean(current?.updateModelContext?.text && current?.message?.text);
     };
-    refreshNotifyVisibility = updateVisibility;
-    button.addEventListener("click", async () => {
-      const previousLabel = button.textContent;
-      button.disabled = true;
-      if (previousLabel) button.textContent = "通知中…";
-      try {
-        const snapshot = getActiveSnapshot() ?? await loadBoard();
-        await publishContext(snapshot, true);
+    const bound = bindNotifyButton({
+      button,
+      canSend,
+      capabilitiesPending: () => Boolean(hostApp) && !capabilities(),
+      current: getActiveSnapshot,
+      load: loadBoard,
+      baseline: () => notifyBaseline,
+      advanceBaseline: (snapshot) => { notifyBaseline = snapshot; },
+      publish: async (snapshot) => { await publishContext(snapshot, true); },
+      /*
+       * Confirmation stays after the host answers. `onNotified` is the chip's
+       * `notified` event; calling it before `sendMessage` resolves would mark a
+       * dropped message as delivered.
+       */
+      send: async (text) => {
         if (!hostApp) throw new Error("Host bridge is unavailable");
         const result = await hostApp.sendMessage({
           role: "user",
-          content: [{ type: "text", text: "我改了 Doodle 画板，你看下图。" }],
+          content: [{ type: "text", text }],
         });
         if (result.isError) throw new Error("Host rejected the notification");
-        /*
-         * Say it landed. `notified` is the event the chip already understands;
-         * the label change is for the moment the chip is off-screen or the
-         * person is looking at the button they just pressed.
-         */
-        onNotified?.();
-        button.textContent = "已通知 ✓";
-        window.setTimeout(() => {
-          if (button.textContent === "已通知 ✓") button.textContent = previousLabel ?? "通知 Agent";
-        }, 2000);
-      } catch (error) {
-        if (previousLabel) button.textContent = previousLabel;
-        showError(error);
-      } finally {
-        button.disabled = false;
-      }
+      },
+      onSent: () => { onNotified?.(); },
     });
+    const updateVisibility = () => bound.refresh();
+    refreshNotifyVisibility = updateVisibility;
     updateVisibility();
     window.setTimeout(updateVisibility, 1200);
   };

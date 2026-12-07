@@ -1,6 +1,19 @@
 ## Unreleased
 
+### Added
+
+- `npm test` now runs a human↔AI loop with no model: `draw_board` draws two cards, the Excalidraw projection adds a sticky note, an arrow released on a label, and a freehand stroke, and `get_board` must name the relation and the ink before a second `draw_board` answers on the same board.
+- `npm run eval:board-loop` is the optional live reading of that same delta. It runs only when `DOODLE_EVAL_API_KEY` is set, sends the text to `DOODLE_EVAL_BASE_URL`, and is not part of `npm run check`.
+
+### Changed
+
+- `发给 Agent` sends the human-attributed delta since this page opened or the last successful send, not the sentence 「你看下图」 and not the whole board. A host that cannot receive `sendMessage`, including the standalone page, shows `复制给 Agent` and says the text was copied. It does not claim the message was delivered.
+
 ### Fixed
+
+- Double-clicking empty canvas places a yellow note and opens it for typing. The welcome card, shortcut panel, and READMEs already described that gesture, but the canvas forwarded it to Excalidraw, which inserts a bare one-line caption with no fill — easy to miss and hard to grab, so the first thing a person wanted was still a sticky note.
+- An arrow released on a card's label stays attached to the card. The binding targeted the text element, which is not a board object, so it was stripped and the arrow stayed behind when the card moved. A bend the person dragged is kept while its last point still matches the stored endpoint.
+- `HANDOFF` reads a new or rebound arrow as the relationship it draws, and a freehand stroke as ink. Previously a new arrow was 「新增了 line」, and an arrow that moved with its ends was reported only as a position change.
 
 - A library row whose `updatedAt` is ahead of this browser's clock no longer reads "刚刚". The label clamped a negative difference to zero, so a board copied from a machine whose clock ran fast, or opened from a shared folder by a drifted one, sat at the top of the list claiming it had just been edited. It now says `5 分钟后` / `2 天后`, and past a week falls back to the same `YYYY/M/D` date the past side already uses.
 

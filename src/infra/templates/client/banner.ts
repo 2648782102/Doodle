@@ -65,6 +65,20 @@ export function showError(error: unknown): void {
   }, 8000);
 }
 
+/** A status line that is not a failed save. Connection banners are left alone. */
+export function showNotice(message: string): void {
+  if (connectionNoticeVisible) return;
+  const banner = ensureSyncBanner();
+  banner.removeAttribute("data-sticky");
+  banner.textContent = message;
+  banner.dataset.visible = "true";
+  if (errorTimer !== null) window.clearTimeout(errorTimer);
+  errorTimer = window.setTimeout(() => {
+    errorTimer = null;
+    banner.removeAttribute("data-visible");
+  }, 8000);
+}
+
 export function clearError(): void {
   if (errorTimer !== null) {
     window.clearTimeout(errorTimer);

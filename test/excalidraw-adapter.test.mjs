@@ -247,6 +247,27 @@ describe("projection timestamps", () => {
   });
 });
 
+describe("arrow routes", () => {
+  it("keeps a saved bend when it still ends at the stored delta", () => {
+    const skeleton = boardItemsToExcalidrawSkeleton([{
+      id: "bend", type: "line", x: 0, y: 0, w: 100, h: 40, text: "", color: "#64748b", author: "human",
+      scene: { element: { points: [[0, 0], [40, 40], [100, 40]] } },
+    }], "light");
+    expect(skeleton[0].points).toEqual([[0, 0], [40, 40], [100, 40]]);
+    expect(skeleton[0].arrowType).toBeUndefined();
+  });
+
+  it("drops a saved bend that no longer ends where the board says", () => {
+    const skeleton = boardItemsToExcalidrawSkeleton([{
+      id: "bend", type: "line", x: 0, y: 0, w: 160, h: 0, text: "", color: "#64748b", author: "human",
+      shape: "orthogonal",
+      scene: { element: { points: [[0, 0], [40, 40], [100, 40]] } },
+    }], "light");
+    expect(skeleton[0].points).toEqual([[0, 0], [160, 0]]);
+    expect(skeleton[0].arrowType).toBe("elbowed");
+  });
+});
+
 describe("standalone text placement", () => {
   /*
    * `convertToExcalidrawElements` reads `x` as the centre of the run once the
@@ -306,6 +327,55 @@ describe("degenerate canvas elements", () => {
       { id: "ink", type: "freedraw", x: 5, y: 5, width: 40, height: 10, points: [[0, 0], [20, 5], [40, 10]] },
     ]);
     expect(board.items.map((item) => item.id)).toEqual(["ink"]);
+  });
+
+  it("keeps a sticky note a note after it comes back from the canvas", () => {
+    const skeletons = boardItemsToExcalidrawSkeleton([{
+      id: "sticky", type: "note", x: 40, y: 40, w: 210, h: 120, text: "随手", color: "#f6d365", author: "human", variant: "card",
+    }], "light");
+    const board = boardItemsFromExcalidrawBoard(createEmptyBoard(), skeletons.map((skeleton) => ({
+      ...skeleton,
+      width: skeleton.width ?? 210,
+      height: skeleton.height ?? 24,
+    })));
+    expect(board.items).toHaveLength(1);
+    expect(board.items[0].type).toBe("note");
+    expect(board.items[0].text).toBe("随手");
+  });
+
+  it("keeps an arrow attached when it was released on the card's label", () => {
+    // The middle of a labelled card is the text element. Excalidraw binds the
+    // arrow there, and that id is not a board object — dropping it left the
+    // arrow behind when the card moved.
+    const board = boardItemsFromExcalidrawBoard(createEmptyBoard(), [
+      { id: "card", type: "rectangle", x: 40, y: 40, width: 180, height: 90, backgroundColor: "#f6d365" },
+      { id: "card_text", type: "text", containerId: "card", x: 50, y: 60, width: 160, height: 40, text: "评审" },
+      {
+        id: "arrow", type: "arrow", x: 220, y: 85, width: 80, height: 0,
+        points: [[0, 0], [-80, 0]],
+        startBinding: { elementId: "card_text" },
+      },
+    ]);
+    const arrow = board.items.find((item) => item.id === "arrow");
+    expect(arrow.startItemId).toBe("card");
+    expect(() => parseBoard(JSON.parse(JSON.stringify(board)))).not.toThrow();
+  });
+
+  it("follows a label back to the board id when the scene id differs", () => {
+    const stored = addBoardItems(createEmptyBoard(), [{
+      type: "rect", id: "item_server_1", x: 10, y: 10, w: 120, h: 60, text: "新框", author: "human",
+      scene: { element: { id: "excalidraw_local_1", type: "rectangle", x: 10, y: 10, width: 120, height: 60 } },
+    }]);
+    const moved = boardItemsFromExcalidrawBoard(stored, [
+      { id: "excalidraw_local_1", type: "rectangle", x: 10, y: 10, width: 120, height: 60 },
+      { id: "excalidraw_local_1_text", type: "text", containerId: "excalidraw_local_1", x: 20, y: 20, width: 80, height: 24, text: "新框" },
+      {
+        id: "arrow", type: "arrow", x: 140, y: 40, width: 60, height: 0,
+        points: [[0, 0], [60, 0]],
+        endBinding: { elementId: "excalidraw_local_1_text" },
+      },
+    ]);
+    expect(moved.items.find((item) => item.type === "line").endItemId).toBe("item_server_1");
   });
 
   it("keeps an arrow whose bound shape was dropped, minus the dangling endpoint", () => {

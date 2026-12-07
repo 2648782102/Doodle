@@ -98,6 +98,67 @@ describe("handoff reads what the change means", () => {
     expect(handoff.readings[0].kind).toBe("relabel");
   });
 
+  it("reads a new arrow as the relationship it draws", () => {
+    const handoff = describeHandoff(
+      board(2, [
+        item({ id: "a", text: "需求", author: "human" }),
+        item({ id: "b", text: "评审", x: 240, author: "human" }),
+        item({
+          id: "edge", type: "line", x: 160, y: 40, w: 80, h: 0, text: "", author: "human",
+          startItemId: "a", endItemId: "b",
+        }),
+      ]),
+      board(1, [
+        item({ id: "a", text: "需求", author: "human" }),
+        item({ id: "b", text: "评审", x: 240, author: "human" }),
+      ]),
+    );
+
+    expect(handoff.readings[0].kind).toBe("connect");
+    expect(handoff.readings[0].reading).toContain("需求");
+    expect(handoff.readings[0].reading).toContain("评审");
+    expect(handoff.readings[0].suggestion).toContain("关系");
+  });
+
+  it("reads a rebound arrow as a connection even when its box also moved", () => {
+    const handoff = describeHandoff(
+      board(2, [
+        item({ id: "a", text: "需求" }),
+        item({ id: "b", text: "评审", x: 240 }),
+        item({
+          id: "edge", type: "line", x: 200, y: 80, w: 40, h: 10, text: "", author: "human",
+          startItemId: "a", endItemId: "b",
+        }),
+      ]),
+      board(1, [
+        item({ id: "a", text: "需求" }),
+        item({ id: "b", text: "评审", x: 240 }),
+        item({
+          id: "edge", type: "line", x: 20, y: 20, w: 40, h: 0, text: "", author: "ai",
+          endItemId: "a",
+        }),
+      ]),
+    );
+
+    expect(handoff.readings[0].kind).toBe("connect");
+    expect(handoff.readings[0].reading).toContain("改接");
+    expect(handoff.readings[0].kind).not.toBe("move");
+  });
+
+  it("reads a freehand mark as ink, not as an unnamed object", () => {
+    const handoff = describeHandoff(
+      board(2, [item({
+        id: "ink", type: "stroke", text: "", author: "human",
+        points: [{ x: 0, y: 0 }, { x: 20, y: 8 }, { x: 40, y: 2 }],
+      })]),
+      board(1, []),
+    );
+
+    expect(handoff.readings[0].kind).toBe("ink");
+    expect(handoff.readings[0].reading).toContain("手写");
+    expect(handoff.readings[0].reading).not.toContain("stroke");
+  });
+
   it("says nothing when the human changed nothing", () => {
     const handoff = describeHandoff(board(2, [item()]), board(1, [item()]));
 
