@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { humanDeltaMessage } from "../dist/board/view/notify-message.js";
+
+function board(revision, items) {
+  return { id: "b", title: "t", revision, updatedAt: "2026-12-07T00:00:00.000Z", items };
+}
+
+function item(overrides) {
+  return {
+    id: "a",
+    type: "note",
+    x: 0,
+    y: 0,
+    w: 160,
+    h: 90,
+    text: "需求",
+    color: "#f6d365",
+    author: "ai",
+    ...overrides,
+  };
+}
+
+describe("human delta message", () => {
+  it("names the relation and the ink, and stays shorter than a board dump", () => {
+    const before = board(1, [
+      item({ id: "need", text: "需求" }),
+      item({ id: "review", text: "评审", x: 240 }),
+    ]);
+    const after = board(2, [
+      ...before.items,
+      item({ id: "sticky", text: "先问缓存", author: "human", y: 200 }),
+      item({
+        id: "edge", type: "line", text: "", author: "human", x: 160, y: 40, w: 80, h: 0,
+        startItemId: "need", endItemId: "review",
+      }),
+      item({
+        id: "ink", type: "stroke", text: "", author: "human", y: 320,
+        points: [{ x: 0, y: 0 }, { x: 30, y: 8 }, { x: 60, y: 0 }],
+      }),
+    ]);
+
+    const message = humanDeltaMessage(after, before);
+
+    expect(message.needsAttention).toBe(true);
+    expect(message.text).toContain("先问缓存");
+    expect(message.text).toContain("从「需求」连了一条箭头到「评审」");
+    expect(message.text).toContain("手写");
+    expect(message.text).not.toContain("新增了「line」");
+    expect(message.text.length).toBeLessThan(1800);
+  });
+
+  it("says there is nothing to send when the person has not drawn", () => {
+    const same = board(3, [item()]);
+    const message = humanDeltaMessage(same, same);
+    expect(message.needsAttention).toBe(false);
+    expect(message.text).toContain("没有新的人为改动");
+  });
+});

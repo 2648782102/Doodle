@@ -122,6 +122,8 @@ export function gradeHumanReport({ answer, handoff, before, after }) {
     resize: ["大小", "尺寸", "放大", "缩小", "resized"],
     restyle: ["样式", "颜色", "强调", "style"],
     reorder: ["层级", "顺序", "z-order"],
+    connect: ["箭头", "连接", "连到", "连了一", "arrow", "connect"],
+    ink: ["手写", "笔迹", "圈", "ink"],
     edit: ["修改", "改了", "edited"],
   };
   const expectedKinds = [...new Set(edits.map((edit) => (edit.change === "removed" ? "remove" : undefined)

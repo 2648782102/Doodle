@@ -902,6 +902,18 @@ check(
 );
 check(excalidrawApp.includes("buildBoardModelContext") && appContext.includes("finalStateNotOperationLog"), "Excalidraw MCP App context is not a final-state delta");
 check(excalidrawApp.includes("sendMessage") && excalidrawTemplate.includes('id="doodleNotifyAgent"'), "embedded Excalidraw canvas lost the host notification button");
+check(
+  packageJson.scripts["eval:board-loop"] === "node scripts/eval-board-loop.mjs"
+    && !packageJson.scripts.check.includes("eval:board-loop"),
+  "the live board-loop eval is missing, or npm run check now calls a model",
+);
+check(
+  (await read("src/board/view/notify-message.ts")).includes("describeHandoff")
+    && (await read("src/infra/templates/client/notify-button.ts")).includes("humanDeltaMessage")
+    && (await read("src/infra/templates/client/notify-button.ts")).includes("复制给 Agent")
+    && (await read("src/infra/templates/client/notify-button.ts")).includes("这个页面连不到当前对话"),
+  "the notify button no longer sends the human delta, or a host that cannot push pretends the message was delivered",
+);
 const mcpToolsSource = await read("src/board/mcp/tools.ts");
 check(mcpToolsSource.includes('import { APP_RESOURCE_URI } from "./context.js"') && !mcpToolsSource.includes('const APP_RESOURCE_URI = "ui://doodle/'), "MCP App resource URI is duplicated instead of imported from its single source");
 const shortcutsSource = await read("src/infra/templates/client/shortcuts.ts");
@@ -1003,10 +1015,12 @@ check(
    * job: the route table split out of the server's lifecycle, the single-instance
    * endpoint record, the local board cache, boot reconciliation, pending-edit
    * storage, offline recovery, the three-way merge, the write-recovery surface,
-   * and the service worker. 92 leaves room for three more before a reviewer has
-   * to justify the growth — adding a module should be a decision, not a reflex.
+   * and the service worker. The human loop adds two more, and they stay split
+   * because they fail differently: `view/notify-message.ts` is the text the
+   * agent reads, `client/notify-button.ts` is the click that sends or copies it.
+   * 94 is the ceiling. The next module has to justify itself.
    */
-  totalSourceFiles.length >= 25 && totalSourceFiles.length <= 92,
+  totalSourceFiles.length >= 25 && totalSourceFiles.length <= 94,
   `src has ${totalSourceFiles.length} TypeScript modules; expected a modular but bounded tree`,
 );
 check(

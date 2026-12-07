@@ -139,7 +139,7 @@ One command installs dependencies, builds the self-contained plugin, registers t
 Open the Doodle board so we can communicate on it.
 ```
 
-MCP Apps hosts show the canvas beside the chat; the AI reads the board first, then draws a starter object. Click or drag to draw; double-click an object to edit text, double-click empty canvas for a note; marquee-select to batch move/delete/group/layout; `Ctrl/⌘+Z` undo, arrow keys nudge, `Ctrl/⌘+V` pastes an image. The top-left `Library` (`图库`) drawer overlays the canvas without squeezing Excalidraw's toolbar, letting you save/switch editable JSON boards or export PNG/JPG/SVG snapshots. Capable hosts sync the final state, and `Notify Agent` (`通知 Agent`) sends one short reminder. If the host cannot render the canvas, ask for `PANEL_URL`.
+MCP Apps hosts show the canvas beside the chat; the AI reads the board first, then draws a starter object. Click or drag to draw; double-click an object to edit text, double-click empty canvas for a note; marquee-select to batch move/delete/group/layout; `Ctrl/⌘+Z` undo, arrow keys nudge, `Ctrl/⌘+V` pastes an image. The top-left `Library` (`图库`) drawer overlays the canvas without squeezing Excalidraw's toolbar, letting you save/switch editable JSON boards or export PNG/JPG/SVG snapshots. Capable hosts sync the final state. Where `sendMessage` exists, `发给 Agent` sends the human delta (the note, the arrow's relationship, the stroke) into the current chat, not the whole board. A standalone page has no such bridge: the same control is `复制给 Agent` and says the text was copied, not delivered. If the host cannot render the canvas, ask for `PANEL_URL`.
 
 **Just want to draw (no AI)**
 

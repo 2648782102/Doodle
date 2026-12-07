@@ -1,0 +1,112 @@
+/**
+ * The button that hands the person's changes to the agent.
+ *
+ * Two honest outcomes, and no third:
+ *   - the host can take a user message (`sendMessage`): send the human delta
+ *   - it cannot: copy that same text and say so
+ *
+ * A click that did not reach a conversation must not read as "已发送".
+ */
+
+import { humanDeltaMessage, type HumanDeltaBoard } from "../../../board/view/notify-message.js";
+import { showError, showNotice } from "./banner.js";
+import type { BoardSnapshot } from "./types.js";
+
+const COPY_NOTICE = "这个页面连不到当前对话。改动已复制，贴到宿主聊天里发给 Agent。";
+const QUIET_NOTICE = "还没有新的人为改动，不必发给 Agent。";
+
+export interface NotifyButtonDeps {
+  button: HTMLButtonElement;
+  /** True only when this host can accept a user message into the open conversation. */
+  canSend(): boolean;
+  /** Capabilities not known yet. Keep the button hidden rather than guessing. */
+  capabilitiesPending(): boolean;
+  current(): BoardSnapshot | null;
+  load(): Promise<BoardSnapshot>;
+  baseline(): BoardSnapshot | null;
+  /** Remember the board we just delivered, so the next click is only what came after. */
+  advanceBaseline(snapshot: BoardSnapshot): void;
+  publish(snapshot: BoardSnapshot): Promise<void>;
+  send(text: string): Promise<void>;
+  /** Runs only after `send` resolves. The copy path must not call it. */
+  onSent(): void;
+}
+
+function asDeltaBoard(snapshot: BoardSnapshot): HumanDeltaBoard {
+  return {
+    id: snapshot.id,
+    title: snapshot.title,
+    revision: snapshot.revision,
+    updatedAt: snapshot.updatedAt,
+    items: snapshot.items as HumanDeltaBoard["items"],
+  };
+}
+
+async function copyText(text: string): Promise<void> {
+  if (!navigator.clipboard?.writeText) {
+    throw new Error("这个浏览器不能写入剪贴板");
+  }
+  await navigator.clipboard.writeText(text);
+}
+
+export function bindNotifyButton(deps: NotifyButtonDeps): { refresh(): void } {
+  const { button } = deps;
+
+  const refresh = () => {
+    if (button.dataset.holding === "1") return;
+    if (deps.capabilitiesPending()) {
+      button.hidden = true;
+      return;
+    }
+    const send = deps.canSend();
+    button.hidden = false;
+    button.textContent = send ? "发给 Agent" : "复制给 Agent";
+    button.title = send
+      ? "把这次的人为改动发给当前对话"
+      : "这个页面不能直接发给 Agent，点击后复制改动";
+  };
+
+  button.addEventListener("click", async () => {
+    const send = deps.canSend();
+    button.dataset.holding = "1";
+    button.disabled = true;
+    button.textContent = send ? "发送中…" : "复制中…";
+    try {
+      const snapshot = deps.current() ?? await deps.load();
+      const baseline = deps.baseline();
+      const message = humanDeltaMessage(asDeltaBoard(snapshot), baseline ? asDeltaBoard(baseline) : null);
+      if (!message.needsAttention) {
+        showNotice(QUIET_NOTICE);
+        return;
+      }
+      if (send) {
+        await deps.publish(snapshot);
+        await deps.send(message.text);
+        deps.advanceBaseline(snapshot);
+        deps.onSent();
+        button.textContent = "已发送 ✓";
+      } else {
+        await copyText(message.text);
+        showNotice(COPY_NOTICE);
+        button.textContent = "已复制";
+      }
+      window.setTimeout(() => {
+        if (button.textContent === "已发送 ✓" || button.textContent === "已复制") {
+          delete button.dataset.holding;
+          refresh();
+        }
+      }, 2000);
+      return;
+    } catch (error) {
+      showError(error);
+    } finally {
+      button.disabled = false;
+      if (button.textContent === "发送中…" || button.textContent === "复制中…") {
+        delete button.dataset.holding;
+        refresh();
+      }
+    }
+  });
+
+  return { refresh };
+}
