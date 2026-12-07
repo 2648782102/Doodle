@@ -100,6 +100,16 @@ describe("canvas text stays readable in both themes", () => {
     expect(ratio(boundText.strokeColor, "#f6d365")).toBeGreaterThan(4.5);
   });
 
+  it("paints light ink inside a dark card on the light page", () => {
+    const [, boundText] = boardItemsToExcalidrawSkeleton([
+      item({ id: "card", type: "rect", text: "开始", color: "#1a2744" }),
+    ], "light");
+
+    expect(ratio(boundText.strokeColor, "#1a2744")).toBeGreaterThan(4.5);
+    expect(boundText.strokeColor).not.toBe("#000000");
+    expect(boundText.strokeColor).not.toBe("#ffffff");
+  });
+
   it("paints light ink inside a dark card on a dark page", () => {
     const [, boundText] = boardItemsToExcalidrawSkeleton([
       item({ id: "card", type: "rect", text: "开始", color: "#2c4a3f" }),

@@ -722,10 +722,10 @@ exports[`board model golden contract > lays out every arrangement mode determini
 
 exports[`board model golden contract > produces stable projections for a representative board 1`] = `
 {
-  "agentView": "3bafedb7fd27a48ced314f5ad3cd6fe96b779fb095248f38bde90414c14e2e65",
+  "agentView": "96bf9917937d0dcc8c50c099950c8d019a7075a5f9e007f913f4c3d69502a85d",
   "copyText": "1c918ed0129745903466e65fde42f09a43b28bfa0a65099400f9e6de69f88ac1",
   "digest": "eac531d5d17a650d48a2ca568d4daba29cec1f7a8fa05f434d3915d9dbc4405d",
-  "roundTrip": "d0b6acc9c3d9592ac936bcff1c506bfe3ab84a3fd8b230f68b75e7772c15081d",
-  "skeleton": "e2d8da972ae4dce4e1dde44e2a976688e44e2b5100caf0d1f2c99c6c38cdbc1d",
+  "roundTrip": "c1930255901f6b4f180e2b04ba5eb2dfdb498e0dcf20db8f0c5b56eda9278d1b",
+  "skeleton": "1ef5dbf32e353b2fe00a3a592cfe041118ca223ab8a8ff70dbf1008eddc186b5",
 }
 `;

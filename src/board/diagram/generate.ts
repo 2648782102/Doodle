@@ -13,6 +13,7 @@ import {
 import type { BoardAuthor, BoardItem, ExpandedDiagramInput } from "../model/types.js";
 import { now } from "../model/clock.js";
 import { parseBoard } from "../model/validate.js";
+import { withComfortableInk } from "../model/predicates.js";
 import { resolveDiagramLayout } from "./layout.js";
 
 /**
@@ -173,8 +174,9 @@ export function diagramToBoardItems(
   // up by the original name would return undefined.
   frame.w = Math.max(MIN_SHAPE_SIZE, Math.min(MAX_SHAPE_WIDTH, frame.w));
   frame.h = Math.max(MIN_SHAPE_SIZE, Math.min(MAX_SHAPE_HEIGHT, frame.h));
-  const candidate = { version: 1 as const, id: "diagram_validation", title: diagram.title ?? "diagram", revision: 0, updatedAt: timestamp, items, notes: [] };
+  const drawnItems = author === "ai" ? items.map((item) => withComfortableInk(item)) : items;
+  const candidate = { version: 1 as const, id: "diagram_validation", title: diagram.title ?? "diagram", revision: 0, updatedAt: timestamp, items: drawnItems, notes: [] };
   parseBoard(candidate);
-  return items;
+  return drawnItems;
 }
 

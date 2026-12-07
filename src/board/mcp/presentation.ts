@@ -294,6 +294,7 @@ export function boardGuidance(): string {
     "Drawing guide:",
     "- Read BOARD_JSON first; reuse item IDs and use updates/removes for precise changes.",
     "- Use a strict grid with short labels. Put author at the draw_board top level, not inside items.",
+    "- Text and its background are paired for comfort. A light card or note gets soft dark ink; a dark one gets soft light ink. Do not choose light-on-light, or pure black on pure white. An accent that already contrasts is kept.",
     `- Size the write to the bounds: at most 100 items per call, shapes 16-2000 wide and 16-1200 tall, text 1200 characters, coordinates within ±100000, and a diagram of 48 nodes / 96 edges. capabilities.limits has the full table; every rejection names the field and the fix.`,
     "- A line is an arrow from (x,y) to (x+w,y+h); w/h are signed endpoint deltas. Set shape to straight, curve, or orthogonal.",
     "- Use stroke for freehand marks with local points, image for a data:image/* source, title for a short heading, and emphasis: focus to highlight what matters.",
