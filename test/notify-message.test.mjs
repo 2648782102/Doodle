@@ -42,10 +42,15 @@ describe("human delta message", () => {
     const message = humanDeltaMessage(after, before);
 
     expect(message.needsAttention).toBe(true);
+    expect(message.text).toContain("sticky · ");
+    expect(message.text).toContain("edge · ");
+    expect(message.text).toContain("ink · ");
     expect(message.text).toContain("先问缓存");
     expect(message.text).toContain("从「需求」连了一条箭头到「评审」");
     expect(message.text).toContain("手写");
+    expect(message.text).toContain("draw_board.updates");
     expect(message.text).not.toContain("新增了「line」");
+    expect(message.text).not.toContain("\"items\"");
     expect(message.text.length).toBeLessThan(1800);
   });
 

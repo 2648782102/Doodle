@@ -73,13 +73,13 @@ export function humanDeltaMessage(current: HumanDeltaBoard, baseline: HumanDelta
       text: `Doodle：还没有新的人为改动。当前 rev ${current.revision}。`,
     };
   }
-  const readings = handoff.readings.map((reading) => `- ${reading.reading}`);
+  const readings = handoff.readings.map((reading) => `- ${reading.id} · ${reading.reading}`);
   const lines = [
     `我改了 Doodle 画板（rev ${handoff.baseRevision} → rev ${handoff.revision}）。`,
     handoff.summary,
     ...readings,
     ...(handoff.omitted > 0 ? [`另有 ${handoff.omitted} 处没有列在这里。`] : []),
-    "请先回应这些改动，不要整板重画。",
+    "请用这些 id 做 draw_board.updates 回应，不要整板重画。",
   ];
   let text = lines.join("\n");
   if (text.length > MESSAGE_LIMIT) text = `${text.slice(0, MESSAGE_LIMIT - 1)}…`;
