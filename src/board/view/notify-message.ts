@@ -39,17 +39,38 @@ function asBoard(snapshot: HumanDeltaBoard): SimpleBoard {
 }
 
 /**
+ * Which snapshot the notify button should diff against.
+ *
+ * The anchor is the board when this browser first saw it, then the board at
+ * the last successful send. A reload must keep that anchor: resetting it to
+ * the board just loaded makes every drawing done before the refresh look like
+ * nothing happened. A stored anchor from another board, or one newer than the
+ * board we can see, is not usable.
+ */
+export function pickNotifyBaseline<T extends { id?: string; revision: number }>(
+  stored: T | null,
+  loaded: T,
+): { baseline: T; persist: boolean } {
+  if (!stored || stored.id !== loaded.id || stored.revision > loaded.revision) {
+    return { baseline: loaded, persist: true };
+  }
+  if (stored.revision < loaded.revision) return { baseline: stored, persist: false };
+  return { baseline: loaded, persist: false };
+}
+
+/**
  * What to tell the agent about the person's changes since `baseline`.
  *
- * `baseline` is the board when this page opened, or the board at the last
- * successful send. It is not "everything currently on the board".
+ * `baseline` is the anchored board, not everything currently on it. A null
+ * baseline means "we have not anchored yet" and must not be sent as if the
+ * whole board were a fresh human edit.
  */
 export function humanDeltaMessage(current: HumanDeltaBoard, baseline: HumanDeltaBoard | null): HumanDeltaMessage {
   const handoff = describeHandoff(asBoard(current), baseline ? asBoard(baseline) : null);
   if (!handoff.needsAttention) {
     return {
       needsAttention: false,
-      text: `Doodle：自这次打开以来没有新的人为改动。当前 rev ${current.revision}。`,
+      text: `Doodle：还没有新的人为改动。当前 rev ${current.revision}。`,
     };
   }
   const readings = handoff.readings.map((reading) => `- ${reading.reading}`);

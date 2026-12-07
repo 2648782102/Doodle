@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { createBoardCache, memoryCacheStore } from "../dist/infra/templates/client/board-cache.js";
+import { createBoardCache, createNotifyBaselineStore, memoryCacheStore } from "../dist/infra/templates/client/board-cache.js";
 import { syncPhaseAfter, syncPhaseView } from "../dist/infra/templates/client/sync-state.js";
 import {
   clearLiveEndpoint,
@@ -34,6 +34,17 @@ describe("local board cache", () => {
     expect(restored?.id).toBe("b1");
     expect(restored?.revision).toBe(3);
     expect(restored?.items).toHaveLength(1);
+  });
+
+  it("keeps a notify anchor beside the board copy without adopting it as the board", async () => {
+    const store = memoryCacheStore();
+    const cache = createBoardCache(store);
+    const baselines = createNotifyBaselineStore(store);
+    await cache.write(board("b1", 4, [{ id: "now" }]));
+    await baselines.write(board("b1", 2, [{ id: "then" }]));
+    expect((await cache.readActive())?.revision).toBe(4);
+    expect((await baselines.read("b1"))?.revision).toBe(2);
+    expect(await cache.boardIds()).toEqual(["b1"]);
   });
 
   it("restores the newest board, not the first one ever seen", async () => {
