@@ -13,7 +13,7 @@ import type {
   ExcalidrawLikeElement,
 } from "./types.js";
 import { MIN_STORED_SIZE } from "./types.js";
-import { finite, round, splitText } from "./primitives.js";
+import { arrowTargetAt, finite, round, splitText } from "./primitives.js";
 import { boardItemsToExcalidrawSkeleton, boardToExcalidrawFiles } from "./to-excalidraw.js";
 import { stableItemFingerprint } from "../model/fingerprint.js";
 
@@ -347,6 +347,26 @@ export function excalidrawElementsToBoardItems(
     const previous = bySceneId.get(frame.id) ?? byId.get(frame.id);
     if (!previous) continue;
     items.push({ ...previous, x: round(finite(frame.x)), y: round(finite(frame.y)), w: round(Math.max(1, finite(frame.width, previous.w))), h: round(Math.max(1, finite(frame.height, previous.h))), updatedAt: timestamp, scene: { ...previous.scene, element: cloneElement(frame) } });
+  }
+  /*
+   * A tip that lands on a card, or just short of it, is a connection.
+   *
+   * Excalidraw leaves the binding empty when the release misses its snap, and
+   * the arrow then stays put while the card moves. Only fill an end that is
+   * still unbound, so an explicit binding is never replaced by a nearer card.
+   * Frames are already in the list and are not targets: a backdrop must not
+   * steal every arrow that merely sits inside it.
+   */
+  for (const item of items) {
+    if (item.type !== "line") continue;
+    if (!item.startItemId) {
+      const target = arrowTargetAt({ x: item.x, y: item.y }, items);
+      if (target) item.startItemId = target;
+    }
+    if (!item.endItemId) {
+      const target = arrowTargetAt({ x: item.x + item.w, y: item.y + item.h }, items);
+      if (target) item.endItemId = target;
+    }
   }
   return items;
 }
