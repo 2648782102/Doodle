@@ -361,6 +361,34 @@ describe("degenerate canvas elements", () => {
     expect(() => parseBoard(JSON.parse(JSON.stringify(board)))).not.toThrow();
   });
 
+  it("binds an arrow tip that lands on a card or just short of it", () => {
+    const stored = addBoardItems(createEmptyBoard(), [
+      { type: "rect", id: "frame", x: 0, y: 0, w: 800, h: 600, text: "", role: "frame", variant: "frame", author: "ai" },
+    ]);
+    const board = boardItemsFromExcalidrawBoard(stored, [
+      { id: "frame", type: "rectangle", x: 0, y: 0, width: 800, height: 600, customData: { doodle: { role: "frame", variant: "frame" } } },
+      { id: "card", type: "rectangle", x: 200, y: 40, width: 160, height: 90, backgroundColor: "#f6d365" },
+      // Tip is 10px short of the card, and the start sits inside the frame. No Excalidraw binding.
+      { id: "near", type: "arrow", x: 40, y: 80, width: 150, height: 0, points: [[0, 0], [150, 0]] },
+      // Far enough to stay a loose arrow.
+      { id: "far", type: "arrow", x: 40, y: 200, width: 80, height: 0, points: [[0, 0], [80, 0]] },
+      // An explicit binding is not replaced by a nearer card.
+      {
+        id: "kept", type: "arrow", x: 40, y: 80, width: 160, height: 0, points: [[0, 0], [160, 0]],
+        endBinding: { elementId: "other" },
+      },
+      { id: "other", type: "rectangle", x: 40, y: 300, width: 80, height: 40 },
+    ]);
+    const near = board.items.find((item) => item.id === "near");
+    const far = board.items.find((item) => item.id === "far");
+    const kept = board.items.find((item) => item.id === "kept");
+    expect(near.endItemId).toBe("card");
+    expect(near.startItemId).toBeUndefined();
+    expect(far.endItemId).toBeUndefined();
+    expect(kept.endItemId).toBe("other");
+    expect(() => parseBoard(JSON.parse(JSON.stringify(board)))).not.toThrow();
+  });
+
   it("follows a label back to the board id when the scene id differs", () => {
     const stored = addBoardItems(createEmptyBoard(), [{
       type: "rect", id: "item_server_1", x: 10, y: 10, w: 120, h: 60, text: "新框", author: "human",
