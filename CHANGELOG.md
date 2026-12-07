@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- `发给 Agent` / `复制给 Agent` now names each changed object's id. The wake-up message can be answered with `draw_board.updates` on those ids. It still does not include the rest of the board.
 - An arrow tip that lands on a card, or within 16px of it, stays attached even when Excalidraw did not snap the binding. A frame does not swallow the arrow, and an explicit binding is left as drawn. Moving the card then takes the arrow with it.
 - Reloading the board no longer makes `发给 Agent` / `复制给 Agent` forget the drawings made before the refresh. The anchor stays in the browser next to the board copy and moves only after a successful send.
 - Double-clicking empty canvas places a yellow note and opens it for typing. The welcome card, shortcut panel, and READMEs already described that gesture, but the canvas forwarded it to Excalidraw, which inserts a bare one-line caption with no fill — easy to miss and hard to grab, so the first thing a person wanted was still a sticky note.

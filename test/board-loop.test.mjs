@@ -182,6 +182,7 @@ describe("human ↔ AI board loop", () => {
 
       const notice = humanDeltaMessage(savedBody.board, aiBoard);
       expect(notice.needsAttention).toBe(true);
+      expect(notice.text).toContain("sticky · ");
       expect(notice.text).toContain("先问缓存");
       expect(notice.text).toContain("需求");
       expect(notice.text).toContain("评审");
