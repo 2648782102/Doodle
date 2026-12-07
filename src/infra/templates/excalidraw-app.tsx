@@ -27,7 +27,7 @@ import { createCanvasSync, type CanvasSync, type CanvasSyncOutcome, type SceneEl
 import { initPlaceNote } from "./client/place-note.js";
 import { initShortcutPanel } from "./client/shortcuts.js";
 import { stableStringify } from "../../board/model/fingerprint.js";
-import { browserBoardCache } from "./client/board-cache.js";
+import { browserBoardSurfaces } from "./client/board-cache.js";
 import { registerOfflineShell, runBoot } from "./client/boot-source.js";
 import { createPendingEdits, localPendingStorage, pendingEditOf } from "./client/pending-edits.js";
 import { recoverCanvasEdits } from "./client/recover-edits.js";
@@ -65,10 +65,12 @@ declare global {
 }
 
 const embedded = Boolean((window as unknown as { DOODLE_MCP_APP_EMBEDDED?: boolean }).DOODLE_MCP_APP_EMBEDDED);
+const surfaces = browserBoardSurfaces();
 const transport = createBoardTransport({
   embedded,
   panelToken: window.DOODLE_EXCALIDRAW_TOKEN ?? "",
-  cache: browserBoardCache(),
+  cache: surfaces.cache,
+  notifyBaselines: surfaces.baselines,
 });
 /** The person's unsent edits, so a reload or a reconnect can still recover them. */
 const pendingEdits = createPendingEdits(localPendingStorage());

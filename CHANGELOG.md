@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- Reloading the board no longer makes `发给 Agent` / `复制给 Agent` forget the drawings made before the refresh. The anchor stays in the browser next to the board copy and moves only after a successful send.
 - Double-clicking empty canvas places a yellow note and opens it for typing. The welcome card, shortcut panel, and READMEs already described that gesture, but the canvas forwarded it to Excalidraw, which inserts a bare one-line caption with no fill — easy to miss and hard to grab, so the first thing a person wanted was still a sticky note.
 - An arrow released on a card's label stays attached to the card. The binding targeted the text element, which is not a board object, so it was stripped and the arrow stayed behind when the card moved. A bend the person dragged is kept while its last point still matches the stored endpoint.
 - `HANDOFF` reads a new or rebound arrow as the relationship it draws, and a freehand stroke as ink. Previously a new arrow was 「新增了 line」, and an arrow that moved with its ends was reported only as a position change.

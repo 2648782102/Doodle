@@ -27,6 +27,13 @@ const DB_VERSION = 1;
 const STORE = "snapshots";
 /** Boards are the unit; one row each, keyed by board id. */
 const META_KEY = "__meta__";
+/**
+ * The notify button's anchor, in the same database but not a board copy.
+ *
+ * `boardIds` must ignore it. Mixing the two would make a boot restore the
+ * anchor as if it were the board.
+ */
+const BASELINE_PREFIX = "notify-baseline:";
 
 /** The narrow storage surface this needs, so Node can supply a fake. */
 export interface CacheStore {
@@ -94,9 +101,34 @@ export function createBoardCache(store: CacheStore): BoardCache {
     },
     async boardIds() {
       const keys = await store.keys();
-      return keys.filter((key) => key !== META_KEY);
+      return keys.filter((key) => key !== META_KEY && !key.startsWith(BASELINE_PREFIX));
     },
   };
+}
+
+/** The last board the notify button has already accounted for, per board id. */
+export interface NotifyBaselineStore {
+  read(boardId: string): Promise<BoardSnapshot | null>;
+  write(snapshot: BoardSnapshot): Promise<void>;
+}
+
+export function createNotifyBaselineStore(store: CacheStore): NotifyBaselineStore {
+  return {
+    async read(boardId) {
+      const value = await store.get(BASELINE_PREFIX + boardId);
+      return isSnapshot(value) ? value : null;
+    },
+    async write(snapshot) {
+      if (!isSnapshot(snapshot)) return;
+      await store.put(BASELINE_PREFIX + snapshot.id, snapshot);
+    },
+  };
+}
+
+/** One IndexedDB (or one memory map) shared by the board copy and the notify anchor. */
+export function browserBoardSurfaces(): { cache: BoardCache; baselines: NotifyBaselineStore } {
+  const store = indexedDbCacheStore() ?? memoryCacheStore();
+  return { cache: createBoardCache(store), baselines: createNotifyBaselineStore(store) };
 }
 
 /** In-memory store: the Node test double, and the fallback when IndexedDB is denied. */

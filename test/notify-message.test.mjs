@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { humanDeltaMessage } from "../dist/board/view/notify-message.js";
+import { humanDeltaMessage, pickNotifyBaseline } from "../dist/board/view/notify-message.js";
 
 function board(revision, items) {
   return { id: "b", title: "t", revision, updatedAt: "2026-12-07T00:00:00.000Z", items };
@@ -47,6 +47,16 @@ describe("human delta message", () => {
     expect(message.text).toContain("手写");
     expect(message.text).not.toContain("新增了「line」");
     expect(message.text.length).toBeLessThan(1800);
+  });
+
+  it("keeps an older anchor across a reload and drops one from another board", () => {
+    const opened = { id: "b", revision: 2 };
+    const afterDrawing = { id: "b", revision: 5 };
+    expect(pickNotifyBaseline(opened, afterDrawing)).toEqual({ baseline: opened, persist: false });
+    expect(pickNotifyBaseline(null, afterDrawing)).toEqual({ baseline: afterDrawing, persist: true });
+    expect(pickNotifyBaseline({ id: "other", revision: 1 }, afterDrawing)).toEqual({ baseline: afterDrawing, persist: true });
+    expect(pickNotifyBaseline({ id: "b", revision: 9 }, afterDrawing)).toEqual({ baseline: afterDrawing, persist: true });
+    expect(pickNotifyBaseline(afterDrawing, afterDrawing)).toEqual({ baseline: afterDrawing, persist: false });
   });
 
   it("says there is nothing to send when the person has not drawn", () => {

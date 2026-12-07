@@ -74,7 +74,11 @@ export function bindNotifyButton(deps: NotifyButtonDeps): { refresh(): void } {
     try {
       const snapshot = deps.current() ?? await deps.load();
       const baseline = deps.baseline();
-      const message = humanDeltaMessage(asDeltaBoard(snapshot), baseline ? asDeltaBoard(baseline) : null);
+      if (!baseline) {
+        showNotice("还在读取画板，稍后再发给 Agent。");
+        return;
+      }
+      const message = humanDeltaMessage(asDeltaBoard(snapshot), asDeltaBoard(baseline));
       if (!message.needsAttention) {
         showNotice(QUIET_NOTICE);
         return;

@@ -9,10 +9,11 @@
 
 import { App } from "@modelcontextprotocol/ext-apps";
 import { buildBoardModelContext } from "../../../board/view/app-context.js";
+import { pickNotifyBaseline } from "../../../board/view/notify-message.js";
 import { diffBoardItems, isEmptyDiff } from "../../../board/model/diff.js";
 import { showConnectedNotice, showConnectionNotice, showError } from "./banner.js";
 import { bindNotifyButton } from "./notify-button.js";
-import type { BoardCache } from "./board-cache.js";
+import type { BoardCache, NotifyBaselineStore } from "./board-cache.js";
 import { RECONNECT_COPY, connectBoardUpdates } from "./reconnect.js";
 import type { SyncChannel } from "./sync-state.js";
 import type { BoardSnapshot, McpAppFallback } from "./types.js";
@@ -148,6 +149,8 @@ export function createBoardTransport(options: {
   panelToken: string;
   /** Local copy of the board. Absent in tests that do not exercise persistence. */
   cache?: BoardCache;
+  /** Survives a reload so the notify button still diffs against the last anchor. */
+  notifyBaselines?: NotifyBaselineStore;
 }): BoardTransport {
   const headers = { "Content-Type": "application/json", "X-AI-Draw-Token": options.panelToken };
   const hostApp = options.embedded
@@ -157,15 +160,19 @@ export function createBoardTransport(options: {
   let publishedRevision = -1;
   let lastPublishedSnapshot: BoardSnapshot | null = null;
   /**
-   * The board when this page opened, then the board at the last successful send.
+   * The board this browser first anchored, then the board at the last successful send.
    *
    * Publishing model context moves `lastPublishedSnapshot` on every edit, which
    * would make the button's delta empty. This baseline moves only when the
-   * person actually delivers a message.
+   * person actually delivers a message, and it is read back after a reload.
    */
   let notifyBaseline: BoardSnapshot | null = null;
-  const ensureNotifyBaseline = (snapshot: BoardSnapshot) => {
-    if (!notifyBaseline) notifyBaseline = snapshot;
+  const settleBaseline = async (loaded: BoardSnapshot): Promise<void> => {
+    if (notifyBaseline?.id === loaded.id) return;
+    const stored = await options.notifyBaselines?.read(loaded.id).catch(() => null) ?? null;
+    const choice = pickNotifyBaseline(stored, loaded);
+    notifyBaseline = choice.baseline;
+    if (choice.persist) await options.notifyBaselines?.write(choice.baseline).catch(() => {});
   };
 
   /**
@@ -191,14 +198,14 @@ export function createBoardTransport(options: {
         throw new Error("Invalid board snapshot from host");
       }
       remember(data);
-      ensureNotifyBaseline(data);
+      await settleBaseline(data);
       return data;
     }
     const response = await fetch("/api/board");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json() as BoardSnapshot;
     remember(data);
-    ensureNotifyBaseline(data);
+    await settleBaseline(data);
     return data;
   };
 
@@ -315,7 +322,10 @@ export function createBoardTransport(options: {
       current: getActiveSnapshot,
       load: loadBoard,
       baseline: () => notifyBaseline,
-      advanceBaseline: (snapshot) => { notifyBaseline = snapshot; },
+      advanceBaseline: (snapshot) => {
+        notifyBaseline = snapshot;
+        void options.notifyBaselines?.write(snapshot).catch(() => {});
+      },
       publish: async (snapshot) => { await publishContext(snapshot, true); },
       /*
        * Confirmation stays after the host answers. `onNotified` is the chip's
