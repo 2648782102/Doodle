@@ -123,6 +123,7 @@ export interface BoardTransport {
   initNotifyButton(
     getActiveSnapshot: () => BoardSnapshot | null,
     onNotified?: () => void,
+    prepare?: () => Promise<void>,
   ): void;
   setFallbackMcpApp(app: McpAppFallback | null): void;
   startLiveUpdates(options: {
@@ -307,6 +308,7 @@ export function createBoardTransport(options: {
   const initNotifyButton = (
     getActiveSnapshot: () => BoardSnapshot | null,
     onNotified?: () => void,
+    prepare?: () => Promise<void>,
   ): void => {
     const button = document.querySelector<HTMLButtonElement>("#doodleNotifyAgent");
     if (!button) return;
@@ -321,6 +323,7 @@ export function createBoardTransport(options: {
       capabilitiesPending: () => Boolean(hostApp) && !capabilities(),
       current: getActiveSnapshot,
       load: loadBoard,
+      prepare,
       baseline: () => notifyBaseline,
       advanceBaseline: (snapshot) => {
         notifyBaseline = snapshot;
