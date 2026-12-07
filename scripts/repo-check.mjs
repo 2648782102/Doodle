@@ -709,6 +709,13 @@ check(tools.includes("since_revision") && tools.includes("boardAgentDelta") && t
 check(tools.includes("include_canvas_fidelity") && excalidrawApp.includes("include_canvas_fidelity: true"), "the canvas cannot request the fidelity that agent reads omit");
 check(tools.includes("describeHandoff") && tools.includes("handoff") && tools.includes("needsAttention"), "delta reads do not attribute human edits");
 check((await read("src/board/view/handoff.ts")).includes("HANDOFF_READINGS") === false && (await read("src/board/view/handoff.ts")).includes("readings") && tools.includes("HANDOFF_READINGS"), "handoff no longer explains what the human change means");
+check(
+  (await read("src/board/view/handoff.ts")).includes('kind: "connect"')
+    && (await read("src/infra/templates/client/place-note.ts")).includes("initPlaceNote")
+    && excalidrawApp.includes("initPlaceNote")
+    && (await read("src/board/canvas/from-excalidraw.ts")).includes("resolveBoundEndpoint"),
+  "empty-canvas double-click no longer places a note, a label binding is dropped, or a human arrow is no longer read as a connection",
+);
 check(buildScript.includes("excalidraw-app.tsx"), "build is missing the canvas client");
 check(tools.includes("guideSent") && tools.includes("include_guide"), "the guide is not sent once with an explicit opt-in");
 check(tools.includes("boardCapabilities()") && tools.includes("visualDigest: boardVisualDigest(board)") && tools.includes("boardRecipes()"), "board tools lost AI visual language");

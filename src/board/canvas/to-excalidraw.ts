@@ -82,6 +82,32 @@ function baseSkeleton(item: BoardItem, theme: CanvasTheme): ExcalidrawSkeleton {
 }
 
 /**
+ * A person's bent arrow, when the saved route still ends where the board says.
+ *
+ * Board v1's `w`/`h` are only the last point. The bends live in scene fidelity.
+ * They are used only while the last point still matches that delta: an agent
+ * that moved the endpoint must win, or the arrow would keep a route to a place
+ * it no longer ends.
+ */
+function routedLinePoints(item: BoardItem): Array<[number, number]> | undefined {
+  const raw = item.scene?.element?.points;
+  if (!Array.isArray(raw) || raw.length < 3 || raw.length > 64) return undefined;
+  const points: Array<[number, number]> = [];
+  for (const point of raw) {
+    const pair = Array.isArray(point)
+      ? [Number(point[0]), Number(point[1])]
+      : point && typeof point === "object"
+        ? [Number((point as { x?: unknown }).x), Number((point as { y?: unknown }).y)]
+        : [Number.NaN, Number.NaN];
+    if (!pair.every((value) => Number.isFinite(value))) return undefined;
+    points.push([pair[0], pair[1]]);
+  }
+  const last = points[points.length - 1];
+  if (Math.abs(last[0] - item.w) > 1.5 || Math.abs(last[1] - item.h) > 1.5) return undefined;
+  return points;
+}
+
+/**
  * Standalone text: `x` means left edge in Board v1, but the centre for
  * `convertToExcalidrawElements` once the text is not left-aligned.
  *
@@ -140,12 +166,20 @@ export function boardItemsToExcalidrawSkeleton(items: BoardItem[], theme: Canvas
     if (item.type === "line") {
       const endX = item.w;
       const endY = item.h;
-      base.points = [[0, 0], [endX, endY]];
+      const routed = routedLinePoints(item);
+      base.points = routed ?? [[0, 0], [endX, endY]];
       if (item.text) base.label = { text: item.text, fontSize: item.style?.fontSize ?? 14 };
       if (item.startItemId) base.start = { id: item.startItemId };
       if (item.endItemId) base.end = { id: item.endItemId };
-      if (item.shape === "orthogonal") base.arrowType = "elbowed";
-      if (item.shape === "curve") base.arrowType = "round";
+      /*
+       * A saved elbow is the points themselves.
+       *
+       * `arrowType: "elbowed"` tells Excalidraw to rebuild the route from the
+       * two endpoints, which throws away every bend the person dragged. Use
+       * that mode only when the board has no route of its own.
+       */
+      if (!routed && item.shape === "orthogonal") base.arrowType = "elbowed";
+      if (!routed && item.shape === "curve") base.arrowType = "round";
       return [base];
     }
     if (item.type === "stroke") {

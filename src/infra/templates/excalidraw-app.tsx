@@ -24,6 +24,7 @@ import {
   showError,
 } from "./client/banner.js";
 import { createCanvasSync, type CanvasSync, type CanvasSyncOutcome, type SceneElement } from "./client/canvas-sync.js";
+import { initPlaceNote } from "./client/place-note.js";
 import { initShortcutPanel } from "./client/shortcuts.js";
 import { stableStringify } from "../../board/model/fingerprint.js";
 import { browserBoardCache } from "./client/board-cache.js";
@@ -382,13 +383,7 @@ async function start(): Promise<void> {
   if (result !== "detached") await recoverPendingWork();
 }
 
-/**
- * Re-apply edits that could not be written before the last reload or outage.
- *
- * Runs after the board is on screen so a merge can never paint over the canvas
- * mid-boot. The recovery contract itself lives in `client/recover-edits.ts`;
- * this only supplies the canvas' own surfaces.
- */
+/** Merge edits that could not be written before the last reload or outage. */
 async function recoverPendingWork(): Promise<void> {
   await recoverCanvasEdits({
     pending: pendingEdits,
@@ -423,6 +418,7 @@ if (document.querySelector("#excalidrawRoot")) {
   initThemeToggle(() => glassController);
   initExternalLinkPolicy();
   initShortcutPanel();
+  initPlaceNote({ getApi: () => apiRef.current });
   initLibraryUi({
     transport,
     getActiveSnapshot: () => activeSnapshot,

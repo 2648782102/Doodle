@@ -44,11 +44,13 @@ export interface BoardHandoff {
 
 export type HandoffKind =
   | "relabel"
+  | "connect"
   | "move"
   | "resize"
   | "restyle"
   | "reorder"
   | "add-note"
+  | "ink"
   | "remove"
   | "edit";
 
@@ -87,7 +89,7 @@ export function handoffNextStep(handoff: BoardHandoff): string {
 
 const COMPARED_FIELDS: Array<keyof BoardItem> = [
   "type", "x", "y", "w", "h", "text", "color", "title", "shape", "groupId",
-  "emphasis", "variant", "role", "z", "startItemId", "endItemId", "author",
+  "emphasis", "variant", "role", "z", "startItemId", "endItemId", "author", "points",
 ];
 
 function clip(text: string): string {
@@ -115,7 +117,7 @@ function nowOf(item: BoardItem): HandoffEdit["now"] {
 
 /** Order the readings by how much they change the meaning of the board. */
 const KIND_PRIORITY: HandoffKind[] = [
-  "relabel", "add-note", "remove", "resize", "move", "restyle", "reorder", "edit",
+  "relabel", "connect", "add-note", "ink", "remove", "resize", "move", "restyle", "reorder", "edit",
 ];
 
 function delta(previous: number, next: number): number {
@@ -140,10 +142,49 @@ function label(item: BoardItem): string {
  * layout preference, and a colour change is usually emphasis. Reading them in
  * that order lets the agent respond to the intent instead of listing diffs.
  */
-function readEdit(before: BoardItem, after: BoardItem): HandoffReading | undefined {
+function endpointName(byId: Map<string, BoardItem>, id: string | undefined): string {
+  if (!id) return "";
+  const item = byId.get(id);
+  return item ? label(item) : "";
+}
+
+/**
+ * A drawn or rebound arrow is a relationship, not a coordinate change.
+ *
+ * The geometry usually moves at the same time — that is how an arrow follows
+ * its ends — so reporting it as a move tells the agent to preserve a position
+ * and miss the thing the person actually said.
+ */
+function connectionReading(item: BoardItem, byId: Map<string, BoardItem>, rebound: boolean): HandoffReading {
+  const from = endpointName(byId, item.startItemId);
+  const to = endpointName(byId, item.endItemId);
+  const caption = clip(item.text || item.title || "");
+  let reading: string;
+  if (from && to) {
+    reading = rebound
+      ? `把箭头改接到「${from}」和「${to}」之间`
+      : `从「${from}」连了一条箭头到「${to}」`;
+  } else if (to) {
+    reading = rebound ? `把箭头改指向「${to}」` : `画了一条箭头指向「${to}」`;
+  } else if (from) {
+    reading = rebound ? `把箭头的起点改到「${from}」` : `从「${from}」画出一条箭头`;
+  } else {
+    reading = caption ? `画了一条箭头「${caption}」` : "画了一条箭头";
+  }
+  if (caption && (from || to)) reading += `，并标了「${caption}」`;
+  return {
+    id: item.id,
+    kind: "connect",
+    reading,
+    suggestion: "把这条箭头当成他们要表达的关系，顺着它回应；不要再画一条平行的线。",
+  };
+}
+
+function readEdit(before: BoardItem, after: BoardItem, byId: Map<string, BoardItem>): HandoffReading | undefined {
   const textChanged = before.text !== after.text || before.title !== after.title;
   const moved = delta(before.x, after.x) !== 0 || delta(before.y, after.y) !== 0;
   const resized = delta(before.w, after.w) !== 0 || delta(before.h, after.h) !== 0;
+  const rebound = before.startItemId !== after.startItemId || before.endItemId !== after.endItemId;
   const restyled = before.color !== after.color
     || JSON.stringify(before.style) !== JSON.stringify(after.style)
     || before.variant !== after.variant
@@ -159,6 +200,15 @@ function readEdit(before: BoardItem, after: BoardItem): HandoffReading | undefin
         ? `把「${was}」改成了「${now}」，这是含义上的修正`
         : `给这个对象补了文字「${now}」`,
       suggestion: `按新的说法「${now}」调整周边标签或说明，保持一致。`,
+    };
+  }
+  if (after.type === "line" && rebound) return connectionReading(after, byId, true);
+  if (after.type === "stroke" && JSON.stringify(before.points) !== JSON.stringify(after.points)) {
+    return {
+      id: after.id,
+      kind: "ink",
+      reading: "改了手写的那一笔",
+      suggestion: "按改过的笔迹看，不要用旧的那一笔继续推断。",
     };
   }
   if (resized) {
@@ -222,12 +272,22 @@ export function describeHandoff(
     if (!old) {
       if (item.author === "human") {
         edits.push({ id, change: "added", author: "human", fields: ["__new"], now: nowOf(item) });
-        readings.push({
-          id,
-          kind: "add-note",
-          reading: `新增了「${label(item)}」，是想补上一块内容`,
-          suggestion: `先回应这块新内容；如果它与已有对象重叠，画的时候让开。`,
-        });
+        if (item.type === "line") readings.push(connectionReading(item, after, false));
+        else if (item.type === "stroke") {
+          readings.push({
+            id,
+            kind: "ink",
+            reading: "手写了一笔，想在附近标出或圈出一块内容",
+            suggestion: "先看这一笔靠近哪些对象，按它的位置回应，不要把它当成噪声擦掉。",
+          });
+        } else {
+          readings.push({
+            id,
+            kind: "add-note",
+            reading: `新增了「${label(item)}」，是想补上一块内容`,
+            suggestion: `先回应这块新内容；如果它与已有对象重叠，画的时候让开。`,
+          });
+        }
       }
       continue;
     }
@@ -235,7 +295,7 @@ export function describeHandoff(
     if (!fields.length) continue;
     if (item.author === "human") {
       edits.push({ id, change: "edited", author: "human", fields, now: nowOf(item) });
-      const reading = readEdit(old, item);
+      const reading = readEdit(old, item, after);
       if (reading) readings.push(reading);
     }
   }

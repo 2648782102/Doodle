@@ -280,15 +280,16 @@ describe("human canvas contract", () => {
     );
     const card = afterCreate.items.find((item) => item.text === "contract card");
     expect(card, "the typed note reached the board").toBeTruthy();
+    expect(card.type, "double-click empty canvas must place a note, not a bare caption").toBe("note");
+    expect(card.w, "a sticky note has to be wide enough to grab").toBeGreaterThan(160);
+    expect(card.h).toBeGreaterThan(80);
 
     // Drag it, then edit again.
     /*
      * Drag from the card's centre, not the point it was created at.
      *
-     * Double-click places a text element with `(900, 600)` as its top-left and
-     * measures it from the content — a single line comes out about 134×25, so
-     * pressing at exactly (900, 600) lands on the corner and the drag misses.
-     * The stored box is the source of truth for where the middle is.
+     * The note's top-left is the double-click, and the stored box is the
+     * source of truth for where the middle is.
      */
     const centre = { x: card.x + card.w / 2, y: card.y + card.h / 2 };
     await page.mouse.click(centre.x, centre.y);

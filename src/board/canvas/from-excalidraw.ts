@@ -18,6 +18,12 @@ import { boardItemsToExcalidrawSkeleton, boardToExcalidrawFiles } from "./to-exc
 import { stableItemFingerprint } from "../model/fingerprint.js";
 
 function elementType(element: ExcalidrawLikeElement): BoardItemType {
+  /*
+   * Notes and rectangles share one Excalidraw shape. The recorded board type is
+   * the only thing that keeps a sticky note a note after the person edits it.
+   */
+  const recorded = (element.customData?.doodle as { boardType?: string } | undefined)?.boardType;
+  if (element.type === "rectangle" && recorded === "note") return "note";
   if (element.type === "freedraw") return "stroke";
   if (element.type === "image") return "image";
   if (element.type === "text") return "text";
@@ -302,14 +308,39 @@ export function excalidrawElementsToBoardItems(
   const keptIds = new Set(items.map((item) => item.id));
   const sceneToBoardId = new Map(items.flatMap((item) => item.scene?.element?.id
     ? [[String(item.scene.element.id), item.id] as [string, string]] : []));
+  /*
+   * An arrow released on a card's label binds to the text, not the card.
+   *
+   * The label is not a board object — it is rebuilt from the card's text — so
+   * keeping that id fails the connector check and the binding is stripped.
+   * The arrow then stays where it was drawn while the card moves, which is the
+   * moment a person stops trusting the board and redraws the relationship in
+   * chat. Follow the label back to its container, then to the board id.
+   */
+  const containerOf = new Map<string, string>();
+  for (const element of elements) {
+    if (!element.isDeleted && element.containerId) containerOf.set(element.id, String(element.containerId));
+  }
+  const resolveBoundEndpoint = (raw: string | undefined): string | undefined => {
+    if (!raw) return undefined;
+    let id = containerOf.get(raw) ?? raw;
+    if (!keptIds.has(id) && !sceneToBoardId.has(id) && id.endsWith("_text")) {
+      const parent = id.slice(0, -"_text".length);
+      if (keptIds.has(parent) || sceneToBoardId.has(parent)) id = parent;
+    }
+    id = sceneToBoardId.get(id) ?? id;
+    return keptIds.has(id) ? id : undefined;
+  };
   for (const item of items) {
     if (item.startItemId) {
-      item.startItemId = sceneToBoardId.get(item.startItemId) ?? item.startItemId;
-      if (!keptIds.has(item.startItemId)) delete item.startItemId;
+      const resolved = resolveBoundEndpoint(item.startItemId);
+      if (resolved) item.startItemId = resolved;
+      else delete item.startItemId;
     }
     if (item.endItemId) {
-      item.endItemId = sceneToBoardId.get(item.endItemId) ?? item.endItemId;
-      if (!keptIds.has(item.endItemId)) delete item.endItemId;
+      const resolved = resolveBoundEndpoint(item.endItemId);
+      if (resolved) item.endItemId = resolved;
+      else delete item.endItemId;
     }
   }
   for (const frame of frameElements) {
