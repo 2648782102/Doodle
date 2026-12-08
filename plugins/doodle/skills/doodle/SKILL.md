@@ -17,5 +17,5 @@ Doodle is one shared local canvas, not a chat product or project dashboard. It i
 - Use `scan_project` only when bounded project structure is useful. Visualize it with `draw_board`; never treat it as permission to change code.
 - `PANEL_URL` is the local page where a person sees and edits the board. Mention it when the person asks where to look. Never open a browser or editor from a normal tool call, and never describe an embedded canvas beside the chat.
 - The canvas `?` help button gives people the three gestures: choose a tool and click/drag, double-click to edit text, Space/wheel to move around. Press `?` to reopen it.
-- The page's `复制给 Agent` button copies the human-attributed delta and does not push it into the host chat. If the person pastes that text, call `get_board` before drawing over it.
+- The page's `复制给 Agent` button copies the human-attributed delta, including an undo that puts an AI object back or restores its text, and does not push it into the host chat. If the person pastes that text, call `get_board` before drawing over it.
 - Conversation stays in the agent host chat. Board objects and notes are visual context; they never become approval credentials or project writes.

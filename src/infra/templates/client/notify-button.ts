@@ -8,8 +8,8 @@
  * A click that did not reach a conversation must not read as "已发送".
  */
 
-import { humanDeltaMessage, selectedBoardIds, type HumanDeltaBoard } from "../../../board/view/notify-message.js";
-export { selectedBoardIds };
+import { humanDeltaMessage, notePersonUndo, selectedBoardIds, type HumanDeltaBoard } from "../../../board/view/notify-message.js";
+export { notePersonUndo, selectedBoardIds };
 import { showError, showNotice } from "./banner.js";
 import type { BoardSnapshot } from "./types.js";
 

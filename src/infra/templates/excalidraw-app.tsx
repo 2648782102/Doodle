@@ -18,7 +18,7 @@ import {
   showError,
 } from "./client/banner.js";
 import { applyCanvasRepair, createCanvasSync, type CanvasSync, type CanvasSyncOutcome, type SceneElement } from "./client/canvas-sync.js";
-import { commitSceneBeforeNotify, selectedBoardIds } from "./client/notify-button.js";
+import { commitSceneBeforeNotify, notePersonUndo, selectedBoardIds } from "./client/notify-button.js";
 import { initPlaceNote } from "./client/place-note.js";
 import { initShortcutPanel } from "./client/shortcuts.js";
 import { stableStringify } from "../../board/model/fingerprint.js";
@@ -432,7 +432,7 @@ if (document.querySelector("#excalidrawRoot")) {
         items: (change.items ?? []) as never,
         updates: change.updates as never,
         remove_ids: change.remove_ids, restoreAuthor: true,
-      }, base.revision).then((board) => { applyRemoteSnapshot(board); revealRestored(apiRef.current, change.items ?? []); });
+      }, base.revision).then((board) => { applyRemoteSnapshot(board); revealRestored(apiRef.current, change.items ?? []); notePersonUndo(change); });
     },
   });
   void transport.startLiveUpdates({

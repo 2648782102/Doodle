@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { humanDeltaMessage, pickNotifyBaseline, selectedBoardIds, selectionAuthorLabel, selectionAuthorship } from "../dist/board/view/notify-message.js";
+import { forgetPersonUndo, humanDeltaMessage, notePersonUndo, pickNotifyBaseline, selectedBoardIds, selectionAuthorLabel, selectionAuthorship } from "../dist/board/view/notify-message.js";
 
 function board(revision, items) {
   return { id: "b", title: "t", revision, updatedAt: "2026-12-07T00:00:00.000Z", items };
@@ -62,6 +62,26 @@ describe("human delta message", () => {
     expect(pickNotifyBaseline({ id: "other", revision: 1 }, afterDrawing)).toEqual({ baseline: afterDrawing, persist: true });
     expect(pickNotifyBaseline({ id: "b", revision: 9 }, afterDrawing)).toEqual({ baseline: afterDrawing, persist: true });
     expect(pickNotifyBaseline(afterDrawing, afterDrawing)).toEqual({ baseline: afterDrawing, persist: false });
+  });
+
+  it("includes an undo that restores AI text or puts an AI object back", () => {
+    const edited = board(2, [item({ text: "原句", author: "ai" })]);
+    const beforeEdit = board(1, [item({ text: "改过", author: "ai" })]);
+    expect(humanDeltaMessage(edited, beforeEdit).needsAttention).toBe(false);
+    notePersonUndo({ updates: [{ id: "a" }] });
+    const restoredText = humanDeltaMessage(edited, beforeEdit);
+    expect(restoredText.needsAttention).toBe(true);
+    expect(restoredText.text).toContain("原句");
+    expect(restoredText.summary).toContain("人改动了");
+    forgetPersonUndo(["a"]);
+    expect(humanDeltaMessage(edited, beforeEdit).needsAttention).toBe(false);
+
+    const putBack = board(2, [item({ id: "gone", text: "会删", author: "ai" })]);
+    notePersonUndo({ items: [{ id: "gone" }] });
+    const restoredObject = humanDeltaMessage(putBack, board(1, []));
+    expect(restoredObject.text).toContain("把「会删」放回去了");
+    forgetPersonUndo(["gone"]);
+    expect(humanDeltaMessage(putBack, board(1, [])).needsAttention).toBe(false);
   });
 
   it("says there is nothing to send when the person has not drawn", () => {

@@ -11,6 +11,24 @@ import { describeHandoff } from "./handoff.js";
 
 const MESSAGE_LIMIT = 1800;
 
+/**
+ * Objects the person just put back with 撤销 AI.
+ *
+ * The author stays `ai`, so a plain diff would call the restore the agent's
+ * own write. A later AI write of the same id drops it: that difference is
+ * the agent's again.
+ */
+const personUndo = new Set<string>();
+
+export function notePersonUndo(change: { items?: readonly { id?: string }[]; updates?: readonly { id?: string }[] }): void {
+  for (const item of change.items ?? []) if (item?.id) personUndo.add(item.id);
+  for (const update of change.updates ?? []) if (update?.id) personUndo.add(update.id);
+}
+
+export function forgetPersonUndo(ids: readonly string[]): void {
+  for (const id of ids) personUndo.delete(id);
+}
+
 export interface HumanDeltaBoard {
   id?: string;
   title?: string;
@@ -154,7 +172,9 @@ export function humanDeltaMessage(
   baseline: HumanDeltaBoard | null,
   selectedIds: readonly string[] = [],
 ): HumanDeltaMessage {
-  const handoff = describeHandoff(asBoard(current), baseline ? asBoard(baseline) : null);
+  const handoff = describeHandoff(asBoard(current), baseline ? asBoard(baseline) : null, {
+    personTouchedIds: personUndo,
+  });
   if (!handoff.needsAttention) {
     return selectionMessage(current, selectedIds) ?? {
       needsAttention: false,
