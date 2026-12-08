@@ -133,13 +133,13 @@ describe("MCP board server", () => {
     }
   });
 
-  it("registers four agent-first tools and an embedded board app", async () => {
+  it("registers four agent-first tools and no embedded board app", async () => {
     await withClient(async (client) => {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([...EXPECTED_TOOLS].sort());
-      expect(tools.find((tool) => tool.name === "get_board")._meta).toBeUndefined();
-      expect(tools.find((tool) => tool.name === "show_board")._meta.ui.resourceUri).toBe("ui://doodle/board/excalidraw/v1.html");
-      expect(tools.find((tool) => tool.name === "draw_board")._meta.ui.resourceUri).toBe("ui://doodle/board/excalidraw/v1.html");
+      for (const name of ["get_board", "show_board", "draw_board", "scan_project"]) {
+        expect(tools.find((tool) => tool.name === name)._meta?.ui?.resourceUri).toBeUndefined();
+      }
       const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
       expect(tools.find((tool) => tool.name === "get_board").annotations).toEqual(readOnly);
       expect(tools.find((tool) => tool.name === "show_board").annotations).toEqual(readOnly);
@@ -152,18 +152,17 @@ describe("MCP board server", () => {
     });
   }, 30_000);
 
-  it("serves the embedded board app and advertises it after drawing", async () => {
+  it("points show_board at PANEL_URL and does not register an embedded app", async () => {
     await withClient(async (client) => {
-      const appResource = await client.readResource({ uri: "ui://doodle/board/excalidraw/v1.html" });
-      expect(appResource.contents[0].mimeType).toBe("text/html;profile=mcp-app");
-      expect(appResource.contents[0].text).toContain("Doodle · Excalidraw Canvas");
-      expect(appResource.contents[0].text).not.toContain('id="noteInput"');
-      expect(appResource.contents[0].text).toContain("/excalidraw/excalidraw-app.js");
+      const resources = await client.listResources().catch(() => ({ resources: [] }));
+      expect((resources.resources ?? []).some((resource) => String(resource.uri).startsWith("ui://"))).toBe(false);
       await client.callTool({
         name: "draw_board",
-        arguments: { author: "ai", items: [{ type: "note", x: 0, y: 0, w: 160, h: 90, text: "embedded app" }] },
+        arguments: { author: "ai", items: [{ type: "note", x: 0, y: 0, w: 160, h: 90, text: "local page" }] },
       });
       const shown = await client.callTool({ name: "show_board", arguments: {} });
+      expect(textOf(shown)).toMatch(/PANEL_URL: http:\/\/127\.0\.0\.1:\d+\//);
+      expect(textOf(shown)).not.toContain("ui://");
       expect(shown.structuredContent).toMatchObject({ version: 1 });
       expect(shown.structuredContent.capabilities.layouts).toContain("timeline");
       expect(shown.structuredContent.itemCount).toBeGreaterThan(0);

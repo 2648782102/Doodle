@@ -4,7 +4,7 @@ Doodle is open-source software distributed under the [MIT License](LICENSE). The
 
 ## Local software
 
-Doodle runs locally through a direct MCP stdio server or a desktop-only plugin. It has no hosted account, remote service, uptime commitment, or warranty. You are responsible for choosing the workspace root and output directory, protecting local board files and logs, and reviewing any code changes separately. Board objects and scan results are shared visual context; they do not approve, authorize, or perform project writes. In capable MCP Apps hosts, final board state may be attached to the current host conversation's model context and one user-initiated short notification may be sent; the host's own conversation policies still apply.
+Doodle runs locally through a direct MCP stdio server or a desktop-only plugin. It has no hosted account, remote service, uptime commitment, or warranty. You are responsible for choosing the workspace root and output directory, protecting local board files and logs, and reviewing any code changes separately. Board objects and scan results are shared visual context; they do not approve, authorize, or perform project writes. The local page does not attach board state to a host conversation; a person may copy a short delta and paste it themselves. The host's own conversation policies still apply to whatever the person or the agent then sends.
 
 ## Project surfaces
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Doodle is a local-first shared infinite canvas. The repository builds two distribution paths from the same source: the npm CLI/direct MCP server and a desktop-only Codex plugin with a bundled stdio server. Compatible MCP Apps hosts may render its interactive canvas beside the agent conversation as an optional enhancement; the host retains its existing chat surface. Capable hosts also receive the board's final-state delta in that conversation's model context. A standalone local HTTP page provides the same canvas when the host does not render MCP Apps. Both views and the AI tools share one independent version 1 board state file with optional extended object fields.
+Doodle is a local-first shared infinite canvas. The repository builds two distribution paths from the same source: the npm CLI/direct MCP server and a desktop-only Codex plugin with a bundled stdio server. A person sees and edits the board on the local HTTP page at `PANEL_URL`. Tools do not embed a canvas beside the host chat. The page and the AI tools share one independent version 1 board state file with optional extended object fields.
 
 ## Source layout
 
@@ -124,7 +124,7 @@ Two invariants used to be violated and are now guarded:
   `http/`, so `write/commit.ts` had to import *outward* into transport.
 - **The MCP layer declares the canvas port it consumes.** `mcp/context.ts` used
   to import the concrete `BoardHttpServer`. It now declares a `BoardPreviewPort`
-  (`broadcast`, `panelUrl`, `getAppHtml`) and `BoardHttpServer` satisfies it
+  (`broadcast`, `panelUrl`) and `BoardHttpServer` satisfies it
   structurally, so the tool surface names no transport.
 
 `types.ts`, `index.ts`, `excalidraw-adapter.ts`, and `library.ts` are the public
@@ -166,11 +166,11 @@ reason — `rebaseScene` drops only the elements that vanished from the newer on
 and locally created elements are never in the provenance board, so they survive.
 
 `sync-state.ts` turns that into one visible phase — `未保存`, `保存中`, `已保存`,
-`已同步`, `等 Agent`, plus `待处理` and `已断线` — and names the path
-(`本机页面` / `宿主内嵌`). `已同步` is claimed only after `updateModelContext`
-resolves. A rejected write that overlaps another writer raises the conflict
-surface instead of a toast: it names the objects and offers `载入最新` or
-`保留我的`, never an automatic overwrite.
+`已同步`, `等 Agent`, plus `待处理` and `已断线` — and names the path. The local
+page is `本机页面`. It does not publish into a host context, so it does not
+claim `已同步` from a host bridge. A rejected write that overlaps another writer
+raises the conflict surface instead of a toast: it names the objects and offers
+`载入最新` or `保留我的`, never an automatic overwrite.
 
 ## MCP surface
 
@@ -179,19 +179,13 @@ Both runtime paths register exactly four tools:
 | Tool | Effect | Output |
 |---|---|---|
 | `get_board` | Reads one shared version 1 board | progressive `FIRST_USE` / `NEXT_STEPS` or `NEXT`, `BOARD_JSON`, `PANEL_URL`, structured board snapshot; drawing guide on an empty board |
-| `show_board` | Returns the optional MCP App resource beside the conversation | initial structured board snapshot and interactive UI |
+| `show_board` | Names the local canvas for the person | structured board snapshot and `PANEL_URL`; no embedded UI |
 | `draw_board` | Adds items, applies precise updates/removals, arranges objects, generates one complete semantic diagram, and can reject stale app edits by expected revision | revision, counts, authoritative structured snapshot |
 | `scan_project` | Reads bounded project paths and evidence | `PROJECT_JSON` and `PROJECT_TEXT` |
 
 All tools are registered through the MCP SDK config API with explicit annotations: `get_board`, `show_board`, and `scan_project` are read-only, non-destructive, and local-scope; `draw_board` is destructive because it can remove or overwrite visual objects. These values are integration-tested and guarded by the offline repository checks.
 
-The optional canvas resource uses `text/html;profile=mcp-app` and is attached to `show_board` and to successful `draw_board` results. `show_board` remains the explicit render tool; the write result also advertises the canvas so compatible hosts automatically show the board after an AI drawing. The app calls `get_board` and `draw_board` through the host bridge, refreshes at a low rate while visible, and sends the revision it has rendered so a concurrent model edit cannot be overwritten. This keeps browser HTTP credentials inside the standalone page while the embedded canvas uses the host's authenticated MCP connection. Text-only hosts retain the complete tool workflow and should call `show_board` after drawing when they support it.
-
-### Host model context bridge
-
-After `app.connect()` inside `src/infra/templates/excalidraw-app.tsx`, the embedded canvas reads `getHostCapabilities()`. When `updateModelContext.text` is available, every newly observed board revision produces one context update. `src/board/view/app-context.ts` compares the current snapshot with the last successfully published snapshot by object ID and stable object fields; its `added`, `updated`, and `removed` arrays contain final object values or removed IDs, never click, drag, or edit events. Because `updateModelContext` overwrites prior context, the request also carries the complete current structured snapshot. The text content is a bounded Chinese projection; `structuredContent` preserves the untruncated final state and fixed read-only safety flags. A failed update is not marked as published, so the next refresh retries the latest delta.
-
-Context updates do not trigger a model turn. If `message.text` is also available, the button is labelled `发给 Agent`. Its click first commits an open text edit and any gesture still waiting out the save debounce, then publishes the latest context and sends `humanDeltaMessage` — the human-attributed readings since the browser's notify anchor, each line prefixed with the object id — through `app.sendMessage({ role: "user" })`. The anchor survives a reload and moves only after a successful send. A host without that capability, and the standalone page, label the same button `复制给 Agent`, copy that text, and say the page cannot push. Neither path dumps the whole board. `get_board` remains the authoritative reread. `test/board-loop.test.mjs` is the deterministic loop; `npm run eval:board-loop` is the optional live model reading and is outside `npm run check`.
+`show_board` and `draw_board` do not register an MCP App resource and do not set `_meta.ui.resourceUri`. A person opens `PANEL_URL`. The page talks to `/api/board` and `/ws` with the page's write token. `复制给 Agent` copies `humanDeltaMessage` — the human-attributed readings since the browser's notify anchor, each line prefixed with the object id — and says the page cannot push into the host chat. The click first commits an open text edit and any gesture still waiting out the save debounce. Copy does not move the anchor. `get_board` remains the authoritative reread. `test/board-loop.test.mjs` is the deterministic loop; `npm run eval:board-loop` is the optional live model reading and is outside `npm run check`.
 
 No tool opens a browser, writes a project file, launches an IDE, or emits approval credentials. MCP initialization instructions and `get_board` describe the directed-arrow contract and strict-grid workflow.
 
@@ -205,7 +199,7 @@ All board mutations are pure functions in `src/board/types.ts`. They validate fi
 
 ## Human HTTP surface
 
-The HTTP server binds to `127.0.0.1` by default and a free loopback port when `PREVIEW_PORT` is unset or `0`. During normal MCP operation, its lifetime is the MCP server process: when the host session or stdio process exits, `PANEL_URL` stops resolving. `npm run preview:board` starts the same HTTP server without registering MCP tools, for an explicit terminal-owned preview that stops with `Ctrl+C`; it installs no background service and adds no tool. MCP stdio is connected first; preview startup failure is logged on stderr and leaves the tools usable. `get_board` reports the active `PANEL_URL`. The standalone and embedded canvas share one template with an on-demand `?` help popover and selection-scoped edit/delete actions; help is never auto-opened, and view preferences live in browser localStorage only. The bundled plugin resolves both templates relative to its own `server/index.mjs`, so the human fallback works even when the host starts it from a project root. The server serves the standalone canvas:
+The HTTP server binds to `127.0.0.1` by default and a free loopback port when `PREVIEW_PORT` is unset or `0`. During normal MCP operation, its lifetime is the MCP server process: when the host session or stdio process exits, `PANEL_URL` stops resolving. `npm run preview:board` starts the same HTTP server without registering MCP tools, for an explicit terminal-owned preview that stops with `Ctrl+C`; it installs no background service and adds no tool. MCP stdio is connected first; preview startup failure is logged on stderr and leaves the tools usable. `get_board` reports the active `PANEL_URL`. The local canvas is one template with an on-demand `?` help popover and selection-scoped edit/delete actions; help is never auto-opened, and view preferences live in browser localStorage only. The bundled plugin resolves the template relative to its own `server/index.mjs`, so the page works even when the host starts it from a project root. The server serves the canvas:
 
 | Endpoint | Purpose |
 |---|---|
@@ -244,8 +238,8 @@ Project scanning does not modify the board. If the AI wants to show structure, i
 - Board mutations acquire a cross-process lock, read current state inside the lock, and persist with a unique temporary file plus atomic rename.
 - Project-scan evidence filters common credential lines and is capped at 40 lines total.
 - `scan_project` never writes files; board writes never write project files.
-- Offline guards in `scripts/repo-check.mjs` verify the four-tool surface, optional MCP App registration, dependency setup, plugin packaging, docs alignment, arrow contract, HTTP authentication, and read-only scan boundary. `scripts/plugin-check.mjs` validates the plugin identity, marketplace, skill, bundle template paths, generated runtime, and desktop-only flag. `scripts/build.mjs` prunes stale compiled files, copies the canvas template, and bundles the embedded App.
-- Offline guards also verify that the bundled App uses `updateModelContext` / `sendMessage`, that the shared template exposes the notification button, and that the context builder is a final-state delta rather than an operation log.
+- Offline guards in `scripts/repo-check.mjs` verify the four-tool surface, the absence of an embedded MCP App resource, dependency setup, plugin packaging, docs alignment, arrow contract, HTTP authentication, and read-only scan boundary. `scripts/plugin-check.mjs` validates the plugin identity, marketplace, skill, bundle template paths, generated runtime, and desktop-only flag. `scripts/build.mjs` prunes stale compiled files, copies the canvas template, and bundles the local canvas.
+- Offline guards also verify that the bundled canvas does not call a host bridge, and that the page still exposes `复制给 Agent`.
 - `npm run check` runs lint, build, plugin build, tests, example syntax, offline guards, plugin guard, doctor, and package dry-run.
 
 ## Compatibility

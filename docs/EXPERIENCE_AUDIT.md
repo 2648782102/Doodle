@@ -79,6 +79,7 @@ Accepted after a clean `npx -y doodle-mcp` startup listed exactly `get_board`, `
 
 ## Closure log
 
+- 2026-12-08: The embedded MCP App path is removed. People open `PANEL_URL`. `复制给 Agent` still copies the human delta. E13/E14's host bridge is no longer part of the product; `get_board` is how the AI rereads the board.
 - 2026-11-11: Rebuilt from the current source, restarted a clean temporary `OUTPUT_DIR`, and repeated the loop: `get_board` first-use guidance → `draw_board` → open browser auto-refresh → human create/edit/PATCH → `get_board` concise readback → `draw_board` response → second AI write. The open browser reached revision 7 without reload.
 - 2026-11-11: `npm run check` passed: TypeScript, build, 31 tests, examples, repository/plugin guards, setup dry-run, submission ZIP, doctor, and npm package dry-run. `git diff --check` also passed.
 - 2026-11-11: Isolated `CODEX_HOME` smoke ran `npm run setup:codex`, `codex plugin list --marketplace doodle --available --json`, and installed/enabled `doodle@doodle 0.6.3` without modifying the user's active `~/.codex` configuration.

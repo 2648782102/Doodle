@@ -53,22 +53,19 @@ import {
   type BoardSnapshot,
   type ExcalidrawAPI,
   type ExcalidrawAppState,
-  type McpAppFallback,
 } from "./client/types.js";
 
 declare global {
   interface Window {
     DOODLE_EXCALIDRAW_TOKEN?: string;
     DOODLE_THEME?: DoodleTheme;
-    DoodleExcalidrawInit?: (snapshot: BoardSnapshot, mcpApp?: unknown) => void;
+    DoodleExcalidrawInit?: (snapshot: BoardSnapshot) => void;
     DoodleExcalidrawUpdate?: (snapshot: BoardSnapshot) => void;
   }
 }
 
-const embedded = Boolean((window as unknown as { DOODLE_MCP_APP_EMBEDDED?: boolean }).DOODLE_MCP_APP_EMBEDDED);
 const surfaces = browserBoardSurfaces();
 const transport = createBoardTransport({
-  embedded,
   panelToken: window.DOODLE_EXCALIDRAW_TOKEN ?? "",
   cache: surfaces.cache,
   notifyBaselines: surfaces.baselines,
@@ -369,9 +366,9 @@ function renderCanvas(initial: BoardSnapshot): void {
 
 async function start(): Promise<void> {
   const root = document.querySelector("#excalidrawRoot");
-  if (!root || embedded || rootInstance) return;
+  if (!root || rootInstance) return;
   const result = await runBoot({
-    embedded,
+    embedded: false,
     restoreCached: () => transport.restoreBoard(),
     loadRemote: () => transport.loadBoard(),
     paint: (snapshot) => renderCanvas(snapshot),
@@ -404,14 +401,13 @@ function onConnectivityChange(offline: boolean): void {
   if (!offline && !isEditing(currentAppState.current)) void recoverPendingWork();
 }
 
-window.DoodleExcalidrawInit = (snapshot, mcpApp) => {
-  transport.setFallbackMcpApp(mcpApp as McpAppFallback | null);
+window.DoodleExcalidrawInit = (snapshot) => {
   renderCanvas(snapshot);
   status.send("loaded");
 };
 
 if (document.querySelector("#excalidrawRoot")) {
-  registerOfflineShell(embedded);
+  registerOfflineShell(false);
   initThemeToggle(() => glassController);
   initExternalLinkPolicy();
   initShortcutPanel();
@@ -429,7 +425,7 @@ if (document.querySelector("#excalidrawRoot")) {
   });
   transport.initNotifyButton(
     () => activeSnapshot,
-    () => { status.send("notified"); },
+    undefined,
     () => commitSceneBeforeNotify({
       blurEditing: () => document.querySelector<HTMLTextAreaElement>(".excalidraw-wysiwyg")?.blur(),
       afterBlur: () => new Promise((resolve) => { window.requestAnimationFrame(() => resolve()); }),

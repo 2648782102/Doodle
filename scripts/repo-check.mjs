@@ -254,7 +254,7 @@ check(
    * `REVISION_CONFLICT_OBJECTS` and the object ids to offer "载入最新 / 保留我的".
    */
   excalidrawApp.includes("function toolErrorPayload(")
-    && (excalidrawApp.match(/throw new BoardWriteError\(/g) ?? []).length >= 2
+    && (excalidrawApp.match(/throw writeError\(/g) ?? []).length >= 2
     && excalidrawApp.includes("payload.code"),
   "the canvas discards the rejection reason again, so a failed save shows a message that names nothing",
 );
@@ -396,7 +396,8 @@ check(launchKit.includes(`Recommended topics: ${canonicalTopics.map((topic) => `
 check(readmeEn.includes(`> ${canonicalDescription}`), "English README does not use the canonical Doodle description");
 check(!packageJson.dependencies.mermaid && !packageJson.dependencies.sharp && !packageJson.dependencies.open && !packageJson.dependencies.nanoid, "package.json still has removed rendering/IDE dependencies");
 check(!packageJson.scripts["ui:shots"] && !packageJson.scripts["github:sync"], "package.json still has removed legacy scripts");
-check(Object.keys(packageJson.dependencies).sort().join(",") === "@excalidraw/excalidraw,@modelcontextprotocol/ext-apps,@modelcontextprotocol/sdk,express,react,react-dom,ws,zod", "runtime dependencies do not match the Excalidraw-only experiment");
+check(Object.keys(packageJson.dependencies).sort().join(",") === "@excalidraw/excalidraw,@modelcontextprotocol/sdk,express,react,react-dom,ws,zod", "runtime dependencies do not match the Excalidraw-only local canvas");
+check(!JSON.stringify(packageJson.dependencies).includes("ext-apps"), "the embedded MCP App SDK is back");
 check(packageJson.devDependencies.esbuild, "esbuild is missing for the MCP Apps browser bundle");
 check(packageJson.overrides?.["@hono/node-server"] && packageJson.overrides?.hono && packageJson.overrides?.["fast-uri"], "transitive security overrides are missing");
 check(server.includes("registerBoardTools") && server.includes("TOOL_COUNT = 4"), "server.ts is not the four-tool board composition root");
@@ -408,8 +409,8 @@ check(instructions.includes("get_board") && instructions.includes("show_board") 
 check(instructions.includes("First use") && instructions.includes("FIRST_USE"), "MCP instructions do not include the first-use path");
 check(instructions.includes("PANEL_URL") && !instructions.includes("reply_on_board"), "MCP instructions do not describe the local panel URL correctly");
 check(instructions.includes("Doodle is"), "MCP instructions do not introduce Doodle");
-check(instructions.includes("two-way") && instructions.includes("one kernel, two entry points, three capability layers"), "MCP instructions lost the two-way product story");
-check(instructions.includes("updateModelContext") && instructions.includes("final-state delta"), "MCP instructions do not describe host model context sync");
+check(instructions.includes("two-way") && instructions.includes("one kernel and two entry points") && instructions.includes("There is no embedded canvas"), "MCP instructions lost the local-canvas product story");
+check(instructions.includes("PANEL_URL") && instructions.includes("复制给 Agent") && !instructions.includes("updateModelContext"), "MCP instructions still describe an embedded host canvas");
 check(instructions.includes("draw_board.diagram") && instructions.includes("never combines diagram"), "MCP instructions do not describe the exclusive semantic diagram path");
 /*
  * Assert the layering, not a module count.
@@ -493,7 +494,7 @@ check(
 check(!boardIndex.includes("preview-server") && !boardIndex.includes("session-store"), "board index re-exports legacy infrastructure");
 check((tools.match(/server\.registerTool\(/g) ?? []).length === 4 && !tools.includes("server.tool("), "tools.ts does not register exactly four annotated MCP tools");
 check(tools.includes("readOnlyHint: true") && tools.includes("destructiveHint: true") && tools.includes("openWorldHint: false"), "tool annotations are incomplete");
-check(tools.includes("registerAppResource") && tools.includes('"ui://doodle/board/excalidraw/v1.html"'), "Excalidraw MCP App canvas resource is missing");
+check(!tools.includes("registerAppResource") && !tools.includes("ui://doodle/board/excalidraw/v1.html"), "an embedded MCP App canvas resource is registered again");
 check(tools.includes('"show_board"') && tools.includes('"get_board"'), "canvas render and data tools are not separated");
 /*
  * A tool description is the model's only map of a nine-field tool.
@@ -507,8 +508,8 @@ check(
   tools.includes("三个互斥的用法") && tools.includes("复杂图优先用它") && tools.includes("改已有内容用 updates"),
   "draw_board's description no longer explains its three mutually exclusive uses or the prefer-updates rule",
 );
-check(tools.includes("CANVAS_UI_META") && tools.includes("_meta: CANVAS_UI_META"), "draw_board does not advertise the canvas for automatic post-draw rendering");
-check(tools.includes("getAppHtml()") && tools.includes("PANEL_URL"), "Excalidraw MCP App resource is not plugin-safe and the panel URL is missing");
+check(!tools.includes("CANVAS_UI_META") && !tools.includes("resourceUri"), "a tool still advertises an embedded canvas resource");
+check(!tools.includes("getAppHtml()") && tools.includes("PANEL_URL"), "tools lost PANEL_URL or still build an embedded app HTML");
 check(tools.includes("FIRST_USE:") && tools.includes("NEXT_STEPS:") && tools.includes("NEXT:"), "get_board does not use progressive first-use and next-step guidance");
 /*
  * Repair over prose.
@@ -706,7 +707,7 @@ check(
   "the library branch no longer returns a flat snapshot the canvas can repaint from, so every library action falls back to an extra fetch",
 );
 check(tools.includes("since_revision") && tools.includes("boardAgentDelta") && tools.includes("BoardRevisionCache"), "incremental rereads or their revision cache are missing");
-check(tools.includes("include_canvas_fidelity") && excalidrawApp.includes("include_canvas_fidelity: true"), "the canvas cannot request the fidelity that agent reads omit");
+check(tools.includes("include_canvas_fidelity") && canvasTransport.includes('fetch("/api/board")'), "the local canvas no longer reads the full board, or get_board lost the fidelity flag");
 check(tools.includes("describeHandoff") && tools.includes("handoff") && tools.includes("needsAttention"), "delta reads do not attribute human edits");
 check((await read("src/board/view/handoff.ts")).includes("HANDOFF_READINGS") === false && (await read("src/board/view/handoff.ts")).includes("readings") && tools.includes("HANDOFF_READINGS"), "handoff no longer explains what the human change means");
 check(
@@ -900,8 +901,8 @@ check(
     && buildScript.includes("@excalidraw\\/mermaid-to-excalidraw"),
   "build no longer strips unused Mermaid/locale chunks from the browser bundle",
 );
-check(excalidrawApp.includes("buildBoardModelContext") && appContext.includes("finalStateNotOperationLog"), "Excalidraw MCP App context is not a final-state delta");
-check(excalidrawApp.includes("sendMessage") && excalidrawTemplate.includes('id="doodleNotifyAgent"'), "embedded Excalidraw canvas lost the host notification button");
+check(!excalidrawApp.includes("updateModelContext") && !excalidrawApp.includes("callServerTool") && appContext.includes("finalStateNotOperationLog"), "the local canvas talks to an embedded host again, or the context helper lost its final-state contract");
+check(excalidrawTemplate.includes('id="doodleNotifyAgent"') && (await read("src/infra/templates/client/notify-button.ts")).includes("复制给 Agent"), "the local canvas lost the copy-to-agent button");
 check(
   packageJson.scripts["eval:board-loop"] === "node scripts/eval-board-loop.mjs"
     && !packageJson.scripts.check.includes("eval:board-loop"),
@@ -915,7 +916,7 @@ check(
   "the notify button no longer sends the human delta, or a host that cannot push pretends the message was delivered",
 );
 const mcpToolsSource = await read("src/board/mcp/tools.ts");
-check(mcpToolsSource.includes('import { APP_RESOURCE_URI } from "./context.js"') && !mcpToolsSource.includes('const APP_RESOURCE_URI = "ui://doodle/'), "MCP App resource URI is duplicated instead of imported from its single source");
+check(!mcpToolsSource.includes("APP_RESOURCE_URI") && !mcpToolsSource.includes("registerAppResource"), "MCP tool registration still owns an embedded app resource");
 const shortcutsSource = await read("src/infra/templates/client/shortcuts.ts");
 check(shortcutsSource.includes('import { WELCOME_STORAGE_KEY } from "./banner.js"') && !shortcutsSource.includes('const WELCOME_STORAGE_KEY = "doodle-welcome-dismissed"'), "welcome storage key is duplicated instead of imported from the banner module");
 const themeSource = await read("src/infra/templates/client/theme.ts");
