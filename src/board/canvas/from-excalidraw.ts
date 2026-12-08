@@ -13,93 +13,16 @@ import type {
   ExcalidrawLikeElement,
 } from "./types.js";
 import { MIN_STORED_SIZE } from "./types.js";
-import { arrowTargetAt, finite, lineWithinInset, normalizeLineGeometry, projectedVariant, round, splitText } from "./primitives.js";
+import {
+  arrowPoints, arrowTargetAt, elementPoints, finite, lineWithinInset,
+  normalizeLineGeometry, projectedVariant, round, splitText,
+} from "./primitives.js";
 import { boardItemsToExcalidrawSkeleton, boardToExcalidrawFiles } from "./to-excalidraw.js";
 import { stableItemFingerprint } from "../model/fingerprint.js";
 import { borderSubstitutes, chosenColor, textSubstitutes } from "./theme.js";
+import { elementColor, elementType, itemStyle, itemText } from "./element-read.js";
 
-function elementType(element: ExcalidrawLikeElement): BoardItemType {
-  /*
-   * Notes and rectangles share one Excalidraw shape. The recorded board type is
-   * the only thing that keeps a sticky note a note after the person edits it.
-   */
-  const recorded = (element.customData?.doodle as { boardType?: string } | undefined)?.boardType;
-  if (element.type === "rectangle" && recorded === "note") return "note";
-  if (element.type === "freedraw") return "stroke";
-  if (element.type === "image") return "image";
-  if (element.type === "text") return "text";
-  if (element.type === "arrow" || element.type === "line") return "line";
-  if (element.type === "ellipse") return "ellipse";
-  return "rect";
-}
-
-function elementPoints(element: ExcalidrawLikeElement): Array<{ x: number; y: number }> {
-  return (element.points ?? []).map((point) => Array.isArray(point)
-    ? { x: finite(point[0]), y: finite(point[1]) }
-    : { x: finite(point.x), y: finite(point.y) });
-}
-
-function itemText(element: ExcalidrawLikeElement): { title?: string; text: string } {
-  // `text` is the wrapped rendering. `originalText` is what the person wrote.
-  return splitText(element.originalText ?? element.text ?? "");
-}
-
-function itemStyle(element: ExcalidrawLikeElement): NonNullable<BoardItem["style"]> {
-  /*
-   * Prefer the style recorded at projection time over the rendered colour.
-   *
-   * `styleFor` deliberately changes a stored colour when it would be unreadable
-   * on the current page: a saved `#1e1e1e` outline becomes the theme's ink on a
-   * dark page. Reading `element.strokeColor` back therefore adopted the *render*
-   * value into Board v1, so every theme switch rewrote the board and bumped its
-   * revision for a change the person never made. `customData.doodle` carries the
-   * values the board actually holds; the element fields stay as the fallback for
-   * elements Excalidraw created without Doodle metadata.
-   */
-  const recorded = element.customData?.doodle as Record<string, unknown> | undefined;
-  const recordedBorder = typeof recorded?.borderColor === "string" ? recorded.borderColor : undefined;
-  const borderColor = chosenColor(element.strokeColor, recordedBorder, borderSubstitutes(recordedBorder));
-  return {
-    ...(typeof element.opacity === "number" ? { opacity: Math.max(0.1, Math.min(1, element.opacity / 100)) } : {}),
-    ...(typeof element.strokeWidth === "number" ? { strokeWidth: element.strokeWidth } : {}),
-    ...(typeof element.fontSize === "number" ? { fontSize: element.fontSize } : {}),
-    ...(borderColor ? { borderColor } : {}),
-    ...(typeof element.textAlign === "string" && ["left", "center", "right"].includes(element.textAlign)
-      ? { textAlign: element.textAlign as "left" | "center" | "right" } : {}),
-  };
-}
-
-/**
- * The colour a Board v1 item should remember.
- *
- * `color` is the *fill* for shapes and the ink for text, so an unfilled shape
- * must not borrow its stroke colour: doing so round-tripped an outline-only
- * rectangle into a solid block on the next render. The stroke lives in
- * `style.borderColor`, so falling back to it here silently turned a frame into
- * a black card. `transparent` is preserved so the canvas keeps drawing the
- * shape as an outline.
- */
-function elementColor(element: ExcalidrawLikeElement): string {
-  /*
-   * A freehand stroke has no fill; its ink is the stroke colour.
-   *
-   * The "unfilled shape keeps `transparent`" rule above is about *fills*, and
-   * applying it to a brush stroke stored `color: "transparent"` for every stroke
-   * a person drew. The canvas was correct until the write landed, then the saved
-   * board re-projected the ink as transparent and the stroke vanished — the
-   * "draw it, and a moment later it is gone" report. The chosen colour belongs
-   * in `color` for a stroke exactly as it does for an arrow.
-   */
-  if (elementType(element) === "stroke") {
-    const ink = element.strokeColor ?? "#1e1e1e";
-    return /^#[0-9a-fA-F]{6}$/i.test(ink) ? ink : "#1e1e1e";
-  }
-  if (element.backgroundColor === "transparent") return "transparent";
-  const color = element.backgroundColor && element.backgroundColor !== "transparent"
-    ? element.backgroundColor : element.strokeColor ?? "#f6d365";
-  return /^#[0-9a-fA-F]{6}$/i.test(color) ? color : "#f6d365";
-}
-
+// Type, text, style, and colour for one element live in `element-read.ts`.
 function cloneElement(element: ExcalidrawLikeElement): Record<string, unknown> {
   const clone = { ...element } as Record<string, unknown>;
   delete clone.isDeleted;
@@ -215,6 +138,16 @@ export function excalidrawElementsToBoardItems(
   const items = visible.filter((element) => !(element.type === "text" && element.containerId)).map((element) => {
     const custom = element.customData?.doodle as Record<string, unknown> | undefined;
     const type = elementType(element);
+    /*
+     * A connector caption is its own text object so it can sit at a stored
+     * `labelAt` instead of the arrow's midpoint. Fold it back into the line it
+     * names, or it would persist as a second standalone text and the connector
+     * would lose its caption on the next edit.
+     */
+    const captionOwner = type === "text" && String(custom?.id ?? "").endsWith("_label")
+      ? String(custom?.id ?? "").replace(/_label$/, "")
+      : undefined;
+    if (captionOwner) return undefined;
     const bound = textByContainer.get(element.id);
     const labels = itemText(bound ?? element);
     const previous = bySceneId.get(element.id) ?? byId.get(element.id);
@@ -254,7 +187,7 @@ export function excalidrawElementsToBoardItems(
     // clamp rather than emit a board the server will reject wholesale.
     const width = Math.max(MIN_STORED_SIZE, reportedWidth);
     const height = Math.max(MIN_STORED_SIZE, finite(element.height, 1));
-    const points = elementPoints(element);
+    const points = type === "line" ? arrowPoints(element) : elementPoints(element);
     const file = element.fileId ? files[element.fileId] : undefined;
     /*
      * An arrow's live points are the stored route plus a half-pixel stroke
@@ -297,6 +230,18 @@ export function excalidrawElementsToBoardItems(
       ...(lineShape ? { shape: lineShape } : {}),
       ...(type === "line" && element.startBinding?.elementId ? { startItemId: element.startBinding.elementId } : {}),
       ...(type === "line" && element.endBinding?.elementId ? { endItemId: element.endBinding.elementId } : {}),
+      /*
+       * Preserve a multi-corner connector as a route.
+       *
+       * Without this, editing anything on the canvas rebuilt a routed arrow
+       * from its last point and silently straightened it — the waypoints the
+       * layout engine computed disappeared on the person's first drag, and the
+       * line went back through the cards. Two points is the plain-arrow case and
+       * stays implicit, so old boards still round-trip unchanged.
+       */
+      ...(type === "line" && points.length > 2
+        ? { route: points.map((point) => ({ x: round(reportedX + point.x), y: round(finite(element.y) + point.y) })) }
+        : {}),
       ...((Object.keys(itemStyle(element)).length || textColor)
         ? { style: { ...itemStyle(element), ...(textColor ? { textColor } : {}) } }
         : {}),
@@ -338,7 +283,32 @@ export function excalidrawElementsToBoardItems(
      */
     if (previous && sameItemApartFromTimestamp(previous, item)) item.updatedAt = previous.updatedAt;
     return item;
-  });
+  }).filter((item): item is BoardItem => Boolean(item));
+  /*
+   * Re-attach captions after the line list is known. The text element stores
+   * its position in x/y; converting back to a `labelAt` keeps the same spot.
+   */
+  for (const element of visible) {
+    const custom = element.customData?.doodle as Record<string, unknown> | undefined;
+    const id = String(custom?.id ?? "");
+    if (element.type !== "text" || !id.endsWith("_label")) continue;
+    const lineId = id.replace(/_label$/, "");
+    const line = items.find((item) => item.id === lineId);
+    if (!line || line.type !== "line") continue;
+    line.text = itemText(element).text;
+    line.labelAt = { x: round(finite(element.x) + finite(element.width, 0) / 2), y: round(finite(element.y) + finite(element.height, 0) / 2) };
+    /*
+     * The caption is the only element that actually knows its size.
+     *
+     * Excalidraw stores `fontSize` on text, not on the arrow the caption
+     * belongs to, so folding the text back without its size lost the value this
+     * projection just restored from `customData`. Keep the text element's size
+     * when it has one; it is what the person sees on the canvas.
+     */
+    if (typeof element.fontSize === "number") {
+      line.style = { ...line.style, fontSize: element.fontSize };
+    }
+  }
   /*
    * A dropped degenerate element can still be an arrow endpoint. Leaving the
    * binding behind fails the whole board on the connector check, so strip only

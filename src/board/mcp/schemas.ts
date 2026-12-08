@@ -30,6 +30,10 @@ export const itemInput = z.object({
   color: z.string().optional().describe("Six-digit hex colour; invalid values return ERROR_JSON with a fix"),
   title: z.string().optional().describe("Heading above `text`"),
   shape: z.string().optional().describe("Line routing style: straight, curve, or orthogonal"),
+  route: z.array(z.object({ x: z.number().finite(), y: z.number().finite() })).optional()
+    .describe("Line waypoints in absolute canvas coordinates, starting at the tail and ending at the arrowhead; omit for a two-point arrow"),
+  labelAt: z.object({ x: z.number().finite(), y: z.number().finite() }).optional()
+    .describe("Where the line's caption sits; omit to use the middle of the connector"),
   points: z.array(z.object({ x: z.number().finite(), y: z.number().finite() })).optional()
     .describe("Freehand points, local to the item bounds"),
   src: z.string().optional().describe("data:image/*;base64 source"),

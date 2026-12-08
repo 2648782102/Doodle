@@ -270,6 +270,28 @@ describe("arrow routes", () => {
     expect(skeleton[0].arrowType).toBeUndefined();
   });
 
+  it("prefers a person's saved bend over an agent's declared route", () => {
+    /*
+     * `route` and `scene.element.points` are different layers. `route` is the
+     * diagram generator declaring where the line should go; the scene points
+     * are a bend the person dragged onto that same arrow. The drag is the
+     * later and more specific statement, so it wins — and `route` answers
+     * only while nobody has touched the line.
+     */
+    const [bent] = boardItemsToExcalidrawSkeleton([{
+      id: "both", type: "line", x: 0, y: 0, w: 100, h: 40, text: "", color: "#64748b", author: "human",
+      route: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 40 }],
+      scene: { element: { points: [[0, 0], [40, 40], [100, 40]] } },
+    }], "light");
+    expect(bent.points).toEqual([[0, 0], [40, 40], [100, 40]]);
+
+    const [declared] = boardItemsToExcalidrawSkeleton([{
+      id: "routeonly", type: "line", x: 0, y: 0, w: 100, h: 40, text: "", color: "#64748b", author: "ai",
+      route: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 40 }],
+    }], "light");
+    expect(declared.points).toEqual([[0, 0], [100, 0], [100, 40]]);
+  });
+
   it("drops a saved bend that no longer ends where the board says", () => {
     const skeleton = boardItemsToExcalidrawSkeleton([{
       id: "bend", type: "line", x: 0, y: 0, w: 160, h: 0, text: "", color: "#64748b", author: "human",
@@ -671,5 +693,104 @@ describe("camera and change detection", () => {
     const projected = boardItemsFromExcalidrawBoard(board, scene);
     expect(projected.items[0].style?.borderColor).toBe("#f08800");
     expect(projected.items[0].style?.textColor).toBe("#9a3412");
+  });
+
+  it("round-trips a routed connector and its caption anchor", () => {
+    /*
+     * A routed diagram is only as good as its second edit. Before this, the
+     * reverse projection rebuilt every arrow from its last point, so the first
+     * drag on the canvas straightened a detour the router had computed — and
+     * the line went back through the cards. The caption is its own text object
+     * to sit at a stored anchor, so it must fold back into the line too.
+     */
+    const board = addBoardItems(createEmptyBoard(), [
+      { id: "from", type: "rect", x: 40, y: 40, w: 180, h: 90, text: "A", color: "#f6d365" },
+      { id: "to", type: "rect", x: 420, y: 240, w: 180, h: 90, text: "B", color: "#f6d365" },
+      {
+        id: "edge", type: "line", x: 220, y: 85, w: 200, h: 200, text: "POST", color: "#64748b",
+        shape: "orthogonal", startItemId: "from", endItemId: "to",
+        route: [{ x: 220, y: 85 }, { x: 440, y: 85 }, { x: 440, y: 240 }, { x: 420, y: 240 }],
+        labelAt: { x: 340, y: 85 }, style: { fontSize: 15 },
+      },
+    ]);
+    const skeletons = boardItemsToExcalidrawSkeleton(board.items, "light");
+    const arrow = skeletons.find((element) => element.id === "edge");
+    const caption = skeletons.find((element) => element.id === "edge_label");
+    expect(arrow.points).toHaveLength(4);
+    expect(caption).toMatchObject({ type: "text", text: "POST" });
+    /*
+     * The caption skeleton carries the anchor itself, not a corner.
+     *
+     * `convertToExcalidrawElements` reads a centre-aligned text's `x`/`y` as
+     * the centre of the run — a bound card caption at 135 lands at 105 + 60/2.
+     * This branch used to subtract half an estimated box anyway, so every mount
+     * moved a caption 18px left and 10px up, and the reverse projection then
+     * saved that shift: `查询` walked into `认证服务`'s corner one reload at a
+     * time. Asserting the centre here fails for that arithmetic even though the
+     * fabricated-height round trip below cannot see it.
+     */
+    expect({ x: caption.x, y: caption.y }).toEqual({ x: 340, y: 85 });
+    expect(caption.textAlign).toBe("center");
+
+    /*
+     * Mirror what `convertToExcalidrawElements` actually does to a text run:
+     * it measures the glyphs and rewrites `x`/`y` from the alignment's anchor to
+     * the box's top-left. The earlier version of this fixture invented a width
+     * and kept `x` as given, which is exactly why it stayed green while a real
+     * mount moved the caption on every load.
+     */
+    const projected = boardItemsFromExcalidrawBoard(board, skeletons.map((element) => {
+      const width = element.type === "text" ? (element.text ?? "").length * 9 : (element.width ?? 20);
+      const height = element.type === "text" ? 20 : (element.height ?? 20);
+      const anchored = element.type === "text";
+      return {
+        ...element, width, height,
+        x: anchored ? (element.x ?? 0) - width / 2 : element.x,
+        y: anchored ? (element.y ?? 0) - height / 2 : element.y,
+        version: 1, versionNonce: 1, seed: 1, updated: 1, isDeleted: false,
+      };
+    }));
+    const line = projected.items.find((item) => item.id === "edge");
+    expect(line.route).toEqual([
+      { x: 220, y: 85 }, { x: 440, y: 85 }, { x: 440, y: 240 }, { x: 420, y: 240 },
+    ]);
+    expect(line.text).toBe("POST");
+    /*
+     * The caption keeps both its centre and its size across a save.
+     *
+     * The size lives on the text element, not the arrow, so folding the text
+     * back without it silently reset a labelled connector to the fallback size.
+     * The centre is read back as `x + width/2` because that is what Excalidraw
+     * stores for centre-aligned text — see the anchor assertion above.
+     */
+    expect(line.labelAt).toEqual({ x: 340, y: 85 });
+    expect(line.style?.fontSize).toBe(15);
+    expect(projected.items.filter((item) => item.type === "text")).toHaveLength(0);
+  });
+
+  it("removes Excalidraw's half-unit arrow endpoint inset", () => {
+    /*
+     * `convertToExcalidrawElements` always starts an arrow path at 0.5 and ends
+     * it half a unit short of the element width, on each axis the arrow travels.
+     * A stored `(0,0) → (74,0)` came back as `(0.5,0) → (73.5,0)`; using that as
+     * `w` shortened the connector every time the page opened, and the canvas then
+     * wrote the board and bumped the revision for a change nobody made — twice
+     * was enough to make a diagram's geometry depend on how often it was
+     * viewed. The inset is a render constant, so it is removed on read.
+     */
+    const arrow = (points, width, height) => ({
+      id: "edge", type: "arrow", x: 230, y: 165, width, height, points,
+      version: 1, versionNonce: 1, seed: 1, updated: 1, isDeleted: false,
+    });
+    const board = { id: "b", title: "", revision: 1, updatedAt: new Date(0).toISOString(), items: [] };
+
+    const horizontal = boardItemsFromExcalidrawBoard(board, [arrow([[0.5, 0], [73.5, 0]], 74, 0)]);
+    expect(horizontal.items[0]).toMatchObject({ x: 230, y: 165, w: 74, h: 0 });
+
+    const vertical = boardItemsFromExcalidrawBoard(board, [arrow([[0, 0.5], [0, 79.5]], 0, 80)]);
+    expect(vertical.items[0]).toMatchObject({ x: 230, y: 165, w: 0, h: 80 });
+
+    const diagonal = boardItemsFromExcalidrawBoard(board, [arrow([[0.5, -0.5], [73.5, -39.5]], 74, 40)]);
+    expect(diagonal.items[0]).toMatchObject({ x: 230, y: 165, w: 74, h: -40 });
   });
 });

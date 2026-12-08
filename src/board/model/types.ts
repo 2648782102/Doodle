@@ -54,6 +54,25 @@ export interface BoardItem {
   updatedAt: string;
   title?: string;
   shape?: BoardLineShape;
+  /**
+   * Absolute waypoints for a connector, in order, including both endpoints.
+   *
+   * A single `(x, y, w, h)` pair can express a straight arrow or let the canvas
+   * invent an elbow, but it cannot say "go down 40px, along this free gutter,
+   * then in". Without that, a routed diagram had to rely on a diagonal and the
+   * path cut through unrelated cards. Optional and only meaningful on `line`;
+   * absent means the old two-point behaviour, so existing boards stay valid.
+   */
+  route?: BoardPoint[];
+  /**
+   * Where a connector's caption sits, when the route's midpoint is occupied.
+   *
+   * Excalidraw paints a bound label at the midpoint of the whole path, and the
+   * midpoint of a detour is frequently a card. Storing the free spot lets the
+   * same caption render in a clear gutter in every surface; absent means "the
+   * midpoint", which keeps old boards byte-identical.
+   */
+  labelAt?: BoardPoint;
   points?: BoardPoint[];
   src?: string;
   mime?: string;
@@ -98,6 +117,8 @@ export interface BoardItemInput {
   author?: BoardAuthor;
   title?: string;
   shape?: BoardLineShape;
+  route?: BoardPoint[];
+  labelAt?: BoardPoint;
   points?: BoardPoint[];
   src?: string;
   mime?: string;
@@ -193,4 +214,12 @@ export interface DiagramLayout {
   rowGap: number;
   positions: Map<string, BoardPoint>;
   rows: Map<number, number>;
+  /**
+   * Per-node box, so a layout can give a decision diamond, an evidence chip, or
+   * a long architecture card its own size instead of forcing one uniform grid
+   * cell on everything.
+   */
+  sizes?: Map<string, { w: number; h: number }>;
+  /** Derived layer per node. 0 is the entry layer. */
+  layers?: Map<string, number>;
 }

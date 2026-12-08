@@ -8,6 +8,7 @@
 
 import type { BoardItem } from "../model/types.js";
 import { edgeLength, pointOnEdge, spreadStackedAnchors, type EdgeSide } from "../model/size.js";
+import type { ExcalidrawLikeElement } from "./types.js";
 
 export function round(value: number): number {
   return Math.round(value * 10) / 10;
@@ -265,13 +266,40 @@ export interface NormalizedLine {
 export function normalizeLineGeometry(element: {
   x?: unknown;
   y?: unknown;
+  width?: unknown;
+  height?: unknown;
   points?: Array<[number, number]> | Array<{ x: number; y: number }>;
 }): NormalizedLine {
+  /*
+   * The inset is a render constant, so it is removed before the box is read.
+   *
+   * Excalidraw's arrow builder pulls both ends half a unit inward, so a
+   * connector stored as `(0,0) → (74,0)` arrives as `(0.5,0) → (73.5,0)`.
+   * Reading that as the board's geometry shortened the connector by 0.5px per
+   * load, and because the difference is genuine in the scene the canvas wrote
+   * the whole board and bumped the revision every time the page opened.
+   *
+   * `lineWithinInset` covers the same half pixel, but only for a board that
+   * already has a stored line to compare against: a freshly drawn arrow has no
+   * `previous`, so it fell through to the inset value and the first save
+   * recorded it. Unsnapping here keeps both layers honest.
+   */
+  const width = Math.abs(finite(element.width, 0));
+  const height = Math.abs(finite(element.height, 0));
   const raw = (element.points ?? []).map((point) => Array.isArray(point)
     ? { x: finite(point[0]), y: finite(point[1]) }
     : { x: finite(point.x), y: finite(point.y) });
-  const first = raw[0] ?? { x: 0, y: 0 };
-  const points = raw.map((point) => ({ x: point.x - first.x, y: point.y - first.y }));
+  const head = raw[0] ?? { x: 0, y: 0 };
+  const tail = raw[raw.length - 1] ?? { x: 0, y: 0 };
+  const [headX, tailX] = raw.length >= 2 ? unsnapAxis(head.x, tail.x, width) : [head.x, tail.x];
+  const [headY, tailY] = raw.length >= 2 ? unsnapAxis(head.y, tail.y, height) : [head.y, tail.y];
+  const unsnapped = raw.map((point, index) => {
+    if (index === 0) return { x: headX, y: headY };
+    if (index === raw.length - 1) return { x: tailX, y: tailY };
+    return point;
+  });
+  const first = unsnapped[0] ?? { x: 0, y: 0 };
+  const points = unsnapped.map((point) => ({ x: point.x - first.x, y: point.y - first.y }));
   const last = points[points.length - 1] ?? { x: 0, y: 0 };
   return {
     x: finite(element.x) + first.x,
@@ -338,3 +366,58 @@ export function arrowTargetAt(
   return best?.id;
 }
 
+
+export interface BoardPointLike {
+  x: number;
+  y: number;
+}
+
+export function elementPoints(element: ExcalidrawLikeElement): BoardPointLike[] {
+  return (element.points ?? []).map((point) => Array.isArray(point)
+    ? { x: finite(point[0]), y: finite(point[1]) }
+    : { x: finite(point.x), y: finite(point.y) });
+}
+
+/**
+ * Excalidraw's arrow builder pulls every endpoint half a unit inward.
+ *
+ * `convertToExcalidrawElements` normalises an arrow path to start at 0.5 and
+ * stop `width - 0.5`, on each axis the arrow travels. A Doodle connector stored
+ * as `(0,0) → (74,0)` therefore comes back as `(0.5,0) → (73.5,0)`. Reading
+ * that back as the board's `w`/`h` shortened the connector by 0.5px per load,
+ * and — because the difference is genuine in the scene — the canvas wrote the
+ * whole board and bumped the revision every time the page opened. Two reloads
+ * were enough to make geometry depend on how often it had been looked at, and
+ * it relabelled every object as `human` along the way.
+ *
+ * The inset is a render constant nobody drew, so it is undone before the value
+ * reaches Board v1.
+ */
+const ARROW_ENDPOINT_INSET = 0.5;
+
+/**
+ * Snap an axis whose arrow span is inset at both ends back to its true extent.
+ *
+ * Both ends must match, so a genuine sub-pixel drag is left alone. Magnitudes
+ * are compared because a diagonal arrow heading up stores its tail at
+ * `-(height - 0.5)`; anchoring on the raw value missed that edge.
+ */
+function unsnapAxis(head: number, tail: number, magnitude: number): [number, number] {
+  const reaches = magnitude > ARROW_ENDPOINT_INSET
+    && Math.abs(Math.abs(head) - ARROW_ENDPOINT_INSET) < 1e-6
+    && Math.abs(Math.abs(tail) - (magnitude - ARROW_ENDPOINT_INSET)) < 1e-6;
+  return reaches ? [0, Math.sign(tail) * magnitude] : [head, tail];
+}
+
+export function arrowPoints(element: ExcalidrawLikeElement): BoardPointLike[] {
+  const points = elementPoints(element);
+  if (points.length < 2) return points;
+  const width = Math.abs(finite(element.width, 0));
+  const height = Math.abs(finite(element.height, 0));
+  const [headX, tailX] = unsnapAxis(points[0].x, points.at(-1)!.x, width);
+  const [headY, tailY] = unsnapAxis(points[0].y, points.at(-1)!.y, height);
+  const fixed = [...points];
+  fixed[0] = { x: headX, y: headY };
+  fixed[fixed.length - 1] = { x: tailX, y: tailY };
+  return fixed;
+}

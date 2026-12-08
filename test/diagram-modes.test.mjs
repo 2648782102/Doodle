@@ -278,6 +278,64 @@ describe("diagram layout modes", () => {
     expect(() => parseBoard(board)).not.toThrow();
   });
 
+  it("keeps a wide matrix on one page so rows stay row-major", () => {
+    /*
+     * Thirteen columns used to split 7 + 6 and stack the slices: the first
+     * band read 能力 0…6 then 能力 13…19, and only the next band returned to
+     * 能力 7…12. A table's rows are its meaning, so the layout compacts short
+     * cells onto one page instead of paginating by column.
+     */
+    const nodes = Array.from({ length: 26 }, (_, index) => ({
+      id: `m${index}`,
+      label: `能力 ${index}`,
+      column: index % 13,
+      row: Math.floor(index / 13),
+    }));
+    const items = diagramToBoardItems({ mode: "matrix", nodes, edges: [] }, "ai", []);
+    const cards = items.filter((item) => item.role === "step");
+    const at = (index) => cards.find((item) => item.id === `m${index}`);
+
+    expect(new Set(cards.map((item) => item.w)).size).toBe(1);
+    expect(at(0).y).toBe(at(12).y);
+    expect(at(13).y).toBe(at(25).y);
+    expect(at(0).y).toBeLessThan(at(13).y);
+    expect(at(0).x).toBeLessThan(at(12).x);
+    // Row-major: the second row restarts at the left margin, below the first.
+    expect(at(13).x).toBe(at(0).x);
+    expect(at(25).x).toBe(at(12).x);
+  });
+
+  it("keeps captions clear of the legend band", () => {
+    /*
+     * The legend is drawn below the deepest route. Captions placed before that
+     * band existed could land at y=421 while the legend began at y=422 — free
+     * space by two separate passes, a collision to the reader.
+     */
+    const items = diagramToBoardItems({
+      title: "身份服务架构",
+      nodes: [
+        { id: "web", label: "Web 前端" }, { id: "bff", label: "BFF 网关" },
+        { id: "auth", label: "认证服务" }, { id: "user", label: "用户服务" },
+        { id: "db", label: "用户库", role: "evidence" }, { id: "cache", label: "会话缓存", role: "evidence" },
+        { id: "dec", label: "是否命中缓存", role: "decision" },
+      ],
+      edges: [
+        { from: "web", to: "bff" }, { from: "bff", to: "auth" }, { from: "bff", to: "user" },
+        { from: "auth", to: "cache", label: "读写" }, { from: "user", to: "db", label: "SQL" },
+        { from: "auth", to: "user", label: "查询" }, { from: "user", to: "dec" }, { from: "dec", to: "cache" },
+      ],
+    }, "ai", []);
+    const legend = items.find((item) => item.id === "diagram_legend");
+    const labelled = items.filter((item) => item.type === "line" && item.labelAt);
+
+    expect(legend).toBeTruthy();
+    expect(labelled).toHaveLength(3);
+    for (const line of labelled) {
+      const half = 13;
+      expect(line.labelAt.y + half).toBeLessThan(legend.y);
+    }
+  });
+
   it("accepts a connector that appears before its endpoints", () => {
     // Models often emit the line first and the shapes after it.
     const board = {
@@ -314,5 +372,107 @@ describe("diagram layout modes", () => {
     expect(steps).toHaveLength(6);
     expect(new Set(steps.map((item) => item.x)).size).toBe(1);
     expect(new Set(steps.map((item) => item.y)).size).toBe(6);
+  });
+
+  /*
+   * The three failures that made a generated diagram look broken, pinned as
+   * properties rather than pixel snapshots: content must stay inside its
+   * frame, cards must never overlap, and a connector must never pass through a
+   * card it does not connect.
+   */
+  function geometry(items) {
+    const frame = items.find((item) => item.role === "frame");
+    const nodes = items.filter((item) => item.type !== "line" && item.role !== "frame" && item.role !== "label");
+    const lines = items.filter((item) => item.type === "line");
+    const pathOf = (line) => line.route ?? [{ x: line.x, y: line.y }, { x: line.x + line.w, y: line.y + line.h }];
+    const points = items.flatMap((item) => (item.type === "line" ? pathOf(item) : [
+      { x: item.x, y: item.y },
+      { x: item.x + item.w, y: item.y + item.h },
+    ]));
+    return { frame, nodes, lines, pathOf, points };
+  }
+
+  it("keeps every generated object inside the diagram frame", () => {
+    const nodes = Array.from({ length: 22 }, (_, index) => ({ id: `t${index}`, label: `阶段 ${index}`, column: 0, row: index }));
+    const items = diagramToBoardItems(expandRecipe({ mode: "timeline", nodes, edges: [] }), "ai", []);
+    const { frame, points } = geometry(items);
+
+    expect(frame.w).toBeLessThanOrEqual(2000);
+    expect(frame.h).toBeLessThanOrEqual(1200);
+    expect(Math.min(...points.map((point) => point.x))).toBeGreaterThanOrEqual(frame.x);
+    expect(Math.min(...points.map((point) => point.y))).toBeGreaterThanOrEqual(frame.y);
+    expect(Math.max(...points.map((point) => point.x))).toBeLessThanOrEqual(frame.x + frame.w);
+    expect(Math.max(...points.map((point) => point.y))).toBeLessThanOrEqual(frame.y + frame.h);
+  });
+
+  it("never overlaps two cards, even when a rank or a row is long", () => {
+    const cases = [
+      {
+        mode: "timeline",
+        nodes: Array.from({ length: 22 }, (_, index) => ({ id: `t${index}`, label: `阶段 ${index}`, column: 0, row: index })),
+        edges: [],
+      },
+      {
+        mode: "matrix",
+        nodes: Array.from({ length: 26 }, (_, index) => ({ id: `m${index}`, label: `单元 ${index}`, column: index % 13, row: Math.floor(index / 13) })),
+        edges: [],
+      },
+      {
+        mode: "flow",
+        nodes: [{ id: "hub", label: "网关" }, ...Array.from({ length: 9 }, (_, index) => ({ id: `s${index}`, label: `服务 ${index}` }))],
+        edges: Array.from({ length: 9 }, (_, index) => ({ from: "hub", to: `s${index}` })),
+      },
+    ];
+    for (const input of cases) {
+      const { nodes } = geometry(diagramToBoardItems(expandRecipe(input), "ai", []));
+      for (let left = 0; left < nodes.length; left += 1) {
+        for (let right = left + 1; right < nodes.length; right += 1) {
+          const a = nodes[left];
+          const b = nodes[right];
+          const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+          expect(overlap, `${input.mode}: ${a.id} overlaps ${b.id}`).toBe(false);
+        }
+      }
+      expect(Math.min(...nodes.map((node) => node.w))).toBeGreaterThanOrEqual(80);
+    }
+  });
+
+  it("routes each edge once and never through a card it does not connect", () => {
+    const diagram = {
+      title: "身份服务架构",
+      nodes: [
+        { id: "web", label: "Web 前端" }, { id: "bff", label: "BFF 网关" },
+        { id: "auth", label: "认证服务" }, { id: "user", label: "用户服务" },
+        { id: "db", label: "用户库", role: "evidence" }, { id: "cache", label: "会话缓存", role: "evidence" },
+        { id: "dec", label: "是否命中缓存", role: "decision" },
+      ],
+      edges: [
+        { from: "web", to: "bff" }, { from: "bff", to: "auth" }, { from: "bff", to: "user" },
+        { from: "auth", to: "cache", label: "读写" }, { from: "user", to: "db", label: "SQL" },
+        { from: "auth", to: "user", label: "查询" }, { from: "user", to: "dec" }, { from: "dec", to: "cache" },
+      ],
+    };
+    const { nodes, lines, pathOf } = geometry(diagramToBoardItems(diagram, "ai", []));
+
+    expect(lines).toHaveLength(diagram.edges.length);
+    for (const line of lines) {
+      const path = pathOf(line);
+      for (let index = 1; index < path.length; index += 1) {
+        const a = path[index - 1];
+        const b = path[index];
+        const left = Math.min(a.x, b.x);
+        const right = Math.max(a.x, b.x);
+        const top = Math.min(a.y, b.y);
+        const bottom = Math.max(a.y, b.y);
+        for (const node of nodes) {
+          if (node.id === line.startItemId || node.id === line.endItemId) continue;
+          const horizontal = a.y === b.y;
+          const through = horizontal
+            ? left < node.x + node.w && node.x < right && a.y > node.y && a.y < node.y + node.h
+            : top < node.y + node.h && node.y < bottom && a.x > node.x && a.x < node.x + node.w;
+          expect(through, `${line.id} crosses ${node.id}`).toBe(false);
+        }
+      }
+    }
   });
 });
