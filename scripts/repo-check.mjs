@@ -141,8 +141,14 @@ const cursorExample = JSON.parse(await read("examples/mcp-config/cursor.json"));
 const codexExample = await read("examples/mcp-config/codex.toml");
 const sourceFiles = (await fs.readdir(path.join(root, "src", "board"), { recursive: true }))
   .filter((name) => typeof name === "string" && name.endsWith(".ts"));
+/*
+ * Every TypeScript module, `.tsx` included: the canvas entrypoint is a real
+ * module with imports and a line budget, and excluding it let the count read
+ * one lower than the tree an agent sees. `.d.ts` would be a declaration, not a
+ * module; none exist today, and the filter keeps it that way.
+ */
 const totalSourceFiles = (await fs.readdir(path.join(root, "src"), { recursive: true }))
-  .filter((name) => typeof name === "string" && name.endsWith(".ts"));
+  .filter((name) => typeof name === "string" && /\.tsx?$/.test(name) && !name.endsWith(".d.ts"));
 const canonicalDescription = "A local-first two-way board where people and AI draw to express intent through MCP.";
 const canonicalTopics = ["ai", "canvas", "developer-tools", "drawing", "local-first", "mcp", "typescript", "whiteboard"];
 const hoverGeometry = [...excalidrawTemplate.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
@@ -1007,9 +1013,10 @@ check(
    * and the service worker. The human loop adds two more, and they stay split
    * because they fail differently: `view/notify-message.ts` is the text the
    * agent reads, `client/notify-button.ts` is the click that sends or copies it.
-   * 94 is the ceiling. The next module has to justify itself.
+   * The count includes the `.tsx` canvas entrypoint: 94 `.ts` + 1 `.tsx` = 95.
+   * 95 is the ceiling. The next module has to justify itself.
    */
-  totalSourceFiles.length >= 25 && totalSourceFiles.length <= 94,
+  totalSourceFiles.length >= 25 && totalSourceFiles.length <= 95,
   `src has ${totalSourceFiles.length} TypeScript modules; expected a modular but bounded tree`,
 );
 check(
