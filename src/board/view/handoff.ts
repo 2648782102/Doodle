@@ -255,12 +255,13 @@ function readEdit(before: BoardItem, after: BoardItem, byId: Map<string, BoardIt
  *
  * Only human-attributed changes are reported: telling the agent to review its
  * own last write is pure noise. A change counts as human when the item's author
- * is `human` now, or when an AI item disappeared (the person deleted it).
+ * is `human` now, when an AI item disappeared (the person deleted it), or when
+ * `personTouchedIds` names an object a person restored without taking the author.
  */
 export function describeHandoff(
   current: SimpleBoard,
   previous: SimpleBoard | null | undefined,
-  options: { removedByAi?: boolean } = {},
+  options: { removedByAi?: boolean; personTouchedIds?: ReadonlySet<string> } = {},
 ): BoardHandoff {
   const before = new Map((previous?.items ?? []).map((item) => [item.id, item]));
   const after = new Map(current.items.map((item) => [item.id, item]));
@@ -270,9 +271,17 @@ export function describeHandoff(
   for (const [id, item] of after) {
     const old = before.get(id);
     if (!old) {
-      if (item.author === "human") {
+      const restored = item.author !== "human" && (options.personTouchedIds?.has(id) ?? false);
+      if (item.author === "human" || restored) {
         edits.push({ id, change: "added", author: "human", fields: ["__new"], now: nowOf(item) });
-        if (item.type === "line") readings.push(connectionReading(item, after, false));
+        if (restored) {
+          readings.push({
+            id,
+            kind: "add-note",
+            reading: `把「${label(item)}」放回去了`,
+            suggestion: "这是撤销，不要再删掉，除非人明确要求。",
+          });
+        } else if (item.type === "line") readings.push(connectionReading(item, after, false));
         else if (item.type === "stroke") {
           readings.push({
             id,
@@ -293,7 +302,8 @@ export function describeHandoff(
     }
     const fields = changedFields(old, item);
     if (!fields.length) continue;
-    if (item.author === "human") {
+    const restored = item.author !== "human" && (options.personTouchedIds?.has(id) ?? false);
+    if (item.author === "human" || restored) {
       edits.push({ id, change: "edited", author: "human", fields, now: nowOf(item) });
       const reading = readEdit(old, item, after);
       if (reading) readings.push(reading);

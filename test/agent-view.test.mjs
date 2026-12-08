@@ -171,6 +171,34 @@ describe("revision cache backs incremental rereads", () => {
     expect(cache.get(1)).toBeUndefined();
   });
 
+  it("names an object a person restored even when the author stays ai", () => {
+    const cache = new BoardRevisionCache();
+    const base = board(1, [item({ text: "原句", author: "ai" })]);
+    const edited = board(2, [item({ text: "改过", author: "ai" })]);
+    const restored = board(3, [item({ text: "原句", author: "ai" })]);
+    cache.remember(base, "ai");
+    cache.remember(edited, "ai");
+    cache.remember(restored, "human");
+
+    expect([...cache.personTouchedIds(2, restored)]).toEqual(["a"]);
+    expect([...cache.personTouchedIds(1, edited)]).toEqual([]);
+  });
+
+  it("does not blame a later human note for an earlier AI edit", () => {
+    const cache = new BoardRevisionCache();
+    const base = board(1, [item({ id: "a", text: "开始", author: "ai" })]);
+    const edited = board(2, [item({ id: "a", text: "AI 改过", author: "ai" })]);
+    const next = board(3, [
+      item({ id: "a", text: "AI 改过", author: "ai" }),
+      item({ id: "b", text: "人的", author: "human" }),
+    ]);
+    cache.remember(base, "ai");
+    cache.remember(edited, "ai");
+    cache.remember(next, "human");
+
+    expect([...cache.personTouchedIds(1, next)].sort()).toEqual(["b"]);
+  });
+
   it("forgets everything on clear", () => {
     const cache = new BoardRevisionCache();
     cache.remember(board(2, [item()]));
