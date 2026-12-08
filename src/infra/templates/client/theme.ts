@@ -2,7 +2,7 @@
  * Appearance state, theme switcher wiring, and canvas ground palette.
  */
 
-import { aiBatchRevert, aiUndoLabel, isEmptyDiff } from "../../../board/model/diff.js";
+import { aiBadgeLabel, aiBatchRevert, aiUndoLabel, isEmptyDiff } from "../../../board/model/diff.js";
 import { selectedBoardIds, selectionAuthorLabel, selectionAuthorship } from "../../../board/view/notify-message.js";
 import type { BoardItem } from "../../../board/model/types.js";
 import type { LiquidGlassController } from "../liquid-glass.js";
@@ -358,7 +358,7 @@ function paintAiTouches(): void {
     mark.style.width = `${rect.width}px`;
     mark.style.height = `${rect.height}px`;
     const badge = document.createElement("span");
-    badge.textContent = "AI";
+    badge.textContent = aiBadgeLabel(rect.id, aiRevert?.remove_ids ?? []);
     mark.append(badge);
     return mark;
   }));

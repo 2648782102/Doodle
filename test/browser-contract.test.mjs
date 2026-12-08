@@ -489,7 +489,7 @@ describe("human canvas contract", () => {
     await page.waitForSelector("[data-ai-touch]", { timeout: 10_000 });
     await page.waitForSelector("#doodleUndoAi", { state: "visible", timeout: 10_000 });
     const badge = await page.evaluate(() => document.querySelector("[data-ai-touch] span")?.textContent ?? "");
-    expect(badge).toBe("AI");
+    expect(badge).toBe("新");
     expect(await page.locator("#doodleUndoAi").innerText()).toContain("新增");
     await page.click("#doodleUndoAi");
     await page.waitForFunction(() => document.querySelector("[data-ai-touch]") === null, { timeout: 10_000 });
@@ -521,6 +521,8 @@ describe("human canvas contract", () => {
     const revision = String(edited.structuredContent.revision);
     await page.waitForFunction((rev) => document.querySelector("#doodleUndoAi")?.dataset.revision === rev, revision, { timeout: 10_000 });
     expect(await page.locator("#doodleUndoAi").innerText()).toContain("改了");
+    const kind = await page.evaluate((noteId) => document.querySelector(`[data-ai-touch="${noteId}"] span`)?.textContent ?? "", id);
+    expect(kind).toBe("改");
     await page.click("#doodleUndoAi");
     await page.waitForFunction(() => document.querySelector("[data-ai-touch]") === null, { timeout: 10_000 });
     const note = await page.evaluate(async (noteId) => {
