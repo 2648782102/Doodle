@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- `撤销 AI` names a deleted object that has no title or text by its kind: 删了一块矩形, 删了一条箭头, 删了一笔. Several of the same kind keep the count. A named object still shows its name.
 - Undoing an AI deletion pans to the restored objects when they are outside the viewport. An object already on screen does not move the camera, and the zoom stays as it was.
 - `撤销 AI` names a deleted object, not only the count. One deletion reads 删了「会删」; more than two names collapse to the first two and the count. Added and edited counts stay as they were.
 - The mark on an object from the latest AI batch says `新` when that batch added it and `改` when it edited an object that was already there. A deletion still has no mark.
