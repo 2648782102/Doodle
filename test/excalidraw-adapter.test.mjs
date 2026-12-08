@@ -644,4 +644,19 @@ describe("camera and change detection", () => {
     expect(projected.items[0].scene?.element?.strokeColor).toBe("#1e1e1e");
     expect(projected.items[0].color).toBe("#f6d365");
   });
+
+  it("keeps a stroke and a label colour the person picked in the panel", () => {
+    const board = addBoardItems(createEmptyBoard(), [{
+      id: "card", type: "rect", x: 10, y: 10, w: 160, h: 80, text: "字", color: "#f6d365",
+      style: { borderColor: "#1e1e1e", textColor: "#1f2937" }, author: "human",
+    }]);
+    const scene = boardItemsToExcalidrawSkeleton(board.items, "light").map((element) => ({
+      ...element,
+      id: element.id,
+      strokeColor: element.type === "text" ? "#9a3412" : "#f08800",
+    }));
+    const projected = boardItemsFromExcalidrawBoard(board, scene);
+    expect(projected.items[0].style?.borderColor).toBe("#f08800");
+    expect(projected.items[0].style?.textColor).toBe("#9a3412");
+  });
 });

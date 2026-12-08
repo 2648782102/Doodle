@@ -91,6 +91,36 @@ export function readableStroke(color: string | undefined, theme: CanvasTheme): s
  * ink by page background painted light text on a light card. When an object has
  * its own fill, that fill decides.
  */
+function hex6(value: unknown): string | undefined {
+  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : undefined;
+}
+
+/**
+ * A colour the person picked, rather than one the theme painted for them.
+ *
+ * The recorded value wins when the live stroke is that value or the ink a
+ * theme substituted for it. Any other hex is a property-panel change and
+ * must be stored, or the next reload puts the old colour back.
+ */
+export function chosenColor(live: unknown, recorded: unknown, substitutes: Array<string | undefined>): string | undefined {
+  const liveHex = hex6(live);
+  const recordedHex = hex6(recorded);
+  if (!liveHex) return recordedHex;
+  if (recordedHex && liveHex === recordedHex) return recordedHex;
+  if (substitutes.some((color) => hex6(color) === liveHex)) return recordedHex;
+  return liveHex;
+}
+
+export function borderSubstitutes(recorded: string | undefined): string[] {
+  return recorded
+    ? [readableStroke(recorded, "light"), readableStroke(recorded, "dark")]
+    : [CANVAS_INK.light, CANVAS_INK.dark];
+}
+
+export function textSubstitutes(fill: string | undefined, recorded: unknown): string[] {
+  return hex6(recorded) ? [] : [inkOn(fill, "light"), inkOn(fill, "dark")];
+}
+
 export function inkOn(fill: string | undefined, theme: CanvasTheme): string {
   const surface = fill && /^#[0-9a-fA-F]{6}$/.test(fill) && !isNearWhite(fill) ? fill : CANVAS_BACKGROUND[theme];
   const preferred = CANVAS_INK[theme];
