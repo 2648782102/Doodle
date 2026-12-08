@@ -462,4 +462,21 @@ describe("human canvas contract", () => {
     expect(state.welcome, "the welcome card still paints over the open drawer").toBe("hidden");
     expect(state.banner, "the error banner still paints over the open drawer").toBe("hidden");
   }, 60_000);
+
+  it("copies a short delta from the notify button instead of the whole board", async () => {
+    await page.keyboard.press("Escape");
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.waitForSelector("#doodleNotifyAgent", { state: "visible", timeout: 10_000 });
+    const label = await page.locator("#doodleNotifyAgent").innerText();
+    expect(label).toBe("复制给 Agent");
+    await page.click("#doodleNotifyAgent");
+    await page.waitForFunction(() => {
+      const text = document.querySelector("#doodleSyncBanner")?.textContent ?? "";
+      return text.includes("人改动了") || text.includes("没有新的人为改动") || text.includes("当前选中");
+    }, { timeout: 10_000 });
+    const notice = await page.evaluate(() => document.querySelector("#doodleSyncBanner")?.textContent ?? "");
+    expect(notice.length).toBeLessThan(400);
+    expect(notice).not.toContain("\"items\"");
+    if (!notice.includes("不必发给 Agent")) expect(notice).toContain("这个页面连不到当前对话");
+  }, 60_000);
 });

@@ -20,8 +20,10 @@ export interface HumanDeltaBoard {
 }
 
 export interface HumanDeltaMessage {
-  /** False when the person has not changed anything since the baseline. */
+  /** False when the person has not changed anything since the baseline and has no selection. */
   needsAttention: boolean;
+  /** One line for the page. The chat text stays in `text`. */
+  summary: string;
   /** Chat text. Present either way, so the button can explain a no-op. */
   text: string;
 }
@@ -58,18 +60,75 @@ export function pickNotifyBaseline<T extends { id?: string; revision: number }>(
   return { baseline: loaded, persist: false };
 }
 
+const LABEL_SUFFIX = "_text";
+const SELECTION_LIMIT = 12;
+
+function clipLabel(value: string | undefined): string {
+  const text = (value ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return "未命名";
+  return text.length > 24 ? `${text.slice(0, 23)}…` : text;
+}
+
+/**
+ * Board ids behind the canvas selection.
+ *
+ * A selected label is `${id}_text`. That is the card, not a second object.
+ */
+export function selectedBoardIds(selected: Record<string, unknown> | null | undefined): string[] {
+  if (!selected) return [];
+  const ids: string[] = [];
+  for (const [raw, on] of Object.entries(selected)) {
+    if (!on) continue;
+    const id = raw.endsWith(LABEL_SUFFIX) ? raw.slice(0, -LABEL_SUFFIX.length) : raw;
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * Point at the current selection when nothing has changed since the anchor.
+ *
+ * A selection is a pointer, not a second copy of the board: ids and short
+ * labels only. Unknown ids are dropped.
+ */
+function selectionMessage(current: HumanDeltaBoard, selectedIds: readonly string[]): HumanDeltaMessage | null {
+  const wanted = new Set(selectedBoardIds(Object.fromEntries(selectedIds.map((id) => [id, true]))));
+  const picked = current.items.filter((item) => wanted.has(item.id));
+  if (picked.length === 0) return null;
+  const shown = picked.slice(0, SELECTION_LIMIT);
+  const names = shown.map((item) => clipLabel(item.title || item.text || item.type)).join("、");
+  const summary = `当前选中 ${picked.length} 个对象：${names}${picked.length > shown.length ? "…" : ""}。`;
+  const lines = [
+    `我选中了 Doodle 画板上的 ${picked.length} 个对象（rev ${current.revision}）。自上一版没有新的改动。`,
+    summary,
+    ...shown.map((item) => `- ${item.id} · 当前选中「${clipLabel(item.title || item.text || item.type)}」`),
+    ...(picked.length > shown.length ? [`另有 ${picked.length - shown.length} 个选中对象没有列在这里。`] : []),
+    "请用这些 id 做 draw_board.updates 回应，不要整板重画。",
+  ];
+  let text = lines.join("\n");
+  if (text.length > MESSAGE_LIMIT) text = `${text.slice(0, MESSAGE_LIMIT - 1)}…`;
+  return { needsAttention: true, summary, text };
+}
+
 /**
  * What to tell the agent about the person's changes since `baseline`.
  *
  * `baseline` is the anchored board, not everything currently on it. A null
  * baseline means "we have not anchored yet" and must not be sent as if the
- * whole board were a fresh human edit.
+ * whole board were a fresh human edit. A real human delta wins over a
+ * selection. The selection is the message only when nothing changed, so
+ * pointing at an object still gives the agent ids to answer.
  */
-export function humanDeltaMessage(current: HumanDeltaBoard, baseline: HumanDeltaBoard | null): HumanDeltaMessage {
+export function humanDeltaMessage(
+  current: HumanDeltaBoard,
+  baseline: HumanDeltaBoard | null,
+  selectedIds: readonly string[] = [],
+): HumanDeltaMessage {
   const handoff = describeHandoff(asBoard(current), baseline ? asBoard(baseline) : null);
   if (!handoff.needsAttention) {
-    return {
+    return selectionMessage(current, selectedIds) ?? {
       needsAttention: false,
+      summary: `还没有新的人为改动。当前 rev ${current.revision}。`,
       text: `Doodle：还没有新的人为改动。当前 rev ${current.revision}。`,
     };
   }
@@ -83,5 +142,5 @@ export function humanDeltaMessage(current: HumanDeltaBoard, baseline: HumanDelta
   ];
   let text = lines.join("\n");
   if (text.length > MESSAGE_LIMIT) text = `${text.slice(0, MESSAGE_LIMIT - 1)}…`;
-  return { needsAttention: true, text };
+  return { needsAttention: true, summary: handoff.summary, text };
 }

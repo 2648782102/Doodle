@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { humanDeltaMessage, pickNotifyBaseline } from "../dist/board/view/notify-message.js";
+import { humanDeltaMessage, pickNotifyBaseline, selectedBoardIds } from "../dist/board/view/notify-message.js";
 
 function board(revision, items) {
   return { id: "b", title: "t", revision, updatedAt: "2026-12-07T00:00:00.000Z", items };
@@ -69,5 +69,35 @@ describe("human delta message", () => {
     const message = humanDeltaMessage(same, same);
     expect(message.needsAttention).toBe(false);
     expect(message.text).toContain("没有新的人为改动");
+    expect(message.summary).toContain("没有新的人为改动");
+    expect(message.text).not.toContain("\"items\"");
+  });
+
+  it("names a selection when nothing changed, and keeps a real delta when both exist", () => {
+    const same = board(3, [
+      item({ id: "need", text: "需求" }),
+      item({ id: "review", text: "评审", x: 240 }),
+    ]);
+    const pointed = humanDeltaMessage(same, same, ["need_text", "missing"]);
+    expect(pointed.needsAttention).toBe(true);
+    expect(pointed.summary).toContain("当前选中 1 个对象");
+    expect(pointed.summary).toContain("需求");
+    expect(pointed.text).toContain("need · ");
+    expect(pointed.text).not.toContain("review · ");
+    expect(pointed.text).not.toContain("\"items\"");
+    expect(pointed.text.length).toBeLessThan(1800);
+
+    const moved = board(4, [
+      item({ id: "need", text: "需求", x: 40, author: "human" }),
+      item({ id: "review", text: "评审", x: 240 }),
+    ]);
+    const delta = humanDeltaMessage(moved, same, ["review"]);
+    expect(delta.summary).toContain("人改动了");
+    expect(delta.text).toContain("need · ");
+    expect(delta.text).not.toContain("当前选中");
+  });
+
+  it("maps a selected label back to its card", () => {
+    expect(selectedBoardIds({ need_text: true, review: true, gone: false })).toEqual(["need", "review"]);
   });
 });
