@@ -283,16 +283,13 @@ export function focusCanvasForKeys(): void {
   canvas.focus({ preventScroll: true });
 }
 
-/**
- * A transient "AI just touched these" badge.
- *
- * The ids arrive on the existing board-updated frame. Nothing is written back
- * onto the board: the layer is page chrome, and a canvas pointer (a click or
- * the start of a stroke) removes it. Panning with space or the middle button
- * leaves it in place so looking around does not dismiss the mark.
- */
+/** Page chrome for the latest AI batch. A canvas pointer clears it; space-pan does not. */
 type AiTouchItem = { id?: string; x?: number; y?: number; w?: number; h?: number };
-type AiBatchChange = { remove_ids: string[]; updates: Array<{ id: string; patch: Record<string, unknown> }> };
+type AiBatchChange = {
+  items: Array<Record<string, unknown>>;
+  remove_ids: string[];
+  updates: Array<{ id: string; patch: Record<string, unknown> }>;
+};
 let aiTouchSource: {
   getItems(): readonly unknown[];
   getApi(): ExcalidrawAPI | null;
@@ -309,6 +306,7 @@ function rememberAiBatch(ids: readonly string[], before: readonly unknown[], aft
   aiTouched = [...new Set(ids.filter((id) => id))];
   const revert = aiBatchRevert(before as BoardItem[], after as BoardItem[], aiTouched);
   aiRevert = isEmptyDiff(revert) ? null : {
+    items: revert.added as unknown as Array<Record<string, unknown>>,
     remove_ids: revert.removed,
     updates: revert.updated.map((entry) => ({ id: entry.id, patch: entry.patch as Record<string, unknown> })),
   };
@@ -345,7 +343,7 @@ function paintAiTouches(): void {
   });
   layer.hidden = rects.length === 0;
   const undo = undoAiButton();
-  undo.hidden = rects.length === 0 || !aiRevert;
+  undo.hidden = !aiRevert;
   undo.dataset.revision = aiTouchRevision;
   layer.replaceChildren(...rects.map((rect) => {
     const mark = document.createElement("div");

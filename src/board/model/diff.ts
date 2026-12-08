@@ -98,19 +98,23 @@ export function touchedIds(diff: BoardItemsDiff): Set<string> {
  * overlap a concurrent edit. Here both sides are already persisted boards.
  */
 /**
- * Objects still on the board that an AI write just added or changed.
+ * Objects an AI write just added, changed, or removed.
  *
- * Removals are not here: there is nothing left to mark. A human-authored
- * call marks nothing, so a person's own save is not announced as the AI's.
+ * A removal has nothing left to badge, but the id still belongs to the batch
+ * so undo can put the object back. A human-authored call marks nothing.
  * `updatedAt` is not a change; see `stableItemFingerprint`.
  */
 export function aiTouchedIds(author: string | undefined, before: BoardItem[], after: BoardItem[]): string[] {
   if (author === "human") return [];
   const previous = new Map(before.map((item) => [item.id, comparable(item)]));
+  const afterIds = new Set(after.map((item) => item.id));
   const ids: string[] = [];
   for (const item of after) {
     const old = previous.get(item.id);
     if (old === undefined || old !== comparable(item)) ids.push(item.id);
+  }
+  for (const item of before) {
+    if (!afterIds.has(item.id)) ids.push(item.id);
   }
   return ids;
 }
@@ -119,8 +123,8 @@ export function aiTouchedIds(author: string | undefined, before: BoardItem[], af
  * The write that puts one AI batch back.
  *
  * Added ids are removed. Ids that already existed are patched back to the
- * earlier item. Anything the batch did not touch stays. An empty id list
- * reverts nothing, so a click after the badge is gone cannot rewind history.
+ * earlier item. Ids the batch removed are added back. Anything else stays.
+ * An empty id list reverts nothing.
  */
 export function aiBatchRevert(before: readonly BoardItem[], after: readonly BoardItem[], ids: readonly string[]): BoardItemsDiff {
   const wanted = new Set(ids);
@@ -132,6 +136,12 @@ export function aiBatchRevert(before: readonly BoardItem[], after: readonly Boar
       continue;
     }
     const old = previous.get(item.id);
+    if (old) reverted.push(old);
+  }
+  const kept = new Set(reverted.map((item) => item.id));
+  for (const id of wanted) {
+    if (kept.has(id)) continue;
+    const old = previous.get(id);
     if (old) reverted.push(old);
   }
   return diffBoardItems([...after], reverted);

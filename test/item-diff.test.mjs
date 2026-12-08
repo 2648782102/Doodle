@@ -121,4 +121,16 @@ describe("board item diff", () => {
     expect(idle.removed).toEqual([]);
     expect(idle.updated).toEqual([]);
   });
+
+  it("names an AI deletion and puts that object back", () => {
+    const before = [item("keep", { text: "留下" }), item("gone", { text: "会删", author: "ai" })];
+    const after = [item("keep", { text: "留下" })];
+    expect(aiTouchedIds("ai", before, after)).toEqual(["gone"]);
+    expect(aiTouchedIds("human", before, after)).toEqual([]);
+    const revert = aiBatchRevert(before, after, ["gone"]);
+    expect(revert.removed).toEqual([]);
+    expect(revert.updated).toEqual([]);
+    expect(revert.added.map((entry) => entry.id)).toEqual(["gone"]);
+    expect(revert.added[0]).toMatchObject({ text: "会删", author: "ai" });
+  });
 });

@@ -429,7 +429,7 @@ if (document.querySelector("#excalidrawRoot")) {
       const base = activeSnapshot;
       if (!base) return Promise.resolve();
       return transport.applyMergedChange({
-        items: [],
+        items: (change.items ?? []) as never,
         updates: change.updates as never,
         remove_ids: change.remove_ids, restoreAuthor: true,
       }, base.revision).then((board) => { applyRemoteSnapshot(board); });

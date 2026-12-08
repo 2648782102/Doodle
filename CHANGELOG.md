@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- Undoing an AI batch also puts back objects that batch deleted, with the author they had. The button shows for a deletion even though there is no badge left on the canvas.
 - Undoing an AI edit puts back the author the object had before that batch. A normal save from the canvas still stamps the edit as human.
 - Selecting objects names who drew them in the top bar: `人画的`, `AI 画的`, or `人和 AI`. An empty selection hides the chip.
 - While the AI badge is up, `撤销 AI` removes what that batch added and puts the changed objects back. The button goes away with the badge, so it cannot rewind an older batch.
