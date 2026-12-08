@@ -2,7 +2,7 @@
  * Appearance state, theme switcher wiring, and canvas ground palette.
  */
 
-import { aiBatchRevert, isEmptyDiff } from "../../../board/model/diff.js";
+import { aiBatchRevert, aiUndoLabel, isEmptyDiff } from "../../../board/model/diff.js";
 import { selectedBoardIds, selectionAuthorLabel, selectionAuthorship } from "../../../board/view/notify-message.js";
 import type { BoardItem } from "../../../board/model/types.js";
 import type { LiquidGlassController } from "../liquid-glass.js";
@@ -301,6 +301,7 @@ let aiTouchListening = false;
 let aiTouchSpace = false;
 let aiUndoBusy = false;
 let aiTouchRevision = "";
+let aiUndoText = "撤销 AI";
 
 function rememberAiBatch(ids: readonly string[], before: readonly unknown[], after: readonly unknown[]): void {
   aiTouched = [...new Set(ids.filter((id) => id))];
@@ -310,11 +311,13 @@ function rememberAiBatch(ids: readonly string[], before: readonly unknown[], aft
     remove_ids: revert.removed,
     updates: revert.updated.map((entry) => ({ id: entry.id, patch: entry.patch as Record<string, unknown> })),
   };
+  aiUndoText = aiUndoLabel({ added: revert.removed.length, edited: revert.updated.length, removed: revert.added.length });
 }
 
 function clearAiBatch(): void {
   aiTouched = [];
   aiRevert = null;
+  aiUndoText = "撤销 AI";
   paintAiTouches();
 }
 
@@ -344,6 +347,7 @@ function paintAiTouches(): void {
   layer.hidden = rects.length === 0;
   const undo = undoAiButton();
   undo.hidden = !aiRevert;
+  undo.textContent = aiUndoText;
   undo.dataset.revision = aiTouchRevision;
   layer.replaceChildren(...rects.map((rect) => {
     const mark = document.createElement("div");
