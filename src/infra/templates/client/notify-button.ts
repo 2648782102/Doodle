@@ -8,7 +8,8 @@
  * A click that did not reach a conversation must not read as "已发送".
  */
 
-import { humanDeltaMessage, type HumanDeltaBoard } from "../../../board/view/notify-message.js";
+import { humanDeltaMessage, selectedBoardIds, type HumanDeltaBoard } from "../../../board/view/notify-message.js";
+export { selectedBoardIds };
 import { showError, showNotice } from "./banner.js";
 import type { BoardSnapshot } from "./types.js";
 
@@ -31,6 +32,8 @@ export interface NotifyButtonDeps {
    */
   prepare?(): Promise<void>;
   baseline(): BoardSnapshot | null;
+  /** Canvas selection, as board ids. Empty when nothing is selected. */
+  selectedIds?: () => readonly string[];
   /** Remember the board we just delivered, so the next click is only what came after. */
   advanceBaseline(snapshot: BoardSnapshot): void;
   publish(snapshot: BoardSnapshot): Promise<void>;
@@ -84,6 +87,19 @@ export async function commitSceneBeforeNotify(deps: {
   await deps.flush();
 }
 
+/**
+ * The page cannot push. The banner says so, then shows the one-line delta.
+ *
+ * Clipboard is best-effort: a click that awaited the save may no longer count
+ * as a user gesture, and the summary still has to be readable when the copy fails.
+ */
+export function copiedDeltaNotice(summary: string, copied = true): string {
+  const lead = copied
+    ? COPY_NOTICE
+    : "这个页面连不到当前对话，剪贴板也没有写成。";
+  return `${lead} ${summary}`;
+}
+
 async function copyText(text: string): Promise<void> {
   if (!navigator.clipboard?.writeText) {
     throw new Error("这个浏览器不能写入剪贴板");
@@ -120,7 +136,11 @@ export function bindNotifyButton(deps: NotifyButtonDeps): { refresh(): void } {
         showNotice("还在读取画板，稍后再发给 Agent。");
         return;
       }
-      const message = humanDeltaMessage(asDeltaBoard(snapshot), asDeltaBoard(baseline));
+      const message = humanDeltaMessage(
+        asDeltaBoard(snapshot),
+        asDeltaBoard(baseline),
+        deps.selectedIds?.() ?? [],
+      );
       if (!message.needsAttention) {
         showNotice(QUIET_NOTICE);
         return;
@@ -132,12 +152,18 @@ export function bindNotifyButton(deps: NotifyButtonDeps): { refresh(): void } {
         deps.onSent();
         button.textContent = "已发送 ✓";
       } else {
-        await copyText(message.text);
-        showNotice(COPY_NOTICE);
-        button.textContent = "已复制";
+        let copied = false;
+        try {
+          await copyText(message.text);
+          copied = true;
+        } catch {
+          copied = false;
+        }
+        showNotice(copiedDeltaNotice(message.summary, copied));
+        button.textContent = copied ? "已复制" : "摘要已显示";
       }
       window.setTimeout(() => {
-        if (button.textContent === "已发送 ✓" || button.textContent === "已复制") {
+        if (button.textContent === "已发送 ✓" || button.textContent === "已复制" || button.textContent === "摘要已显示") {
           delete button.dataset.holding;
           refresh();
         }

@@ -1,8 +1,4 @@
-/**
- * Excalidraw canvas entrypoint: wires the split client modules (`transport`,
- * `theme`, `link-policy`, `banner`, `library-ui`, `sync-state`, `canvas-sync`)
- * and mounts the React canvas.
- */
+/** Excalidraw canvas entrypoint. Wires the client modules and mounts the canvas. */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,7 +20,7 @@ import {
   showError,
 } from "./client/banner.js";
 import { applyCanvasRepair, createCanvasSync, type CanvasSync, type CanvasSyncOutcome, type SceneElement } from "./client/canvas-sync.js";
-import { commitSceneBeforeNotify } from "./client/notify-button.js";
+import { commitSceneBeforeNotify, selectedBoardIds } from "./client/notify-button.js";
 import { initPlaceNote } from "./client/place-note.js";
 import { initShortcutPanel } from "./client/shortcuts.js";
 import { stableStringify } from "../../board/model/fingerprint.js";
@@ -433,6 +429,7 @@ if (document.querySelector("#excalidrawRoot")) {
       schedule: (elements) => { canvasSync.current?.schedule(elements as never, currentFiles.current); },
       flush: () => canvasSync.current?.flush() ?? Promise.resolve("idle"),
     }),
+    () => selectedBoardIds(apiRef.current?.getAppState?.()?.selectedElementIds as Record<string, unknown> | undefined),
   );
   glassController = initLiquidGlass();
   void transport.startLiveUpdates({

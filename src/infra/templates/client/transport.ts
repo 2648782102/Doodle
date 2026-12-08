@@ -124,6 +124,7 @@ export interface BoardTransport {
     getActiveSnapshot: () => BoardSnapshot | null,
     onNotified?: () => void,
     prepare?: () => Promise<void>,
+    selectedIds?: () => readonly string[],
   ): void;
   startLiveUpdates(options: {
     isBusy: () => boolean;
@@ -241,6 +242,7 @@ export function createBoardTransport(options: {
     getActiveSnapshot: () => BoardSnapshot | null,
     onNotified?: () => void,
     prepare?: () => Promise<void>,
+    selectedIds?: () => readonly string[],
   ): void => {
     const button = document.querySelector<HTMLButtonElement>("#doodleNotifyAgent");
     if (!button) return;
@@ -252,6 +254,7 @@ export function createBoardTransport(options: {
       load: loadBoard,
       prepare,
       baseline: () => notifyBaseline,
+      selectedIds,
       advanceBaseline: (snapshot) => {
         notifyBaseline = snapshot;
         void options.notifyBaselines?.write(snapshot).catch(() => {});
