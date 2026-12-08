@@ -182,9 +182,8 @@ function CanvasApp({ initial }: { initial: BoardSnapshot }) {
       clearError();
       clearConflictNotice();
       publishToHost(updated);
-      if ((info.rebased || info.dropped > 0 || pendingRepaint.current) && !isEditing(currentAppState.current)) {
-        repaintFromActive();
-      }
+      if ((info.rebased || info.dropped > 0 || pendingRepaint.current) && !isEditing(currentAppState.current)) repaintFromActive();
+      else sceneBase = updated;
     },
     report: (event) => { status.send(event); },
     onError: (error, retry) => presentWriteFailure(error, {

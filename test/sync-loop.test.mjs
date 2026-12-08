@@ -311,6 +311,8 @@ describe("changing the active board mid-write", () => {
     const live = appSource.slice(appSource.indexOf("onSnapshot:"));
     expect(live).toContain("hasLocalEdits");
     expect(live).toContain("repaint: !(same && local)");
+    const saved = appSource.slice(appSource.indexOf("applySaved:"));
+    expect(saved, "a save that does not repaint must still become the next edit's base").toContain("else sceneBase = updated");
   });
 
   it("never adopts a different board without repainting", () => {
