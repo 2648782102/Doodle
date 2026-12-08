@@ -147,6 +147,20 @@ export function aiBatchRevert(before: readonly BoardItem[], after: readonly Boar
   return diffBoardItems([...after], reverted);
 }
 
+/**
+ * What the undo button should say about the batch the person is about to reverse.
+ *
+ * Counts are what the AI did, not the request that undoes it: an AI addition
+ * is a removal in the revert, and an AI deletion is an addition.
+ */
+export function aiUndoLabel(batch: { added: number; edited: number; removed: number }): string {
+  const parts: string[] = [];
+  if (batch.added > 0) parts.push(`新增 ${batch.added}`);
+  if (batch.edited > 0) parts.push(`改了 ${batch.edited}`);
+  if (batch.removed > 0) parts.push(`删了 ${batch.removed}`);
+  return parts.length ? `撤销 AI · ${parts.join(" · ")}` : "撤销 AI";
+}
+
 export function changedIds(before: BoardItem[], after: BoardItem[]): Set<string> {
   const previous = new Map(before.map((item) => [item.id, item]));
   const next = new Map(after.map((item) => [item.id, item]));
