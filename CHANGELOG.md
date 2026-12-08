@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- `HANDOFF` reports an undo that puts an AI object back or restores its text. The object keeps its author, so the read used to say the person had changed nothing.
 - `撤销 AI` wraps inside the screen. A long deletion name no longer runs off the left edge of a phone, and the extra lines stay above 复制给 Agent.
 - `撤销 AI` names a deleted object that has no title or text by its kind: 删了一块矩形, 删了一条箭头, 删了一笔. Several of the same kind keep the count. A named object still shows its name.
 - Undoing an AI deletion pans to the restored objects when they are outside the viewport. An object already on screen does not move the camera, and the zoom stays as it was.

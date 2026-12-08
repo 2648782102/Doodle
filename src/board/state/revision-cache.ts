@@ -7,6 +7,7 @@
  * to disk: a miss simply falls back to a full read.
  */
 
+import { stableItemFingerprint } from "../model/fingerprint.js";
 import type { BoardAuthor, SimpleBoard } from "../types.js";
 
 const DEFAULT_LIMIT = 8;
@@ -34,6 +35,29 @@ export class BoardRevisionCache {
 
   get(revision: number): SimpleBoard | undefined {
     return this.entries.get(revision);
+  }
+
+  /**
+   * Objects a person added or edited after `baseRevision`.
+   *
+   * Undo puts an AI object back and restores its text without taking the
+   * author, so the object still says `ai`. The writer of the revision is
+   * what makes that the person's change. AI revisions are skipped. A
+   * revision this cache no longer holds is skipped too.
+   */
+  personTouchedIds(baseRevision: number, current: SimpleBoard): ReadonlySet<string> {
+    const ids = new Set<string>();
+    for (let revision = baseRevision + 1; revision <= current.revision; revision += 1) {
+      if (this.authors.get(revision) === "ai") continue;
+      const after = revision === current.revision ? current : this.entries.get(revision);
+      const before = this.entries.get(revision - 1);
+      if (!after || !before || before.id !== after.id) continue;
+      const previous = new Map(before.items.map((item) => [item.id, stableItemFingerprint(item)]));
+      for (const item of after.items) {
+        if (previous.get(item.id) !== stableItemFingerprint(item)) ids.add(item.id);
+      }
+    }
+    return ids;
   }
 
   /** True when every recorded revision strictly after `base` up to `current` was written by AI. */

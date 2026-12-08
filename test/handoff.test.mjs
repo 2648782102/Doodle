@@ -71,6 +71,42 @@ describe("handoff describes who changed what", () => {
     expect(handoff.needsAttention).toBe(false);
   });
 
+  it("reports an undo that puts an AI object back without taking the author", () => {
+    const previous = board(1, []);
+    const current = board(2, [item({ text: "会删", author: "ai" })]);
+
+    expect(describeHandoff(current, previous).needsAttention).toBe(false);
+    const handoff = describeHandoff(current, previous, { personTouchedIds: new Set(["a"]) });
+
+    expect(handoff.needsAttention).toBe(true);
+    expect(handoff.humanEdits[0]).toMatchObject({ id: "a", change: "added", author: "human" });
+    expect(handoff.readings[0].reading).toBe("把「会删」放回去了");
+    expect(handoff.readings[0].suggestion).toContain("不要再删掉");
+  });
+
+  it("reports an undo that restores AI text without taking the author", () => {
+    const previous = board(1, [item({ text: "改过", author: "ai" })]);
+    const current = board(2, [item({ text: "原句", author: "ai" })]);
+
+    expect(describeHandoff(current, previous).needsAttention).toBe(false);
+    const handoff = describeHandoff(current, previous, { personTouchedIds: new Set(["a"]) });
+
+    expect(handoff.humanEdits[0]).toMatchObject({ id: "a", change: "edited" });
+    expect(handoff.readings[0].reading).toContain("原句");
+    expect(handoff.summary).toContain("1 处");
+  });
+
+  it("does not treat an earlier AI edit as the person's later note", () => {
+    const previous = board(1, [item({ id: "a", text: "开始", author: "ai" })]);
+    const current = board(3, [
+      item({ id: "a", text: "AI 改过", author: "ai" }),
+      item({ id: "b", author: "human", text: "人的" }),
+    ]);
+    const handoff = describeHandoff(current, previous, { personTouchedIds: new Set(["b"]) });
+
+    expect(handoff.humanEdits.map((entry) => entry.id)).toEqual(["b"]);
+  });
+
   it("ignores AI-only changes so the agent is not told to review itself", () => {
     const previous = board(1, [item({ text: "开始" })]);
     const current = board(2, [item({ text: "开始 → 设计", author: "ai" })]);
