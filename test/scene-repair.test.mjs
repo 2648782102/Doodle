@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { keepNonStrokes, rebindArrowsToContainers } from "../dist/infra/templates/client/canvas-sync.js";
-import { addBoardItems, createEmptyBoard, parseBoard } from "../dist/board/types.js";
+import { applyCanvasRepair, keepNonStrokes, rebindArrowsToContainers } from "../dist/infra/templates/client/canvas-sync.js";
+import { addBoardItems, createEmptyBoard, parseBoard, updateBoardItems } from "../dist/board/types.js";
+import { excalidrawElementsToBoardItems } from "../dist/board/canvas/from-excalidraw.js";
 import { diffBoardItems } from "../dist/board/model/diff.js";
 
 describe("live scene repair", () => {
@@ -56,6 +57,50 @@ describe("live scene repair", () => {
     const parsed = parseBoard(JSON.parse(JSON.stringify(board)));
     expect(parsed.items[0].startItemId).toBeUndefined();
     expect(parsed.items[0].id).toBe("arrow");
+  });
+
+  it("moves an outgoing arrow with the card it starts on", () => {
+    const before = [
+      { id: "a", type: "rectangle", x: 0, y: 0, width: 100, height: 60 },
+      { id: "b", type: "rectangle", x: 200, y: 0, width: 100, height: 60 },
+      {
+        id: "e", type: "arrow", x: 100, y: 30, width: 100, height: 0,
+        points: [[0, 0], [100, 0]],
+        startBinding: { elementId: "a" }, endBinding: { elementId: "b" },
+      },
+    ];
+    const after = before.map((element) => element.id === "a" ? { ...element, y: 80 } : element);
+    const repair = applyCanvasRepair(after, "selection", before);
+    const arrow = repair.elements.find((element) => element.id === "e");
+    expect(arrow.y).toBe(110);
+    expect(arrow.x + arrow.points[1][0]).toBe(200);
+    expect(arrow.y + arrow.points[1][1]).toBe(30);
+    expect(repair.elements.find((element) => element.id === "a").boundElements).toEqual([{ id: "e", type: "arrow" }]);
+  });
+
+  it("binds an arrow tip that lands on a card even when Excalidraw did not", () => {
+    const repair = applyCanvasRepair([
+      { id: "a", type: "rectangle", x: 0, y: 0, width: 100, height: 60 },
+      { id: "e", type: "arrow", x: 100, y: 30, width: 80, height: 0, points: [[0, 0], [80, 0]] },
+    ], "selection", null);
+    const arrow = repair.elements.find((element) => element.id === "e");
+    expect(arrow.startBinding.elementId).toBe("a");
+  });
+
+  it("drops a wrapped card's title once the label is one line again", () => {
+    let board = addBoardItems(createEmptyBoard(), [{
+      type: "rect", id: "card", x: 0, y: 0, w: 160, h: 70, text: "需求",
+      title: "需求确认并交给画板再给Agent处", color: "#ffffff", author: "human",
+    }]);
+    const projected = excalidrawElementsToBoardItems([
+      { id: "card", type: "rectangle", x: 0, y: 0, width: 160, height: 70, backgroundColor: "#ffffff" },
+      { id: "card_text", type: "text", containerId: "card", text: "需求", originalText: "需求", x: 8, y: 20, width: 144, height: 24 },
+    ], {}, board.items);
+    expect(projected.find((item) => item.id === "card").title).toBeUndefined();
+    const diff = diffBoardItems(board.items, projected);
+    board = updateBoardItems(board, diff.updated);
+    expect(board.items.find((item) => item.id === "card").title).toBeUndefined();
+    expect(board.items.find((item) => item.id === "card").text).toBe("需求");
   });
 
   it("keeps a connector that names a shape later in the same payload", () => {

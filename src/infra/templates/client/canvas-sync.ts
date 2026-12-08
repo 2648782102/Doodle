@@ -1,20 +1,6 @@
 /**
- * The canvas' write path: debounce a human gesture, then write *what they did*
- * against whatever board exists when the write lands.
- *
- * Two shipped behaviours this replaces:
- *
- * `0.8.0` read `activeSnapshot` when the timer fired and, if a remote write had
- * arrived in the 450 ms window, `return`ed — silently. The person watched their
- * own drag disappear from a board that still looked saved. A write is not
- * invalid just because someone else landed first.
- *
- * The naive fix (write the stale projection anyway) resurrects objects the agent
- * deleted in the meantime, because the local scene still contains them. So a
- * rebase compares the scene's *provenance* board with the newest one and drops
- * exactly the elements that disappeared, keeping everything else the person did.
- *
- * Pure of DOM and timers: the caller injects both, so Node can drive it.
+ * The canvas write path. A gesture is debounced, then written against the board
+ * that exists when it lands. Pure of DOM and timers: the caller injects both.
  */
 
 import type { BoardSnapshot } from "./types.js";
@@ -148,30 +134,13 @@ export function createCanvasSync(deps: CanvasSyncDeps): CanvasSync {
     try {
       const updated = await deps.transport.syncBoard(projected.items, latest);
       retryFrame = null;
-      /*
-       * The write landed, so nothing is pending for this board any more.
-       *
-       * Cleared only on success: a failure keeps the stored copy, and that is
-       * what makes the edit survive a reload rather than an in-memory frame.
-       */
       deps.clearUnsent?.(latest.id);
       deps.applySaved(updated, { rebased, dropped });
       deps.report("saved");
       return "saved";
     } catch (error) {
-      /*
-       * Keep the *rebased* frame: retrying it drops anything deleted since, so
-       * "keep mine" cannot bring a deleted object back to life.
-       */
+      // Keep the rebased frame and both boards, so a later merge can retry.
       retryFrame = { elements, files: frame.files, base: latest };
-      /*
-       * Also keep the edit itself, base and result together.
-       *
-       * The frame above only survives until the tab is closed. Storing both
-       * boards is what lets a later three-way merge re-apply this edit onto a
-       * board that changed while it was stuck — the case the old queue could
-       * only drop.
-       */
       deps.persistUnsent?.({ base: latest, mine: projected });
       deps.onError(error, () => retry());
       return "failed";
@@ -254,11 +223,16 @@ export function applyCanvasRepair<T extends RepairElement>(
   baseline: readonly T[] | null,
 ): { elements: T[] | null; baseline: readonly T[] | null } {
   const rebound = rebindArrowsToContainers(elements);
-  const current = rebound ?? elements;
-  const erased = tool === "eraser" ? keepNonStrokes(baseline ?? current, current) : null;
+  const attached = attachLooseEnds((rebound ?? elements) as unknown as SceneNode[]);
+  const prepared = (attached ?? rebound) as T[] | null;
+  const current = (prepared ?? elements) as unknown as SceneNode[];
+  const followed = tool === "eraser" ? null : followArrowEnds(baseline as unknown as SceneNode[] | null, current);
+  const moved = (followed ?? prepared) as T[] | null;
+  const scene = (moved ?? elements) as T[];
+  const erased = tool === "eraser" ? keepNonStrokes(baseline ?? scene, scene) : null;
   return {
-    elements: erased ?? rebound,
-    baseline: tool === "eraser" ? baseline : (erased ?? rebound ?? elements),
+    elements: erased ?? moved ?? null,
+    baseline: tool === "eraser" ? baseline : (erased ?? moved ?? elements),
   };
 }
 
@@ -316,4 +290,160 @@ export function keepNonStrokes<T extends RepairElement>(before: readonly T[], af
     merged.push(element);
   }
   return changed ? merged : null;
+}
+
+/** A scene element the arrow repair can measure. */
+type SceneNode = RepairElement & {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  points?: Array<[number, number] | { x?: number; y?: number }>;
+};
+
+const BIND_GAP = 16;
+
+function num(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function pair(point: [number, number] | { x?: number; y?: number } | undefined): [number, number] {
+  if (!point) return [0, 0];
+  return Array.isArray(point) ? [num(point[0]), num(point[1])] : [num(point.x), num(point.y)];
+}
+
+function isShape(element: SceneNode): boolean {
+  return element.type === "rectangle" || element.type === "ellipse" || element.type === "diamond";
+}
+
+function arrowEnds(element: SceneNode): { start: { x: number; y: number }; end: { x: number; y: number } } {
+  const points = element.points ?? [];
+  const last = pair(points[points.length - 1]);
+  const x = num(element.x);
+  const y = num(element.y);
+  return { start: { x, y }, end: { x: x + last[0], y: y + last[1] } };
+}
+
+function nearestShape(elements: readonly SceneNode[], point: { x: number; y: number }, skip: string): string | undefined {
+  let best: { id: string; distance: number; area: number } | undefined;
+  for (const element of elements) {
+    if (element.id === skip || element.isDeleted || !isShape(element)) continue;
+    const box = { x: num(element.x), y: num(element.y), w: num(element.width), h: num(element.height) };
+    const dx = point.x < box.x ? box.x - point.x : point.x > box.x + box.w ? point.x - (box.x + box.w) : 0;
+    const dy = point.y < box.y ? box.y - point.y : point.y > box.y + box.h ? point.y - (box.y + box.h) : 0;
+    const distance = Math.hypot(dx, dy);
+    if (distance > BIND_GAP) continue;
+    const area = Math.abs(box.w * box.h);
+    if (!best || distance < best.distance - 0.5 || (Math.abs(distance - best.distance) <= 0.5 && area < best.area)) {
+      best = { id: element.id, distance, area };
+    }
+  }
+  return best?.id;
+}
+
+function withBindingList<T extends SceneNode>(elements: readonly T[]): T[] | null {
+  const extras = new Map<string, string[]>();
+  for (const element of elements) {
+    if ((element.type !== "arrow" && element.type !== "line") || element.isDeleted) continue;
+    for (const id of [element.startBinding?.elementId, element.endBinding?.elementId]) {
+      if (!id) continue;
+      const list = extras.get(id) ?? [];
+      list.push(element.id);
+      extras.set(id, list);
+    }
+  }
+  if (!extras.size) return null;
+  let changed = false;
+  const next = elements.map((element) => {
+    const ids = extras.get(element.id);
+    if (!ids) return element;
+    const bound = [...(element.boundElements ?? [])];
+    for (const id of ids) {
+      if (!bound.some((entry) => entry.id === id)) {
+        bound.push({ id, type: "arrow" });
+        changed = true;
+      }
+    }
+    return changed ? { ...element, boundElements: bound } : element;
+  });
+  return changed ? next : null;
+}
+
+/** Bind an arrow tip that merely lands on a card, and list the arrow on that card. */
+function attachLooseEnds<T extends SceneNode>(elements: readonly T[]): T[] | null {
+  let changed = false;
+  const bound = elements.map((element) => {
+    if ((element.type !== "arrow" && element.type !== "line") || element.isDeleted) return element;
+    const ends = arrowEnds(element);
+    let start = element.startBinding;
+    let end = element.endBinding;
+    if (!start?.elementId) {
+      const id = nearestShape(elements, ends.start, element.id);
+      if (id) { start = { elementId: id }; changed = true; }
+    }
+    if (!end?.elementId) {
+      const id = nearestShape(elements, ends.end, element.id);
+      if (id) { end = { elementId: id }; changed = true; }
+    }
+    return start === element.startBinding && end === element.endBinding ? element : { ...element, startBinding: start, endBinding: end };
+  });
+  const listed = withBindingList(changed ? bound : elements);
+  if (!listed && !changed) return null;
+  return (listed ?? bound) as T[];
+}
+
+function shiftStart<T extends SceneNode>(arrow: T, dx: number, dy: number): T {
+  const points = (arrow.points ?? [[0, 0], [num(arrow.width), num(arrow.height)]]).map((point, index) => {
+    const [x, y] = pair(point);
+    return (index === 0 ? [x, y] : [x - dx, y - dy]) as [number, number];
+  });
+  return { ...arrow, x: num(arrow.x) + dx, y: num(arrow.y) + dy, points, ...span(points) };
+}
+
+function shiftEnd<T extends SceneNode>(arrow: T, dx: number, dy: number): T {
+  const raw = arrow.points ?? [[0, 0], [num(arrow.width), num(arrow.height)]];
+  const points = raw.map((point, index) => {
+    const [x, y] = pair(point);
+    return (index === raw.length - 1 ? [x + dx, y + dy] : [x, y]) as [number, number];
+  });
+  return { ...arrow, points, ...span(points) };
+}
+
+function span(points: Array<[number, number]>): { width: number; height: number } {
+  const xs = points.map((point) => point[0]);
+  const ys = points.map((point) => point[1]);
+  return { width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
+/** Shift an arrow end that stayed put while its card moved. */
+function followArrowEnds<T extends SceneNode>(before: readonly T[] | null, after: readonly T[]): T[] | null {
+  if (!before) return null;
+  const prior = new Map(before.map((element) => [element.id, element]));
+  const now = new Map(after.map((element) => [element.id, element]));
+  let changed = false;
+  const next = after.map((element) => {
+    if ((element.type !== "arrow" && element.type !== "line") || element.isDeleted) return element;
+    const old = prior.get(element.id);
+    if (!old) return element;
+    const startId = element.startBinding?.elementId;
+    const endId = element.endBinding?.elementId;
+    const residual = (id: string | undefined, from: { x: number; y: number }, to: { x: number; y: number }) => {
+      if (!id) return { x: 0, y: 0 };
+      const was = prior.get(id);
+      const moved = now.get(id);
+      if (!was || !moved) return { x: 0, y: 0 };
+      const dx = num(moved.x) - num(was.x);
+      const dy = num(moved.y) - num(was.y);
+      return { x: dx - (to.x - from.x), y: dy - (to.y - from.y) };
+    };
+    const oldEnds = arrowEnds(old);
+    const newEnds = arrowEnds(element);
+    const start = residual(startId, oldEnds.start, newEnds.start);
+    const end = residual(endId, oldEnds.end, newEnds.end);
+    if (Math.hypot(start.x, start.y) < 0.5 && Math.hypot(end.x, end.y) < 0.5) return element;
+    changed = true;
+    const shifted = Math.hypot(start.x, start.y) >= 0.5 ? shiftStart(element, start.x, start.y) : element;
+    return Math.hypot(end.x, end.y) >= 0.5 ? shiftEnd(shifted, end.x, end.y) : shifted;
+  });
+  return changed ? next : null;
 }

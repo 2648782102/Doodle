@@ -11,6 +11,10 @@
 
 ### Fixed
 
+- Dragging a card moves the arrow that leaves it, not only the arrow that arrives. A tip that lands on a card is bound even when the canvas snap missed, so the next drag has an end to follow.
+- Editing a card label back to one line clears the stored `title`. A wrapped first line no longer stays on the card after the person replaces it.
+- A very long library name stays on one line, so that row's rename, export, and delete buttons remain visible.
+
 - Reading or exporting another saved board no longer tries to replace the active board, so `get` and `export` return that snapshot instead of a revision conflict.
 - An appended diagram with no `origin` is placed beside existing objects instead of on top of them. An explicit `origin` is unchanged.
 - Moving a card through the API moves the arrows bound to it, and the stored scene copy stays on those coordinates. Deleting a card also deletes arrows that were bound to it, instead of leaving them pointing at empty space.

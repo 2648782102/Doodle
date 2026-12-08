@@ -60,7 +60,16 @@ export function diffBoardItems(previous: BoardItem[], next: BoardItem[]): BoardI
      * immutable and `id` identifies the target, so neither belongs in a patch.
      */
     const { id: _id, createdAt: _createdAt, ...patch } = item;
-    updated.push({ id: item.id, patch: patch as Partial<BoardItemInput> });
+    /*
+     * A missing key is not a deletion once the patch is spread over the stored
+     * item. The canvas sends the whole object, so a label edited back to one
+     * line, or a connector that was unbound, has to say the old field is gone.
+     */
+    const whole = patch as Partial<BoardItemInput>;
+    if (old.title && whole.title === undefined) whole.title = "";
+    if (old.startItemId && whole.startItemId === undefined) whole.startItemId = "";
+    if (old.endItemId && whole.endItemId === undefined) whole.endItemId = "";
+    updated.push({ id: item.id, patch: whole });
   }
 
   const removed = previous.filter((item) => !after.has(item.id)).map((item) => item.id);
