@@ -16,9 +16,9 @@ import { MAX_SHAPE_HEIGHT, MAX_SHAPE_WIDTH } from "../model/limits.js";
 import type {
   BoardPoint, DiagramLayout, DiagramMode, DiagramNodeInput, ExpandedDiagramInput,
 } from "../model/types.js";
-import { buildStructure } from "./layers.js";
+
 import { validateDiagram as validate } from "./recipe.js";
-import { placeRowAlignedGrid } from "./grid-placement.js";
+import { buildStructure, placeRowAlignedGrid } from "./layers.js";
 
 export interface NodeBox {
   w: number;
