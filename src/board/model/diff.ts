@@ -115,6 +115,28 @@ export function aiTouchedIds(author: string | undefined, before: BoardItem[], af
   return ids;
 }
 
+/**
+ * The write that puts one AI batch back.
+ *
+ * Added ids are removed. Ids that already existed are patched back to the
+ * earlier item. Anything the batch did not touch stays. An empty id list
+ * reverts nothing, so a click after the badge is gone cannot rewind history.
+ */
+export function aiBatchRevert(before: readonly BoardItem[], after: readonly BoardItem[], ids: readonly string[]): BoardItemsDiff {
+  const wanted = new Set(ids);
+  const previous = new Map(before.map((item) => [item.id, item]));
+  const reverted: BoardItem[] = [];
+  for (const item of after) {
+    if (!wanted.has(item.id)) {
+      reverted.push(item);
+      continue;
+    }
+    const old = previous.get(item.id);
+    if (old) reverted.push(old);
+  }
+  return diffBoardItems([...after], reverted);
+}
+
 export function changedIds(before: BoardItem[], after: BoardItem[]): Set<string> {
   const previous = new Map(before.map((item) => [item.id, item]));
   const next = new Map(after.map((item) => [item.id, item]));

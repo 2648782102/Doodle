@@ -1,5 +1,3 @@
-/** Excalidraw canvas entrypoint. Wires the client modules and mounts the canvas. */
-
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Excalidraw } from "@excalidraw/excalidraw";
@@ -80,7 +78,6 @@ const status = createSyncChip(transport.channel);
 let glassController: LiquidGlassController | null = null;
 let activeSnapshot: BoardSnapshot | null = null;
 let sceneBase: BoardSnapshot | null = null;
-/** A remote board was adopted without repainting; converge after the next write. */
 const pendingRepaint = { current: false };
 const apiRef: { current: ExcalidrawAPI | null } = { current: null };
 let repairingScene = false;
@@ -127,15 +124,9 @@ function publishToHost(snapshot: BoardSnapshot): void {
     .catch(() => {});
 }
 
-/** Adopt a board that arrived from somewhere else. See `docs/DECISIONS.md` #44. */
 function applyRemoteSnapshot(data: BoardSnapshot, options: { repaint?: boolean; aiTouchedIds?: readonly string[] } = {}): void {
   if (!data || !Array.isArray(data.items) || typeof data.revision !== "number") return;
   if (activeSnapshot && data.revision <= activeSnapshot.revision && data.id === activeSnapshot.id) return;
-  /*
-   * `repaint: false` is only ever the same board mid-gesture: the scene still
-   * shows the older revision and the rebase reconciles them on the next write.
-   * Carrying it across boards is a data migration, not a rebase.
-   */
   if (options.repaint === false && activeSnapshot && data.id === activeSnapshot.id) {
     activeSnapshot = data;
     pendingRepaint.current = true;
@@ -145,17 +136,16 @@ function applyRemoteSnapshot(data: BoardSnapshot, options: { repaint?: boolean; 
     pendingRemote.current = data;
     return;
   }
-  // Leaving a board abandons its pending frame: the board we are leaving keeps
-  // its stored state rather than receiving another board's projection.
   if (activeSnapshot && data.id !== activeSnapshot.id) {
     canvasSync.current?.cancel();
     pendingRemote.current = null;
     pendingRepaint.current = false;
   }
+  const priorItems = activeSnapshot?.id === data.id ? activeSnapshot.items : [];
   activeSnapshot = data;
   dismissWelcomeFor(data);
   repaintFromActive();
-  if (options.aiTouchedIds?.length) queueAiTouches(options.aiTouchedIds);
+  if (options.aiTouchedIds?.length) queueAiTouches(options.aiTouchedIds, priorItems, data.items);
   publishToHost(data);
 }
 
@@ -291,7 +281,6 @@ function CanvasApp({ initial }: { initial: BoardSnapshot }) {
       sceneReady.current = true;
     }
     if (isEditing(appState)) return;
-    // A write that landed mid-gesture is the new baseline. The gesture stays on screen.
     if (pendingRemote.current) {
       applyRemoteSnapshot(pendingRemote.current, { repaint: false });
       pendingRemote.current = null;
@@ -377,11 +366,9 @@ async function start(): Promise<void> {
       showConnectionNotice(RECONNECT_COPY.detachedOnBoot);
     },
   });
-  // Unreachable boards keep their edits on disk for the next boot that can merge.
   if (result !== "detached") await recoverPendingWork();
 }
 
-/** Merge edits that could not be written before the last reload or outage. */
 async function recoverPendingWork(): Promise<void> {
   await recoverCanvasEdits({
     pending: pendingEdits,
@@ -434,7 +421,19 @@ if (document.querySelector("#excalidrawRoot")) {
     () => selectedBoardIds(apiRef.current?.getAppState?.()?.selectedElementIds as Record<string, unknown> | undefined),
   );
   glassController = initLiquidGlass();
-  bindAiTouchSource({ getItems: () => activeSnapshot?.items ?? [], getApi: () => apiRef.current });
+  bindAiTouchSource({
+    getItems: () => activeSnapshot?.items ?? [],
+    getApi: () => apiRef.current,
+    undo: (change) => {
+      const base = activeSnapshot;
+      if (!base) return Promise.resolve();
+      return transport.applyMergedChange({
+        items: [],
+        updates: change.updates as never,
+        remove_ids: change.remove_ids,
+      }, base.revision).then((board) => { applyRemoteSnapshot(board); });
+    },
+  });
   void transport.startLiveUpdates({
     isBusy: () => applyingRemote.current || isEditing(currentAppState.current),
     onSnapshot: (data, touched) => {

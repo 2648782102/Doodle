@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiTouchedIds, changedIds, diffBoardItems, isEmptyDiff, touchedIds } from "../dist/board/model/diff.js";
+import { aiBatchRevert, aiTouchedIds, changedIds, diffBoardItems, isEmptyDiff, touchedIds } from "../dist/board/model/diff.js";
 import { addBoardItems, createEmptyBoard, updateBoardItems } from "../dist/board/types.js";
 
 const item = (id, overrides = {}) => ({
@@ -102,5 +102,23 @@ describe("board item diff", () => {
     expect(aiTouchedIds("ai", before, after)).toEqual(["a", "c"]);
     expect(aiTouchedIds("human", before, after)).toEqual([]);
     expect(aiTouchedIds(undefined, before, after)).toEqual(["a", "c"]);
+  });
+
+  it("reverts only the AI batch: restores the edit, drops the addition, keeps the rest", () => {
+    const before = [item("a", { text: "原句", x: 0 }), item("c", { text: "别人的", x: 400 })];
+    const after = [
+      item("a", { text: "改过", x: 40, author: "ai" }),
+      item("b", { text: "刚写的", author: "ai" }),
+      item("c", { text: "别人的", x: 400 }),
+    ];
+    const revert = aiBatchRevert(before, after, ["a", "b"]);
+    expect(revert.removed).toEqual(["b"]);
+    expect(revert.added).toEqual([]);
+    expect(revert.updated.map((entry) => entry.id)).toEqual(["a"]);
+    expect(revert.updated[0].patch.text).toBe("原句");
+    expect(revert.updated[0].patch.x).toBe(0);
+    const idle = aiBatchRevert(before, after, []);
+    expect(idle.removed).toEqual([]);
+    expect(idle.updated).toEqual([]);
   });
 });

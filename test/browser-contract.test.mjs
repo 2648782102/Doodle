@@ -480,20 +480,27 @@ describe("human canvas contract", () => {
     if (!notice.includes("不必发给 Agent")) expect(notice).toContain("这个页面连不到当前对话");
   }, 60_000);
 
-  it("marks the objects an AI write just changed, then clears on a canvas click", async () => {
+  it("undoes the AI batch while its badge is up", async () => {
     await page.keyboard.press("Escape");
     await server.callTool({
       name: "draw_board",
       arguments: { author: "ai", items: [{ type: "note", x: 640, y: 280, w: 160, h: 80, text: "刚写的" }] },
     });
     await page.waitForSelector("[data-ai-touch]", { timeout: 10_000 });
+    await page.waitForSelector("#doodleUndoAi", { state: "visible", timeout: 10_000 });
     const badge = await page.evaluate(() => document.querySelector("[data-ai-touch] span")?.textContent ?? "");
     expect(badge).toBe("AI");
-    await page.evaluate(() => {
-      document.querySelector(".excalidraw")?.dispatchEvent(new PointerEvent("pointerdown", {
-        bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: "mouse",
-      }));
+    await page.click("#doodleUndoAi");
+    await page.waitForFunction(() => document.querySelector("[data-ai-touch]") === null, { timeout: 10_000 });
+    const undone = await page.evaluate(async () => {
+      const board = await (await fetch("/api/board")).json();
+      const button = document.querySelector("#doodleUndoAi");
+      return {
+        stillThere: board.items?.some((item) => item.text === "刚写的") === true,
+        buttonHidden: button instanceof HTMLElement ? button.hidden : true,
+      };
     });
-    await page.waitForFunction(() => document.querySelector("[data-ai-touch]") === null, { timeout: 5_000 });
+    expect(undone.stillThere, "the AI note is still on the board").toBe(false);
+    expect(undone.buttonHidden, "undo stayed available after the batch was gone").toBe(true);
   }, 60_000);
 });

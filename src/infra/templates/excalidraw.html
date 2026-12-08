@@ -1526,6 +1526,10 @@
     .doodle-ai-touch-layer[hidden] { display: none; }
     .doodle-ai-touch { position: absolute; box-sizing: border-box; border: 1.5px solid var(--doodle-accent); border-radius: 8px; pointer-events: none; }
     .doodle-ai-touch span { position: absolute; top: -9px; right: 6px; padding: 0 5px; border-radius: 999px; background: var(--doodle-accent); color: var(--doodle-accent-ink); font: 600 10px/16px var(--doodle-font, sans-serif); letter-spacing: 0.04em; }
+    .doodle-undo-ai { position: fixed; right: 14px; bottom: 58px; z-index: 20; height: 36px; padding: 0 16px; border-radius: var(--doodle-radius-lg); color: var(--doodle-accent-ink); background: var(--doodle-accent); cursor: pointer; font-size: 12px; }
+    .doodle-undo-ai:hover { filter: brightness(1.05); }
+    .doodle-undo-ai:disabled { cursor: default; opacity: 0.85; filter: none; }
+    .doodle-undo-ai[hidden] { display: none; }
     .doodle-notify-agent:hover { filter: brightness(1.05); }
     .doodle-notify-agent:disabled { cursor: default; opacity: 0.85; filter: none; }
     .doodle-notify-agent[hidden] { display: none; }
@@ -1630,6 +1634,7 @@
     body.doodle-drawer-open .doodle-welcome,
     body.doodle-drawer-open .doodle-shortcuts,
     body.doodle-drawer-open .doodle-notify-agent,
+    body.doodle-drawer-open .doodle-undo-ai,
     body.doodle-drawer-open .doodle-sync-banner {
       opacity: 0;
       visibility: hidden;
@@ -2306,6 +2311,7 @@
        */
       .doodle-library-panel { top: 12px; left: 8px; right: 8px; bottom: 8px; width: auto; border-radius: 16px; }
       .doodle-notify-agent { right: 8px; bottom: 76px; }
+      .doodle-undo-ai { right: 8px; bottom: 120px; }
     }
     @media (max-height: 620px) {
       .doodle-library-panel { gap: 6px; padding: 12px; }
