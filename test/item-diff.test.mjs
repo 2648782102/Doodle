@@ -134,7 +134,13 @@ describe("board item diff", () => {
     expect(revert.updated).toEqual([]);
     expect(revert.added.map((entry) => entry.id)).toEqual(["gone"]);
     expect(revert.added[0]).toMatchObject({ text: "会删", author: "ai" });
-    expect(aiUndoLabel({ added: revert.removed.length, edited: revert.updated.length, removed: revert.added.length })).toBe("撤销 AI · 删了 1");
+    expect(aiUndoLabel({
+      added: revert.removed.length,
+      edited: revert.updated.length,
+      removed: revert.added.length,
+      removedNames: revert.added.map((entry) => entry.text || ""),
+    })).toBe("撤销 AI · 删了「会删」");
+    expect(aiUndoLabel({ added: 0, edited: 0, removed: 3, removedNames: ["甲", "乙", "丙"] })).toBe("撤销 AI · 删了「甲」、「乙」 等 3");
     expect(aiUndoLabel({ added: 2, edited: 1, removed: 0 })).toBe("撤销 AI · 新增 2 · 改了 1");
     expect(aiUndoLabel({ added: 0, edited: 0, removed: 0 })).toBe("撤销 AI");
   });

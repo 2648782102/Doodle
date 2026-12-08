@@ -153,12 +153,24 @@ export function aiBatchRevert(before: readonly BoardItem[], after: readonly Boar
  * Counts are what the AI did, not the request that undoes it: an AI addition
  * is a removal in the revert, and an AI deletion is an addition.
  */
-export function aiUndoLabel(batch: { added: number; edited: number; removed: number }): string {
+export function aiUndoLabel(batch: { added: number; edited: number; removed: number; removedNames?: readonly string[] }): string {
   const parts: string[] = [];
   if (batch.added > 0) parts.push(`新增 ${batch.added}`);
   if (batch.edited > 0) parts.push(`改了 ${batch.edited}`);
-  if (batch.removed > 0) parts.push(`删了 ${batch.removed}`);
+  if (batch.removed > 0) parts.push(deletedPhrase(batch.removed, batch.removedNames));
   return parts.length ? `撤销 AI · ${parts.join(" · ")}` : "撤销 AI";
+}
+
+/** A deletion has no badge, so the button names what would come back. */
+function deletedPhrase(count: number, names: readonly string[] | undefined): string {
+  const shown = (names ?? [])
+    .map((name) => name.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((name) => (name.length > 12 ? `${name.slice(0, 11)}…` : name));
+  if (!shown.length) return `删了 ${count}`;
+  const listed = shown.map((name) => `「${name}」`).join("、");
+  return count > shown.length ? `删了${listed} 等 ${count}` : `删了${listed}`;
 }
 
 /** Badge on one object in the batch: a new object reads 新, an edit reads 改. */
