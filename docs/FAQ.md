@@ -10,15 +10,15 @@ No hosted upload is part of the product. Board state stays on the local machine.
 
 ## How does the AI learn about my canvas edits?
 
-In an MCP Apps host that supports `updateModelContext`, the embedded canvas publishes the newest final board state and a final-state delta to the current host conversation's model context automatically; it is not an action log and does not start a new model turn. Click `通知 Agent` where available to send one short reminder in the existing host chat, or ask the AI to call `get_board`. On a standalone `PANEL_URL` page or a host without these capabilities, nothing is silently attached to the agent session: ask the AI to reread the board.
+Open `PANEL_URL` and draw on that page. Nothing is silently attached to the agent session. `复制给 Agent` copies the human delta so you can paste it, or ask the AI to call `get_board`.
 
 ## Why is `show_board` separate from `get_board`?
 
-`get_board` is the data tool for every MCP host and now also leads with `FIRST_USE` / `NEXT_STEPS`. `show_board` is an optional render tool for hosts that support MCP Apps. Text-only hosts retain the complete four-tool workflow: `show_board` prints `PANEL_URL` in its own reply, and `get_board` reports the same address, so either tool gives a human-facing local fallback without a second call.
+`get_board` is the data tool for every MCP host and leads with `FIRST_USE` / `NEXT_STEPS`. `show_board` prints `PANEL_URL` and does not embed a canvas. Either tool gives the local page address.
 
 ## What do I say after installing?
 
-Start a new Codex session and say 「打开 Doodle 画板，我们先用画板交流。」 The AI reads the board, shows it where supported, and draws a starter object. Draw or edit on the same canvas: click-place or drag shapes, double-click text, or select an object and press `Enter` / click `Edit`. In supported embedded hosts the final board state syncs to the current session; click `通知 Agent` or ask the AI to read the board again. The AI can answer in chat or draw a visual response on the board. Use the `?` button for short gestures.
+Start a new Codex session and say 「打开 Doodle 画板，我们先用画板交流。」 The AI reads the board, gives you `PANEL_URL`, and draws a starter object. Open that address and draw or edit on the same canvas: click-place or drag shapes, double-click text, or select an object and press `Enter` / click `Edit`. Copy the delta with `复制给 Agent`, or ask the AI to read the board again. The AI can answer in chat or draw a visual response on the board. Use the `?` button for short gestures.
 
 ## Does a drawing change my source code?
 

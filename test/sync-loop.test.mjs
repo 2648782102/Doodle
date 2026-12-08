@@ -293,26 +293,14 @@ describe("changing the active board mid-write", () => {
     expect(camera).not.toContain("rememberViewport(activeSnapshot?.id");
   });
 
-  it("confirms a notification only after the host accepts it", () => {
-    /*
-     * "通知 Agent" was silent on success. The chip has had an `awaiting-agent`
-     * phase and a `notified` event for a while, but nothing ever sent the event,
-     * so the phase could not be reached and a person had no evidence the message
-     * left the page. The confirmation must follow `sendMessage`, not precede it:
-     * a button that says 已通知 for a message the host dropped is a lie.
-     */
+  it("copies the delta and does not push it into a host", () => {
     const transportSource = read("src/infra/templates/client/transport.ts");
-    const notify = transportSource.slice(transportSource.indexOf("const initNotifyButton"));
-    const body = notify.slice(0, notify.indexOf("updateVisibility();"));
-    const sentIndex = body.indexOf("hostApp.sendMessage");
-    const notifiedIndex = body.indexOf("onNotified?.()");
-    expect(sentIndex, "the notify button no longer calls the host").toBeGreaterThan(0);
-    expect(notifiedIndex, "the notify button never reports success").toBeGreaterThan(0);
-    expect(notifiedIndex, "success is reported before the host answered").toBeGreaterThan(sentIndex);
-    expect(body).toContain("result.isError");
-
-    // The entry point has to forward the event into the chip, or the phase stays
-    // unreachable and this whole callback is dead code.
-    expect(appSource).toContain('status.send("notified")');
+    expect(transportSource).not.toContain("sendMessage");
+    expect(transportSource).toContain("canSend: () => false");
+    const notify = read("src/infra/templates/client/notify-button.ts");
+    expect(notify).toContain("复制给 Agent");
+    expect(notify.indexOf("deps.onSent()")).toBeGreaterThan(notify.indexOf("await deps.send"));
+    expect(notify.indexOf("await copyText")).toBeGreaterThan(0);
+    expect(notify.slice(notify.indexOf("} else {"), notify.indexOf("window.setTimeout"))).not.toContain("onSent");
   });
 });

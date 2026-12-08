@@ -1,22 +1,18 @@
 /**
- * Unified client transport over standalone HTTP/WebSocket and embedded MCP Apps.
+ * Client transport for the local HTTP canvas.
  *
- * Isolating both channels behind one `BoardTransport` prevents embedded MCP App
- * code paths from accidentally calling relative `/api/board` routes and keeps
- * `ERROR_JSON` extraction, incremental host model context sync, and live update
- * subscriptions in one testable module.
+ * The page reads and writes `/api/board` and listens on `/ws`. It does not
+ * talk to an embedded host bridge. `ERROR_JSON` extraction stays here so a
+ * rejected write still names the field and the fix.
  */
 
-import { App } from "@modelcontextprotocol/ext-apps";
-import { buildBoardModelContext } from "../../../board/view/app-context.js";
 import { pickNotifyBaseline } from "../../../board/view/notify-message.js";
 import { diffBoardItems, isEmptyDiff } from "../../../board/model/diff.js";
-import { showConnectedNotice, showConnectionNotice, showError } from "./banner.js";
+import { showConnectedNotice, showConnectionNotice } from "./banner.js";
 import { bindNotifyButton } from "./notify-button.js";
 import type { BoardCache, NotifyBaselineStore } from "./board-cache.js";
 import { RECONNECT_COPY, connectBoardUpdates } from "./reconnect.js";
-import type { SyncChannel } from "./sync-state.js";
-import type { BoardSnapshot, McpAppFallback } from "./types.js";
+import type { BoardSnapshot } from "./types.js";
 
 /**
  * A rejected write, with the machine-readable reason kept.
@@ -84,9 +80,10 @@ export function toolErrorMessage(result: { content?: Array<{ type: string; text?
 }
 
 export interface BoardTransport {
-  readonly embedded: boolean;
-  /** Which path this canvas is on, stated rather than inferred by a person. */
-  readonly channel: SyncChannel;
+  /** Always false. The page is the local HTTP canvas, never an embedded host app. */
+  readonly embedded: false;
+  /** Which path this canvas is on. Always the local page. */
+  readonly channel: "standalone";
   loadBoard(): Promise<BoardSnapshot>;
   /**
    * The last board this browser saw, before any network call.
@@ -110,7 +107,10 @@ export interface BoardTransport {
     expectedRevision: number,
   ): Promise<BoardSnapshot>;
   libraryRequest(action: Record<string, unknown>, expectedRevision: number): Promise<Record<string, unknown>>;
-  /** True when the snapshot reached the host model context. */
+  /**
+   * Kept so callers can ask. The local page has no host context to publish
+   * into, so this always resolves false.
+   */
   publishContext(snapshot: BoardSnapshot, force?: boolean): Promise<boolean>;
   /**
    * `onNotified` fires only after the host accepted the message.
@@ -125,7 +125,6 @@ export interface BoardTransport {
     onNotified?: () => void,
     prepare?: () => Promise<void>,
   ): void;
-  setFallbackMcpApp(app: McpAppFallback | null): void;
   startLiveUpdates(options: {
     isBusy: () => boolean;
     onSnapshot: (snapshot: BoardSnapshot) => void;
@@ -146,7 +145,6 @@ function writeError(payload: { error?: unknown; message?: unknown; code?: unknow
 }
 
 export function createBoardTransport(options: {
-  embedded: boolean;
   panelToken: string;
   /** Local copy of the board. Absent in tests that do not exercise persistence. */
   cache?: BoardCache;
@@ -154,18 +152,12 @@ export function createBoardTransport(options: {
   notifyBaselines?: NotifyBaselineStore;
 }): BoardTransport {
   const headers = { "Content-Type": "application/json", "X-AI-Draw-Token": options.panelToken };
-  const hostApp = options.embedded
-    ? new App({ name: "Doodle", version: "1.0.0" }, { availableDisplayModes: ["inline", "fullscreen"] })
-    : null;
-  let activeMcpApp: McpAppFallback | null = null;
-  let publishedRevision = -1;
-  let lastPublishedSnapshot: BoardSnapshot | null = null;
   /**
-   * The board this browser first anchored, then the board at the last successful send.
+   * The board this browser first anchored.
    *
-   * Publishing model context moves `lastPublishedSnapshot` on every edit, which
-   * would make the button's delta empty. This baseline moves only when the
-   * person actually delivers a message, and it is read back after a reload.
+   * Copying the delta is not delivery, so the anchor stays put and a later
+   * copy still describes everything since the page first saw the board.
+   * It is read back after a reload.
    */
   let notifyBaseline: BoardSnapshot | null = null;
   const settleBaseline = async (loaded: BoardSnapshot): Promise<void> => {
@@ -188,20 +180,6 @@ export function createBoardTransport(options: {
   };
 
   const loadBoard = async (): Promise<BoardSnapshot> => {
-    if (hostApp) {
-      const result = await hostApp.callServerTool({
-        name: "get_board",
-        arguments: { include_canvas_fidelity: true, include_guide: false },
-      });
-      if (result.isError) throw new Error(toolErrorMessage(result));
-      const data = result.structuredContent as BoardSnapshot | undefined;
-      if (!data || !Array.isArray(data.items) || typeof data.revision !== "number") {
-        throw new Error("Invalid board snapshot from host");
-      }
-      remember(data);
-      await settleBaseline(data);
-      return data;
-    }
     const response = await fetch("/api/board");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json() as BoardSnapshot;
@@ -230,22 +208,6 @@ export function createBoardTransport(options: {
     change: { items?: unknown[]; updates?: Array<{ id: string; patch: unknown }>; remove_ids?: string[] },
     expectedRevision: number,
   ): Promise<BoardSnapshot> => {
-    const request = { ...change, author: "human" as const, expected_revision: expectedRevision };
-    if (hostApp) {
-      const result = await hostApp.callServerTool({ name: "draw_board", arguments: request });
-      if (result.isError) {
-        const payload = toolErrorPayload(result);
-        throw new BoardWriteError(payload.message, payload.code, payload.conflicts);
-      }
-      const updated = result.structuredContent as BoardSnapshot;
-      remember(updated);
-      return updated;
-    }
-    if (activeMcpApp?.drawBoard) {
-      const updated = await activeMcpApp.drawBoard(request) as BoardSnapshot;
-      remember(updated);
-      return updated;
-    }
     const response = await fetch("/api/board/batch", {
       method: "POST",
       headers: { ...headers, "If-Match-Revision": String(expectedRevision) },
@@ -262,18 +224,7 @@ export function createBoardTransport(options: {
     expectedRevision: number,
   ): Promise<BoardSnapshot> => sendRequest(change, expectedRevision);
 
-  const libraryRequest = async (action: Record<string, unknown>, expectedRevision: number) => {
-    if (hostApp) {
-      const result = await hostApp.callServerTool({
-        name: "draw_board",
-        arguments: { library: action, expected_revision: expectedRevision },
-      });
-      if (result.isError) {
-        const payload = toolErrorPayload(result);
-        throw new BoardWriteError(payload.message, payload.code, payload.conflicts);
-      }
-      return result.structuredContent as Record<string, unknown>;
-    }
+  const libraryRequest = async (action: Record<string, unknown>, _expectedRevision: number) => {
     const response = await fetch("/api/board/library", {
       method: "POST",
       headers,
@@ -284,26 +235,7 @@ export function createBoardTransport(options: {
     return result as Record<string, unknown>;
   };
 
-  const publishContext = async (snapshot: BoardSnapshot, force = false): Promise<boolean> => {
-    if (!hostApp || (!force && publishedRevision === snapshot.revision)) return false;
-    const capabilities = hostApp.getHostCapabilities();
-    if (!capabilities?.updateModelContext?.text) return false;
-    const previous = lastPublishedSnapshot && lastPublishedSnapshot.id === snapshot.id
-      ? lastPublishedSnapshot
-      : undefined;
-    const context = buildBoardModelContext(snapshot as never, previous as never, {
-      includeStructuredContent: Boolean(capabilities.updateModelContext.structuredContent),
-    });
-    await hostApp.updateModelContext({
-      content: context.content,
-      ...(capabilities.updateModelContext.structuredContent ? { structuredContent: context.structuredContent } : {}),
-    });
-    publishedRevision = snapshot.revision;
-    lastPublishedSnapshot = snapshot;
-    return true;
-  };
-
-  let refreshNotifyVisibility: (() => void) | null = null;
+  const publishContext = async (_snapshot: BoardSnapshot, _force = false): Promise<boolean> => false;
 
   const initNotifyButton = (
     getActiveSnapshot: () => BoardSnapshot | null,
@@ -312,15 +244,10 @@ export function createBoardTransport(options: {
   ): void => {
     const button = document.querySelector<HTMLButtonElement>("#doodleNotifyAgent");
     if (!button) return;
-    const capabilities = () => hostApp?.getHostCapabilities();
-    const canSend = () => {
-      const current = capabilities();
-      return Boolean(current?.updateModelContext?.text && current?.message?.text);
-    };
     const bound = bindNotifyButton({
       button,
-      canSend,
-      capabilitiesPending: () => Boolean(hostApp) && !capabilities(),
+      canSend: () => false,
+      capabilitiesPending: () => false,
       current: getActiveSnapshot,
       load: loadBoard,
       prepare,
@@ -329,26 +256,13 @@ export function createBoardTransport(options: {
         notifyBaseline = snapshot;
         void options.notifyBaselines?.write(snapshot).catch(() => {});
       },
-      publish: async (snapshot) => { await publishContext(snapshot, true); },
-      /*
-       * Confirmation stays after the host answers. `onNotified` is the chip's
-       * `notified` event; calling it before `sendMessage` resolves would mark a
-       * dropped message as delivered.
-       */
-      send: async (text) => {
-        if (!hostApp) throw new Error("Host bridge is unavailable");
-        const result = await hostApp.sendMessage({
-          role: "user",
-          content: [{ type: "text", text }],
-        });
-        if (result.isError) throw new Error("Host rejected the notification");
+      publish: async () => {},
+      send: async () => {
+        throw new Error("这个页面不能直接发给 Agent");
       },
       onSent: () => { onNotified?.(); },
     });
-    const updateVisibility = () => bound.refresh();
-    refreshNotifyVisibility = updateVisibility;
-    updateVisibility();
-    window.setTimeout(updateVisibility, 1200);
+    bound.refresh();
   };
 
   /**
@@ -382,45 +296,18 @@ export function createBoardTransport(options: {
     });
   };
 
-  const startLiveUpdates = async ({ isBusy, onSnapshot, onOfflineChange, onDetached }: {
+  const startLiveUpdates = async ({ onSnapshot, onOfflineChange, onDetached }: {
     isBusy: () => boolean;
     onSnapshot: (snapshot: BoardSnapshot) => void;
     onOfflineChange?: (offline: boolean) => void;
     onDetached?: () => void;
   }): Promise<void> => {
-    if (!hostApp) {
-      connectStandaloneUpdates(onSnapshot, onOfflineChange, onDetached);
-      return;
-    }
-    hostApp.ontoolresult = (result) => {
-      if (result.isError) return;
-      const data = result.structuredContent as BoardSnapshot | undefined;
-      if (!data || !Array.isArray(data.items) || typeof data.revision !== "number") return;
-      remember(data);
-      onSnapshot(data);
-    };
-    await hostApp.connect();
-    refreshNotifyVisibility?.();
-    const timer = window.setInterval(async () => {
-      if (document.visibilityState === "hidden" || isBusy()) return;
-      try {
-        const result = await hostApp.callServerTool({
-          name: "get_board",
-          arguments: { include_canvas_fidelity: true, include_guide: false },
-        });
-        if (result.isError) return;
-        const data = result.structuredContent as BoardSnapshot | undefined;
-        if (!data || !Array.isArray(data.items) || typeof data.revision !== "number") return;
-        remember(data);
-        onSnapshot(data);
-      } catch {}
-    }, 4000);
-    window.addEventListener("pagehide", () => window.clearInterval(timer), { once: true });
+    connectStandaloneUpdates(onSnapshot, onOfflineChange, onDetached);
   };
 
   return {
-    embedded: options.embedded,
-    channel: options.embedded ? "mcp-app" : "standalone",
+    embedded: false,
+    channel: "standalone",
     loadBoard,
     async restoreBoard() {
       if (!options.cache) return null;
@@ -431,7 +318,6 @@ export function createBoardTransport(options: {
     libraryRequest,
     publishContext,
     initNotifyButton,
-    setFallbackMcpApp(app) { activeMcpApp = app; },
     startLiveUpdates,
   };
 }

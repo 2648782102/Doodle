@@ -1,13 +1,14 @@
 /**
- * `show_board`: render the interactive canvas in a compatible MCP Apps host.
+ * `show_board`: point the person at the local canvas.
  *
- * Separate from `get_board` because showing the canvas is a UI action; reading
- * the board must stay useful in hosts that cannot render it.
+ * Separate from `get_board` because asking where to look is a different
+ * question from reading the objects. The reply always includes PANEL_URL.
+ * The tool does not embed a canvas and does not open a browser.
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { APP_RESOURCE_URI, CANVAS_UI_META, READ_ONLY_LOCAL_ANNOTATIONS, type BoardToolContext } from "../context.js";
+import { READ_ONLY_LOCAL_ANNOTATIONS, type BoardToolContext } from "../context.js";
 import { boardJson, boardRecipes, errorResult } from "../presentation.js";
 
 export function registerShowBoardTool(
@@ -18,10 +19,9 @@ export function registerShowBoardTool(
 server.registerTool(
   "show_board",
   {
-    description: "在人和 AI 的 Agent 对话旁显示共享无限画布，供用户直接查看和编辑。用户要求打开、查看、展示或编辑 Doodle 画布时调用。支持 MCP Apps 的宿主会嵌入交互式画布；其他宿主仍可通过普通工具读写画布。",
+    description: "把本地画板地址交给人。用户要求打开、查看、展示或编辑 Doodle 画布时调用。回复里始终带 PANEL_URL，人在浏览器打开那个地址。此工具不嵌入画布，也不打开浏览器。",
     inputSchema: z.object({}),
     annotations: READ_ONLY_LOCAL_ANNOTATIONS,
-    _meta: { ui: { resourceUri: APP_RESOURCE_URI } },
   },
   async () => {
     try {
@@ -31,8 +31,8 @@ server.registerTool(
        * The canvas needs the board; the model needs the guide once.
        *
        * `show_board` returned CAPABILITIES and RECIPES on every call, and it is
-       * called repeatedly (once per view request, and after a draw in hosts
-       * that cannot render the MCP App from the write result). The guide is the
+       * called repeatedly (once per view request, and again after a draw when
+       * the person wants the address). The guide is the
        * same bytes each time and `get_board` already shares this flag.
        */
       const withGuide = !state.guideSent;
@@ -42,7 +42,7 @@ server.registerTool(
           type: "text" as const,
           text: [
             `🎨 共享画布 · revision ${snapshot.revision} · ${snapshot.itemCount} 个对象`,
-            `兼容宿主会显示可交互画布；文本宿主打开下方 PANEL_URL。`,
+            `在浏览器打开下面的 PANEL_URL 即可查看和编辑。此工具不嵌入画布，也不代为打开浏览器。`,
             `PANEL_URL: ${ctx.preview.panelUrl ?? "unavailable (standalone preview not started)"}`,
             `NEXT: 画布显示的是完整保真数据；要读对象用 get_board（可传 since_revision: ${snapshot.revision} 只取差量）。`,
             ...(withGuide ? [

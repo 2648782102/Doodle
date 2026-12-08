@@ -28,7 +28,7 @@ AI draws with draw_board  ──▶  You edit / sketch / annotate directly on Ex
 AI reads HANDOFF delta    ◀──  Final state syncs to chat context (or click "通知 Agent")
 ```
 
-There are two entry points: **direct MCP / `npx`** (any host, no clone) and the **Codex plugin** (recommended for Codex users, one command). Host capability has three layers: the four tools always work; MCP Apps hosts show the same canvas beside the chat; hosts with `updateModelContext` / `sendMessage` add automatic final-state sync and a short notification. When a host cannot render the canvas, `PANEL_URL` from `get_board` is the local fallback page.
+There are two entry points: **direct MCP / `npx`** (any host, no clone) and the **Codex plugin** (recommended for Codex users, one command). The four tools always work. A person sees and edits the board by opening `PANEL_URL` (`npm run preview:board`, `npm run doodle`, or the live service already recorded for that board directory). Tools do not embed a canvas beside the chat.
 
 Since `0.8.0` the legacy DOM canvas is gone and **Excalidraw is the only human-facing canvas**. Board v1 remains the sole persisted state and the AI-authoritative contract; Excalidraw elements are derived from it on every render, with no second canvas state.
 
@@ -36,17 +36,17 @@ Since `0.8.0` the legacy DOM canvas is gone and **Excalidraw is the only human-f
 
 Most "diagram MCPs" only work one way: the AI generates a static picture or dumps shapes, and if something is wrong, you are back to typing paragraphs to fix it. Doodle connects human edits back into the agent loop:
 
-- **True two-way `HANDOFF` sync**: When you drag, rename, or cross something out on the board, Doodle computes what *you* changed (ignoring the AI's own previous writes) and syncs the final state back to the agent.
+- **True two-way `HANDOFF`**: When you drag, rename, or cross something out on the board, `get_board` returns what *you* changed and leaves out the AI's own previous writes.
 - **Only 4 focused tools**: `get_board`, `show_board`, `draw_board`, and `scan_project`. Minimal context window overhead compared to 20+ tool servers.
 - **Zero-config & 100% local-first**: Runs via `npx -y doodle-mcp` with **no API keys, no cloud accounts, and no telemetry**. Board state stays in local `.doodle/board.json`.
-- **Works in any MCP client**: Renders inline in MCP Apps hosts (Codex, Claude Desktop, Cursor, VS Code), and automatically provides a local browser `PANEL_URL` fallback for terminal/text-only hosts.
+- **Works in any MCP client**: The four tools run in any host. A person opens the local `PANEL_URL` to see and edit the board. Tools do not embed a canvas beside the chat.
 - **Powered by Excalidraw (`0.8.0+`)**: Full hand-drawn rendering, freehand ink & stroke eraser, multi-select, image paste (`Ctrl/⌘+V`), local editable board library (`图库`), and PNG/JPG/SVG snapshot exports.
 
 ### How Doodle compares
 
 | Feature | **Doodle (`doodle-mcp`)** | Typical Diagram MCPs |
 |---|---|---|
-| **Interaction model** | **Two-way** (AI draws + human edits sync back via `HANDOFF` & `updateModelContext`) | Mostly one-way (AI outputs diagram; human edits require screenshots or re-prompting) |
+| **Interaction model** | **Two-way** (a person edits on `PANEL_URL`; the AI reads the change back with `get_board` / `HANDOFF`) | Mostly one-way (AI outputs diagram; human edits require screenshots or re-prompting) |
 | **MCP tool surface** | **4 tools** (low prompt & token overhead) | Often 15–26+ tools |
 | **Setup & API keys** | **`npx -y doodle-mcp`**, zero config, no API keys | Often requires API keys, Docker, or cloning |
 | **Fallback for CLI hosts** | Built-in local Excalidraw `PANEL_URL` server | Usually UI-less or fails without webview |
@@ -139,7 +139,7 @@ One command installs dependencies, builds the self-contained plugin, registers t
 Open the Doodle board so we can communicate on it.
 ```
 
-MCP Apps hosts show the canvas beside the chat; the AI reads the board first, then draws a starter object. Click or drag to draw; double-click an object to edit text, double-click empty canvas for a note; marquee-select to batch move/delete/group/layout; `Ctrl/⌘+Z` undo, arrow keys nudge, `Ctrl/⌘+V` pastes an image. The top-left `Library` (`图库`) drawer overlays the canvas without squeezing Excalidraw's toolbar, letting you save/switch editable JSON boards or export PNG/JPG/SVG snapshots. Capable hosts sync the final state. Where `sendMessage` exists, `发给 Agent` sends the human delta (the note, the arrow's relationship, the stroke) into the current chat, not the whole board. A standalone page has no such bridge: the same control is `复制给 Agent` and says the text was copied, not delivered. If the host cannot render the canvas, ask for `PANEL_URL`.
+The AI reads the board first, draws a starter object, and gives you `PANEL_URL`. Open it: click or drag to draw; double-click an object to edit text, double-click empty canvas for a note; marquee-select to batch move/delete/group/layout; `Ctrl/⌘+Z` undo, arrow keys nudge, `Ctrl/⌘+V` pastes an image. The top-left `Library` (`图库`) drawer overlays the canvas without squeezing Excalidraw's toolbar, letting you save/switch editable JSON boards or export PNG/JPG/SVG snapshots. `复制给 Agent` copies the human delta (the note, the arrow's relationship, the stroke) so you can paste it into the chat; it is not the whole board and it is not delivered by itself. You can also ask the AI to call `get_board` again.
 
 **Just want to draw (no AI)**
 

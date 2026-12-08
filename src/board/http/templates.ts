@@ -139,17 +139,14 @@ export async function findExisting(candidates: string[]): Promise<string | null>
 
 const assetRootCache = new Map<string, string>();
 
-/**
- * Fill a template for standalone use (a real token, app mode off) or for the
- * embedded MCP App (no token, app mode on).
- */
+/** Fill the local canvas page: a real write token, and no embedded host mode. */
 export function fillTemplate(
   template: string,
-  options: { assetVersion: string; token: string; embedded: boolean },
+  options: { assetVersion: string; token: string },
 ): string {
   return template
-    .replace('"__DOODLE_MCP_APP__"', options.embedded ? '"1"' : '"0"')
+    .replace('"__DOODLE_MCP_APP__"', '"0"')
     .replace("__DOODLE_ASSET_VERSION__", options.assetVersion)
-    .replace("__DOODLE_PANEL_TOKEN__", options.embedded ? "" : options.token)
-    .replace("__AI_DRAW_PANEL_TOKEN__", options.embedded ? "" : options.token);
+    .replace("__DOODLE_PANEL_TOKEN__", options.token)
+    .replace("__AI_DRAW_PANEL_TOKEN__", options.token);
 }

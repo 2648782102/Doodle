@@ -173,7 +173,7 @@ export function boardCapabilities() {
     libraryFormat: "editable-json",
     sharingExports: ["png", "jpg", "svg"],
     sharingExportOwner: "human-canvas",
-    sharingExportHint: "PNG/JPG/SVG sharing snapshots do exist, but they belong to the human canvas, not to an MCP tool: the person opens 图库 (Library) → 分享快照 and presses 导出 PNG / JPG / SVG. `library.export` is editable version 1 JSON, a different thing. Never report image export as unsupported; point the person at that drawer, or say the buttons sit in the embedded canvas.",
+    sharingExportHint: "PNG/JPG/SVG sharing snapshots do exist, but they belong to the human canvas, not to an MCP tool: the person opens PANEL_URL, then 图库 (Library) → 分享快照 and presses 导出 PNG / JPG / SVG. `library.export` is editable version 1 JSON, a different thing. Never report image export as unsupported; point the person at that drawer on the local page.",
     canvasEngine: "excalidraw",
     /*
      * A read-only SVG the caller can open without a browser.
@@ -306,7 +306,7 @@ export function boardGuidance(): string {
     "- Use library actions to save the current board as an editable named image, switch between saved boards, or import/export version 1 board JSON without adding tools.",
     "- `library.export` is editable JSON only. PNG/JPG/SVG sharing snapshots exist in the human canvas: 图库 → 分享快照 → 导出 PNG / JPG / SVG. When a person asks for an image file, point them there instead of saying Doodle cannot export images.",
     "- Read visualDigest and capabilities to understand the current drawing; use recipes for flow, compare, cluster, emphasis, and image annotation.",
-    "- The MCP App displays this canvas beside the agent chat in compatible hosts; board tools do not open a browser or grant project-write authority.",
+    "- A person views and edits the board by opening PANEL_URL in a browser. Tools do not embed a canvas, do not open a browser, and do not grant project-write authority.",
     "- scan_project is optional read-only structure context; draw its result with draw_board if useful.",
   ].join("\n");
 }

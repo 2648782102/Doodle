@@ -9,7 +9,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { BOARD_WRITE_ANNOTATIONS, CANVAS_UI_META, type BoardToolContext } from "../context.js";
+import { BOARD_WRITE_ANNOTATIONS, type BoardToolContext } from "../context.js";
 import { boardWriteSnapshot, errorResult, jsonLine } from "../presentation.js";
 import { diagramInput, itemInput, layoutInput, libraryAction, updateInput } from "../schemas.js";
 import {
@@ -52,7 +52,6 @@ server.registerTool(
       diagram: diagramInput.optional().describe("Semantic diagram recipe: nodes and optional edges generate one bounded Board v1 diagram with deterministic layout, short labels, and connected arrows. Each node takes `label` (not `title`); `edges` may be omitted for a standalone card or a plain sequence. By default it is added beside existing objects and reuses a numeric id suffix if a generated id is taken; replace:true clears the whole active board first. Every edge becomes a routed line, and a flow longer than six columns snakes instead of becoming one wide strip. To advance an ordered timeline, increment `row` down one column: row-only nodes stack vertically on a single axis. Give an explicit `column` only when you want side-by-side groups."),
     }),
     annotations: BOARD_WRITE_ANNOTATIONS,
-    _meta: CANVAS_UI_META,
   },
   async ({ items, updates, remove_ids, layout, replace_board, author, expected_revision, library, diagram }) => {
     try {

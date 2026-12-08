@@ -30,7 +30,6 @@ export class BoardHttpServer {
   private wss: WebSocketServer | null = null;
   readonly panelToken = crypto.randomBytes(24).toString("hex");
   private readonly assetVersion = crypto.randomBytes(8).toString("hex");
-  private appBundle = "";
   private panelUrlValue: string | null = null;
   /** True when this process reused another process's canvas instead of opening one. */
   private adopted = false;
@@ -85,19 +84,7 @@ export class BoardHttpServer {
     res.type("html").send(fillTemplate(template, {
       assetVersion: this.assetVersion,
       token: this.panelToken,
-      embedded: false,
     }));
-  }
-
-  async getAppHtml(bundle?: string): Promise<string> {
-    if (bundle !== undefined) this.appBundle = bundle;
-    const template = await readTemplate(this.config);
-    if (!template) throw new Error("Excalidraw template not found");
-    return fillTemplate(template, {
-      assetVersion: this.assetVersion,
-      token: this.panelToken,
-      embedded: true,
-    });
   }
 
   async start(): Promise<void> {

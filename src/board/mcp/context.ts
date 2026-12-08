@@ -23,21 +23,9 @@ import type { BoardStore } from "../state/store.js";
 export interface BoardPreviewPort {
   /** Fan a board revision out to any connected canvas. */
   broadcast(message: Record<string, unknown>): void;
-  /** Address of the standalone canvas, or null when no preview is running. */
+  /** Address of the local canvas, or null when no preview is running. */
   readonly panelUrl: string | null;
-  /** The MCP App HTML for the embedded canvas resource. */
-  getAppHtml(bundle?: string): Promise<string>;
 }
-
-/**
- * The MCP App resource that renders the shared canvas.
- */
-export const APP_RESOURCE_URI = "ui://doodle/board/excalidraw/v1.html";
-
-/** Advertise the canvas beside the host conversation. */
-export const CANVAS_UI_META = {
-  ui: { resourceUri: APP_RESOURCE_URI, prefersBorder: true },
-} as const;
 
 /** Reading the board cannot mutate the workspace. */
 export const READ_ONLY_LOCAL_ANNOTATIONS = {

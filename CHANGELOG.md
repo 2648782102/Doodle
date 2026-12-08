@@ -9,6 +9,10 @@
 
 - `发给 Agent` sends the human-attributed delta since this page opened or the last successful send, not the sentence 「你看下图」 and not the whole board. A host that cannot receive `sendMessage`, including the standalone page, shows `复制给 Agent` and says the text was copied. It does not claim the message was delivered.
 
+### Changed
+
+- People see and edit the board only on the local page at `PANEL_URL`. Tools no longer register an MCP App resource or advertise `_meta.ui.resourceUri`. The page's `复制给 Agent` button still copies the human delta. Host `updateModelContext` / `sendMessage` went with the embed. `@modelcontextprotocol/ext-apps` is no longer a dependency.
+
 ### Fixed
 
 - `发给 Agent` / `复制给 Agent` commits an open text edit and any gesture still inside the save debounce before it builds the delta. Writing a note and clicking immediately no longer tells the agent that nothing changed.
