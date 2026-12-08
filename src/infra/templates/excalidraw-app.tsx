@@ -79,13 +79,7 @@ const status = createSyncChip(transport.channel);
 
 let glassController: LiquidGlassController | null = null;
 let activeSnapshot: BoardSnapshot | null = null;
-/**
- * The board the live scene was painted from.
- *
- * Not the same thing as `activeSnapshot`: when a remote write arrives between a
- * gesture and its debounced save, the newer board becomes the write target while
- * the scene is still the older one. Rebasing needs both.
- */
+/** The board the scene was painted from. A newer revision of the same board updates `activeSnapshot` only. */
 let sceneBase: BoardSnapshot | null = null;
 /** A remote board was adopted without repainting; converge after the next write. */
 const pendingRepaint = { current: false };
@@ -100,11 +94,7 @@ const pendingRemote: { current: BoardSnapshot | null } = { current: null };
 const canvasSync: { current: CanvasSync | null } = { current: null };
 /** Which board the live scene currently shows, so a repaint can tell a switch from a rebase. */
 const paintedBoardId: { current: string | null } = { current: null };
-/**
- * Excalidraw fires `onChange` while it is still mounting, before the scene we
- * passed in has been applied. Wait for the first non-empty scene before
- * treating any change as a human edit.
- */
+/** Ignore the empty scene Excalidraw emits before the board we passed in is applied. */
 const sceneReady = { current: false };
 
 /** Paint the scene from `activeSnapshot`, and remember that this is its provenance. */
@@ -192,17 +182,21 @@ function CanvasApp({ initial }: { initial: BoardSnapshot }) {
       clearError();
       clearConflictNotice();
       publishToHost(updated);
-      if ((info.rebased || info.dropped > 0 || pendingRepaint.current) && !isEditing(currentAppState.current)) {
-        repaintFromActive();
-      }
+      if ((info.rebased || info.dropped > 0 || pendingRepaint.current) && !isEditing(currentAppState.current)) repaintFromActive();
+      else sceneBase = updated;
     },
     report: (event) => { status.send(event); },
     onError: (error, retry) => presentWriteFailure(error, {
       status,
       loadLatest: () => transport.loadBoard().catch(() => null),
-      applyRemote: (snapshot) => applyRemoteSnapshot(snapshot),
+      applyRemote: (snapshot) => {
+        sync.cancel();
+        applyRemoteSnapshot(snapshot);
+      },
       retry,
     }),
+    loadLatest: () => transport.loadBoard().catch(() => null),
+    noteLatest: (snapshot) => applyRemoteSnapshot(snapshot, { repaint: false }),
     // Both boards, not the request: a verbatim replay is unsafe once anyone
     // else has drawn, while base + result can be merged. See `three-way-merge`.
     persistUnsent: ({ base, mine }) => {
@@ -441,7 +435,11 @@ if (document.querySelector("#excalidrawRoot")) {
   glassController = initLiquidGlass();
   void transport.startLiveUpdates({
     isBusy: () => applyingRemote.current || isEditing(currentAppState.current),
-    onSnapshot: (data) => applyRemoteSnapshot(data),
+    onSnapshot: (data) => {
+      const same = Boolean(activeSnapshot && data.id === activeSnapshot.id);
+      const local = (canvasSync.current?.hasLocalEdits() ?? false) || isEditing(currentAppState.current);
+      applyRemoteSnapshot(data, { repaint: !(same && local) });
+    },
     onOfflineChange: (offline) => { onConnectivityChange(offline); },
     onDetached: () => status.send("detached"),
   }).catch(() => {});

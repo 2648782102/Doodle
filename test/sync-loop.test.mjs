@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createCanvasSync, rebaseScene } from "../dist/infra/templates/client/canvas-sync.js";
+import { BoardWriteError } from "../dist/infra/templates/client/transport.js";
 import { channelLabel, syncPhaseAfter, syncPhaseView } from "../dist/infra/templates/client/sync-state.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -70,15 +71,32 @@ function project(base, elements, files) {
   return { ...base, items };
 }
 
-function harness({ initial, transport, debounceMs = 450 }) {
+function applyChange(board, change, revision) {
+  const updates = new Map((change.updates ?? []).map((update) => [update.id, update.patch]));
+  const removed = new Set(change.remove_ids ?? []);
+  const items = board.items
+    .filter((item) => !removed.has(item.id))
+    .map((item) => (updates.has(item.id) ? { ...item, ...updates.get(item.id), id: item.id } : item));
+  items.push(...(change.items ?? []));
+  return { ...board, revision: revision + 1, items };
+}
+
+function harness({ initial, transport, merge, loadLatest, debounceMs = 450 }) {
   const events = [];
   const saved = [];
   const errors = [];
+  const merges = [];
   let current = initial;
   const sync = createCanvasSync({
     transport: {
       syncBoard: transport ?? (async (items, base) => {
         const next = { ...base, revision: base.revision + 1, items };
+        current = next;
+        return next;
+      }),
+      applyMergedChange: merge ?? (async (change, revision) => {
+        merges.push({ change, revision });
+        const next = applyChange(current, change, revision);
         current = next;
         return next;
       }),
@@ -92,6 +110,8 @@ function harness({ initial, transport, debounceMs = 450 }) {
     },
     report: (event) => events.push(event),
     onError: (error, retry) => errors.push({ error, retry }),
+    loadLatest,
+    noteLatest: (next) => { current = next; },
     debounceMs,
     setTimer: () => 1,
     clearTimer: () => {},
@@ -101,6 +121,7 @@ function harness({ initial, transport, debounceMs = 450 }) {
     events,
     saved,
     errors,
+    merges,
     setSnapshot: (next) => { current = next; },
     getSnapshot: () => current,
   };
@@ -137,43 +158,33 @@ describe("canvas write rebasing", () => {
   it("writes the gesture a concurrent remote write landed on top of", async () => {
     const base = snapshot(1, [{ id: "item_a", x: 0 }]);
     const remote = snapshot(2, [{ id: "item_a", x: 0 }, { id: "item_b", x: 400 }]);
-    const calls = [];
-    const h = harness({
-      initial: base,
-      transport: async (items, baseBoard) => {
-        calls.push({ items, baseRevision: baseBoard.revision });
-        return { ...baseBoard, revision: baseBoard.revision + 1, items };
-      },
-    });
+    const h = harness({ initial: base });
 
     h.sync.schedule(scene("item_a"), { positions: { item_a: 120 } });
     h.setSnapshot(remote);
     await h.sync.flush();
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0].baseRevision).toBe(2);
-    expect(calls[0].items.find((item) => item.id === "item_a").x).toBe(120);
+    expect(h.merges).toHaveLength(1);
+    expect(h.merges[0].revision).toBe(2);
+    expect(h.merges[0].change.updates.find((update) => update.id === "item_a").patch.x).toBe(120);
+    expect(h.merges[0].change.remove_ids).toEqual([]);
+    expect(h.getSnapshot().items.map((item) => item.id)).toEqual(["item_a", "item_b"]);
     expect(h.saved[0]).toMatchObject({ revision: 3, rebased: true });
   });
 
   it("does not resurrect an object the remote writer deleted", async () => {
     const base = snapshot(1, [{ id: "item_a", x: 0 }, { id: "item_b", x: 300 }]);
     const remote = snapshot(2, [{ id: "item_a", x: 0 }]);
-    const calls = [];
-    const h = harness({
-      initial: base,
-      transport: async (items, baseBoard) => {
-        calls.push(items.map((item) => item.id));
-        return { ...baseBoard, revision: baseBoard.revision + 1, items };
-      },
-    });
+    const h = harness({ initial: base });
 
     // The scene still shows item_b: the person had not seen the deletion yet.
     h.sync.schedule(scene("item_a", "item_b"), { positions: { item_a: 40 } });
     h.setSnapshot(remote);
     await h.sync.flush();
 
-    expect(calls[0]).not.toContain("item_b");
+    const change = h.merges[0].change;
+    expect([...change.updates, ...change.items, ...change.remove_ids.map((id) => ({ id }))].map((entry) => entry.id)).not.toContain("item_b");
+    expect(h.getSnapshot().items.map((item) => item.id)).toEqual(["item_a"]);
     expect(h.saved[0].dropped).toBe(1);
   });
 
@@ -208,13 +219,7 @@ describe("canvas write rebasing", () => {
       initial: base,
       transport: async (items, baseBoard) => {
         attempts.push(baseBoard.revision);
-        if (attempts.length === 1) {
-          const error = new Error("objects moved meanwhile");
-          error.code = "REVISION_CONFLICT_OBJECTS";
-          error.conflicts = ["item_a"];
-          throw error;
-        }
-        return { ...baseBoard, revision: baseBoard.revision + 1, items };
+        throw new BoardWriteError("objects moved meanwhile", "REVISION_CONFLICT_OBJECTS", ["item_a"]);
       },
     });
 
@@ -223,11 +228,50 @@ describe("canvas write rebasing", () => {
     expect(h.errors).toHaveLength(1);
     expect(h.errors[0].error.conflicts).toEqual(["item_a"]);
 
-    // Someone else wrote again while the conflict bar was up.
+    // Someone else wrote again while the conflict bar was up. Keeping mine overwrites that object only.
     h.setSnapshot(snapshot(5, [{ id: "item_a", x: 55 }]));
     await h.errors[0].retry();
-    expect(attempts).toEqual([1, 5]);
+    expect(attempts).toEqual([1]);
+    expect(h.merges[0].revision).toBe(5);
+    expect(h.merges[0].change.updates[0].patch.x).toBe(80);
     expect(h.saved.at(-1).revision).toBe(6);
+  });
+
+  it("reloads after a revision conflict and keeps the other tab's object", async () => {
+    const base = snapshot(1, [{ id: "item_a", x: 0 }]);
+    const remote = snapshot(4, [{ id: "item_a", x: 0 }, { id: "item_b", x: 400 }]);
+    const h = harness({
+      initial: base,
+      transport: async () => {
+        throw new BoardWriteError(
+          "Board revision conflict: expected 1, found 4. Reload the board and retry.",
+          "REVISION_CONFLICT",
+        );
+      },
+      loadLatest: async () => remote,
+    });
+
+    h.sync.schedule(scene("item_a"), { positions: { item_a: 120 } });
+    await h.sync.flush();
+
+    expect(h.errors).toHaveLength(0);
+    expect(h.merges[0].change.updates.map((update) => update.id)).toEqual(["item_a"]);
+    expect(h.merges[0].change.remove_ids).toEqual([]);
+    expect(h.getSnapshot().items.map((item) => item.id)).toEqual(["item_a", "item_b"]);
+    expect(h.events.at(-1)).toBe("saved");
+  });
+
+  it("asks before overwriting an object the other tab also changed", async () => {
+    const base = snapshot(1, [{ id: "item_a", x: 0 }]);
+    const h = harness({ initial: base });
+    h.sync.schedule(scene("item_a"), { positions: { item_a: 80 } });
+    h.setSnapshot(snapshot(2, [{ id: "item_a", x: 30 }, { id: "item_b", x: 10 }]));
+    await h.sync.flush();
+
+    expect(h.merges).toHaveLength(0);
+    expect(h.errors[0].error.code).toBe("REVISION_CONFLICT_OBJECTS");
+    expect(h.errors[0].error.conflicts).toEqual(["item_a"]);
+    expect(h.getSnapshot().items.map((item) => item.id)).toEqual(["item_a", "item_b"]);
   });
 
   it("reports saving before it reports saved", async () => {
@@ -261,6 +305,14 @@ describe("changing the active board mid-write", () => {
     // Reads and renames never move the canvas, so they must not pay for a write.
     expect(guard, "an export now waits on a canvas write").not.toContain('"export"');
     expect(guard, "a rename now waits on a canvas write").not.toContain('"rename"');
+  });
+
+  it("keeps a remote update from painting over an unsent edit", () => {
+    const live = appSource.slice(appSource.indexOf("onSnapshot:"));
+    expect(live).toContain("hasLocalEdits");
+    expect(live).toContain("repaint: !(same && local)");
+    const saved = appSource.slice(appSource.indexOf("applySaved:"));
+    expect(saved, "a save that does not repaint must still become the next edit's base").toContain("else sceneBase = updated");
   });
 
   it("never adopts a different board without repainting", () => {

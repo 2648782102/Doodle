@@ -636,6 +636,46 @@ describe("object-level conflict handling", () => {
       await fs.rm(isolatedDir, { recursive: true, force: true });
     }
   });
+
+  it("names the current revision when a tab's base has left the cache", async () => {
+    const isolatedDir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-stale-rev-"));
+    const isolatedPort = await freePort();
+    const isolatedBase = `http://127.0.0.1:${isolatedPort}`;
+    const isolatedBoard = new BoardStore(path.join(isolatedDir, "output"));
+    await isolatedBoard.init();
+    const isolatedServer = new BoardHttpServer(isolatedBoard, {
+      previewHost: "127.0.0.1",
+      previewPort: isolatedPort,
+      outputDir: path.join(isolatedDir, "output"),
+      workspaceRoot: isolatedDir,
+      cwd: isolatedDir,
+    }, new BoardRevisionCache(1));
+    await isolatedServer.start();
+    try {
+      const html = await fetch(isolatedBase).then((response) => response.text());
+      const token = html.match(/const PANEL_TOKEN = "([^"]+)"/)?.[1];
+      const headers = { "Content-Type": "application/json", "X-AI-Draw-Token": token };
+      const first = await fetch(`${isolatedBase}/api/board/items`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ confirmedBy: "human", item: { type: "note", x: 0, y: 0, text: "first tab" } }),
+      });
+      expect(first.status).toBe(200);
+      const stale = await fetch(`${isolatedBase}/api/board/batch`, {
+        method: "POST",
+        headers: { ...headers, "If-Match-Revision": "0" },
+        body: JSON.stringify({ confirmedBy: "human", items: [{ type: "note", x: 40, y: 40, text: "second tab" }] }),
+      });
+      expect(stale.status).toBe(409);
+      const body = await stale.json();
+      expect(body.code).toBe("REVISION_CONFLICT");
+      expect(body.expectedRevision).toBe((await first.json()).board.revision);
+      expect(body.fix).toContain("expectedRevision");
+    } finally {
+      await isolatedServer.stop();
+      await fs.rm(isolatedDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("HTTP and WebSocket security boundaries", () => {

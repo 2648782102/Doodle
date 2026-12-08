@@ -1,47 +1,41 @@
-/**
- * The canvas write path. A gesture is debounced, then written against the board
- * that exists when it lands. Pure of DOM and timers: the caller injects both.
- */
-
 import type { BoardSnapshot } from "./types.js";
 import type { SyncEvent } from "./sync-state.js";
 import { stableStringify } from "../../../board/model/fingerprint.js";
+import { mergeBoardEdits, type MergeBoard } from "./three-way-merge.js";
+import { isStaleRevision, objectConflictError } from "./write-recovery.js";
 
-/** The parts of an Excalidraw element this module reads. */
 export type SceneElement = { id: string; containerId?: string | null };
 
 export interface CanvasWriteTransport {
   syncBoard(next: unknown[], base: BoardSnapshot): Promise<BoardSnapshot>;
+  applyMergedChange?(
+    change: {
+      items: Array<Record<string, unknown>>;
+      updates: Array<{ id: string; patch: Record<string, unknown> }>;
+      remove_ids: string[];
+    },
+    expectedRevision: number,
+  ): Promise<BoardSnapshot>;
 }
 
 interface SceneFrame {
   elements: SceneElement[];
   files: Record<string, unknown>;
-  /** The board the caller's scene was projected from, not the newest board. */
   base: BoardSnapshot;
 }
 
 export interface CanvasSyncDeps {
   transport: CanvasWriteTransport;
-  /** The newest board this client knows about; the write target. */
   getSnapshot(): BoardSnapshot | null;
-  /** The board the live scene was painted from; the rebase reference. */
   getSceneBase(): BoardSnapshot | null;
   project(base: BoardSnapshot, elements: SceneElement[], files: Record<string, unknown>): BoardSnapshot;
   applySaved(snapshot: BoardSnapshot, info: { rebased: boolean; dropped: number }): void;
   report(event: SyncEvent): void;
   onError(error: unknown, retry: () => Promise<CanvasSyncOutcome>): void;
-  /**
-   * Keep an edit that could not be written, so a reload or a reconnect can
-   * still recover it.
-   *
-   * Optional because not every host has local storage, and because a test does
-   * not need it. When absent, a failed write is exactly as recoverable as it
-   * was before: the in-memory retry frame, and nothing more.
-   */
   persistUnsent?(edit: { base: BoardSnapshot; mine: BoardSnapshot }): void;
-  /** Drop the stored copy once the edit has definitely landed. */
   clearUnsent?(boardId: string): void;
+  loadLatest?: () => Promise<BoardSnapshot | null>;
+  noteLatest?: (snapshot: BoardSnapshot) => void;
   debounceMs?: number;
   setTimer?(run: () => void, ms: number): unknown;
   clearTimer?(handle: unknown): void;
@@ -50,19 +44,15 @@ export interface CanvasSyncDeps {
 export type CanvasSyncOutcome = "idle" | "unchanged" | "saved" | "failed";
 
 export interface CanvasSync {
-  /** Record the scene the person just finished editing. */
   schedule(elements: SceneElement[], files: Record<string, unknown>): void;
-  /** Write now, cancelling the pending timer. */
   flush(): Promise<CanvasSyncOutcome>;
-  /** True while a debounced write is still waiting. */
   hasPending(): boolean;
-  /** Drop the pending write, e.g. when the board is about to be replaced. */
+  hasLocalEdits(): boolean;
   cancel(): void;
 }
 
 const DEFAULT_DEBOUNCE_MS = 450;
 
-/** Scene ids a snapshot can be addressed by, including legacy id-equals-id boards. */
 function sceneIdsOf(snapshot: BoardSnapshot): Set<string> {
   const ids = new Set<string>();
   for (const raw of snapshot.items) {
@@ -74,14 +64,6 @@ function sceneIdsOf(snapshot: BoardSnapshot): Set<string> {
   return ids;
 }
 
-/**
- * Keep the person's new elements, drop the ones a concurrent write deleted.
- *
- * Without this, re-basing a stale scene against a newer board re-projects the
- * agent's deletion as an addition: the object the person removed from their
- * board came back on the next save. Anything the person created themselves is
- * never in `scheduledBase`, so it always survives.
- */
 export function rebaseScene(
   elements: SceneElement[],
   scheduledBase: BoardSnapshot,
@@ -94,16 +76,12 @@ export function rebaseScene(
 }
 
 function sameItems(left: unknown[], right: unknown[]): boolean {
-  /*
-   * Key order is not a change.
-   *
-   * `project` rebuilds every item, so its key order differs from the board
-   * that came back through JSON even when every value matches. Comparing the
-   * raw strings reported that as an edit, which is what made a pan — a gesture
-   * that touches no board object — schedule a whole-board write. Values are
-   * what the caller means.
-   */
+  // Values, not key order: the projection rebuilds every item, and a pan is not an edit.
   return stableStringify(left) === stableStringify(right);
+}
+
+function asMerge(board: BoardSnapshot): MergeBoard {
+  return { id: board.id, revision: board.revision, items: board.items as Array<Record<string, unknown>> };
 }
 
 export function createCanvasSync(deps: CanvasSyncDeps): CanvasSync {
@@ -112,8 +90,8 @@ export function createCanvasSync(deps: CanvasSyncDeps): CanvasSync {
   const clearTimer = deps.clearTimer ?? ((handle: unknown) => clearTimeout(handle as never));
   let timer: unknown = null;
   let pendingFrame: SceneFrame | null = null;
-  /** The frame whose write was rejected, kept so a retry needs no new gesture. */
   let retryFrame: SceneFrame | null = null;
+  let inflight = false;
 
   const cancelTimer = () => {
     if (timer === null) return;
@@ -121,29 +99,66 @@ export function createCanvasSync(deps: CanvasSyncDeps): CanvasSync {
     timer = null;
   };
 
-  const attempt = async (frame: SceneFrame, latest: BoardSnapshot): Promise<CanvasSyncOutcome> => {
-    const rebased = frame.base.revision !== latest.revision;
+  const fail = (frame: SceneFrame, error: unknown): CanvasSyncOutcome => {
+    inflight = false;
+    retryFrame = frame;
+    deps.persistUnsent?.({ base: frame.base, mine: deps.project(frame.base, frame.elements, frame.files) });
+    deps.onError(error, () => {
+      const next = deps.getSnapshot();
+      return next ? attempt(frame, next, true, true) : Promise.resolve("idle");
+    });
+    return "failed";
+  };
+
+  const attempt = async (
+    frame: SceneFrame,
+    latest: BoardSnapshot,
+    preferMine = false,
+    allowRecover = true,
+  ): Promise<CanvasSyncOutcome> => {
+    inflight = true;
+    const rebased = frame.base.revision !== latest.revision || frame.base.id !== latest.id;
     const { elements, dropped } = rebaseScene(frame.elements, frame.base, latest);
-    const projected = deps.project(latest, elements, frame.files);
-    if (sameItems(projected.items, latest.items)) {
+    const projected = deps.project(rebased ? frame.base : latest, elements, frame.files);
+    const sceneIds = new Set(elements.map((element) => element.id));
+    const settle = (updated: BoardSnapshot, forceRepaint: boolean): CanvasSyncOutcome => {
       retryFrame = null;
+      inflight = false;
+      deps.clearUnsent?.(latest.id);
+      const gained = (updated.items as Array<{ id?: string }>).some((item) => Boolean(item.id) && !sceneIds.has(String(item.id)));
+      deps.applySaved(updated, { rebased: rebased || forceRepaint || gained, dropped });
+      deps.report("saved");
+      return "saved";
+    };
+    if (!rebased && sameItems(projected.items, latest.items)) {
+      retryFrame = null;
+      inflight = false;
       deps.report("saved");
       return "unchanged";
     }
     deps.report("saving");
     try {
-      const updated = await deps.transport.syncBoard(projected.items, latest);
-      retryFrame = null;
-      deps.clearUnsent?.(latest.id);
-      deps.applySaved(updated, { rebased, dropped });
-      deps.report("saved");
-      return "saved";
+      if (rebased) {
+        const merged = mergeBoardEdits(asMerge(frame.base), asMerge(projected), asMerge(latest), {
+          preferMine,
+          keepIds: true,
+        });
+        if (merged.conflicts.length) return fail(frame, objectConflictError(merged.conflicts));
+        if (merged.empty) return settle(latest, true);
+        const send = deps.transport.applyMergedChange;
+        if (!send) return fail(frame, new Error("merged write is unavailable"));
+        return settle(await send(merged.change, latest.revision), true);
+      }
+      return settle(await deps.transport.syncBoard(projected.items, latest), false);
     } catch (error) {
-      // Keep the rebased frame and both boards, so a later merge can retry.
-      retryFrame = { elements, files: frame.files, base: latest };
-      deps.persistUnsent?.({ base: latest, mine: projected });
-      deps.onError(error, () => retry());
-      return "failed";
+      if (allowRecover && isStaleRevision(error) && deps.loadLatest) {
+        const fresh = await deps.loadLatest().catch(() => null);
+        if (fresh && fresh.id === frame.base.id && fresh.revision !== latest.revision) {
+          deps.noteLatest?.(fresh);
+          return attempt(frame, fresh, preferMine, false);
+        }
+      }
+      return fail(frame, error);
     }
   };
 
@@ -151,15 +166,6 @@ export function createCanvasSync(deps: CanvasSyncDeps): CanvasSync {
     cancelTimer();
     const frame = pendingFrame;
     pendingFrame = null;
-    if (!frame) return "idle";
-    const latest = deps.getSnapshot();
-    if (!latest) return "idle";
-    return attempt(frame, latest);
-  };
-
-  /** Re-send a rejected change against the newest board, on the person's word. */
-  const retry = async (): Promise<CanvasSyncOutcome> => {
-    const frame = retryFrame;
     if (!frame) return "idle";
     const latest = deps.getSnapshot();
     if (!latest) return "idle";
@@ -180,19 +186,15 @@ export function createCanvasSync(deps: CanvasSyncDeps): CanvasSync {
     },
     flush,
     hasPending: () => pendingFrame !== null,
+    hasLocalEdits: () => pendingFrame !== null || retryFrame !== null || inflight,
     cancel() {
       cancelTimer();
       pendingFrame = null;
+      retryFrame = null;
+      inflight = false;
     },
   };
 }
-
-/**
- * Repairs a live scene before it is saved.
- *
- * An arrow released on a label binds to the text, so dragging the card leaves
- * the tail behind. The eraser deletes whatever it touches; only ink should go.
- */
 
 export interface RepairElement {
   id: string;
@@ -236,7 +238,6 @@ export function applyCanvasRepair<T extends RepairElement>(
   };
 }
 
-/** Point arrow bindings at the card, not at the label drawn inside it. */
 export function rebindArrowsToContainers<T extends RepairElement>(elements: readonly T[]): T[] | null {
   const byId = new Map(elements.map((element) => [element.id, element]));
   const moves: Array<{ from: string; to: string; arrowId: string }> = [];
@@ -269,7 +270,6 @@ export function rebindArrowsToContainers<T extends RepairElement>(elements: read
   });
 }
 
-/** The eraser may delete only freehand ink. Other objects come back from the baseline. */
 export function keepNonStrokes<T extends RepairElement>(before: readonly T[], after: readonly T[]): T[] | null {
   const beforeById = new Map(before.map((element) => [element.id, element]));
   let changed = false;
@@ -292,7 +292,6 @@ export function keepNonStrokes<T extends RepairElement>(before: readonly T[], af
   return changed ? merged : null;
 }
 
-/** A scene element the arrow repair can measure. */
 type SceneNode = RepairElement & {
   x?: number;
   y?: number;
@@ -369,7 +368,6 @@ function withBindingList<T extends SceneNode>(elements: readonly T[]): T[] | nul
   return changed ? next : null;
 }
 
-/** Bind an arrow tip that merely lands on a card, and list the arrow on that card. */
 function attachLooseEnds<T extends SceneNode>(elements: readonly T[]): T[] | null {
   let changed = false;
   const bound = elements.map((element) => {

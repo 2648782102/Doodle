@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- A second tab follows the latest revision and merges its unsaved edit. Saving the stale scene whole deleted the other tab's objects, and a 409 whose base had left the cache left the page on 未保存. An object both tabs changed still asks which copy to keep. A save that lands while the person is still editing becomes the base of the next edit, so the text they type updates that object.
 - The eraser removes freehand ink and leaves shapes. Excalidraw marks deletion on the same object the canvas had saved as "before", so the restore saw the shape as already gone and saved the deletion.
 - Canvas search, image crop, and the property picker's 「更多选项」 now show Chinese. Those strings were missing from the Simplified Chinese catalogue, so the controls fell back to English.
 - A stroke colour or a label colour picked in the property panel stays after reload. The projection used to keep the colour it had recorded earlier, so the panel looked changed until the board was opened again.
