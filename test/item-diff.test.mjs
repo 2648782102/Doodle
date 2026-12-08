@@ -51,6 +51,14 @@ describe("board item diff", () => {
     expect(diff.added[0].type).toBe("rect");
   });
 
+  it("clears a title the canvas no longer has", () => {
+    const previous = [item("a", { title: "需求确认并交给画板再给Agent处", text: "需求" })];
+    const next = [item("a", { text: "需求" })];
+    const diff = diffBoardItems(previous, next);
+    expect(diff.updated[0].patch.title).toBe("");
+    expect(diff.updated[0].patch.text).toBe("需求");
+  });
+
   it("names the ids a diff touches, and nothing else", () => {
     const previous = [item("a"), item("b"), item("c")];
     const next = [item("a"), item("b", { x: 9 }), item("d")];
