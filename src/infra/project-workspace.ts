@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const sourceDir = path.dirname(fileURLToPath(import.meta.url));
-const packageRoot = path.resolve(sourceDir, "../..");
+export const packageRoot = path.resolve(sourceDir, "../..");
 
 function isPluginInternalPath(candidate: string): boolean {
   return candidate.startsWith(path.join(packageRoot, ".codex"))

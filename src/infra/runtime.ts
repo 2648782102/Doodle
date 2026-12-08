@@ -3,24 +3,21 @@
  *
  * `SERVER_VERSION` reads `package.json` (or the version the plugin build
  * inlined) and `resolveWorkspaceRoot` resolves `DOODLE_WORKSPACE_ROOT`. Both
- * start from the same place — this module's own location on disk — and both
- * were computing that independently, which is why a moved build output could
- * make one of them resolve and the other not.
+ * were separate files that each computed this module's own location on disk,
+ * so a moved build output could make one of them resolve and the other not.
+ * `packageRoot` is imported from `project-workspace.ts`, which already derives
+ * it, so the derivation stays in one place.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { projectWorkspace } from "./project-workspace.js";
+import { projectWorkspace, packageRoot } from "./project-workspace.js";
 
 declare const __DOODLE_PLUGIN_VERSION__: string | undefined;
 
-const sourceDir = path.dirname(fileURLToPath(import.meta.url));
-const packageRoot = path.resolve(sourceDir, "../..");
-
 const versionCandidates = [
-  path.resolve(sourceDir, "../../package.json"),
-  path.resolve(sourceDir, "../..", "..", "package.json"),
+  path.resolve(packageRoot, "package.json"),
+  path.resolve(packageRoot, "..", "..", "package.json"),
 ];
 
 function readVersion(): string {
@@ -43,5 +40,3 @@ export function resolveWorkspaceRoot(): string {
   const configured = process.env.DOODLE_WORKSPACE_ROOT?.trim() || process.env.AI_DRAW_WORKSPACE_ROOT?.trim();
   return configured ? path.resolve(configured) : projectWorkspace();
 }
-
-export { packageRoot };
