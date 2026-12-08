@@ -624,6 +624,63 @@ describe("human canvas contract", () => {
     expect(shape?.author).toBe("ai");
   }, 60_000);
 
+  it("keeps a long undo label inside a phone screen", async () => {
+    const phone = await browser.newPage({ viewport: { width: 390, height: 780 } });
+    try {
+      await phone.goto(panelUrl, { waitUntil: "domcontentloaded" });
+      await phone.waitForSelector(".excalidraw", { timeout: 30_000 });
+      await phone.waitForFunction(() => {
+        const label = document.querySelector("[data-sync-label]")?.textContent ?? "";
+        return label === "就绪" || label === "已保存" || label === "已同步";
+      }, { timeout: 15_000 });
+      const longA = "甲甲甲甲甲甲甲甲甲甲甲";
+      const longB = "乙乙乙乙乙乙乙乙乙乙乙";
+      const made = await server.callTool({
+        name: "draw_board",
+        arguments: {
+          author: "ai",
+          items: [
+            { type: "note", x: 40, y: 40, w: 160, h: 80, text: longA },
+            { type: "note", x: 220, y: 40, w: 160, h: 80, text: longB },
+          ],
+        },
+      });
+      const ids = made.structuredContent.items.filter((item) => item.text === longA || item.text === longB).map((item) => item.id);
+      expect(ids).toHaveLength(2);
+      await phone.waitForFunction((noteId) => document.querySelector(`[data-ai-touch="${noteId}"]`) !== null, ids[0], { timeout: 10_000 });
+      const removed = await server.callTool({
+        name: "draw_board",
+        arguments: { author: "ai", remove_ids: ids },
+      });
+      const revision = String(removed.structuredContent.revision);
+      await phone.waitForFunction((rev) => document.querySelector("#doodleUndoAi")?.dataset.revision === rev, revision, { timeout: 10_000 });
+      const box = await phone.evaluate(() => {
+        const button = document.querySelector("#doodleUndoAi");
+        const rect = button.getBoundingClientRect();
+        const notify = document.querySelector("#doodleNotifyAgent")?.getBoundingClientRect();
+        return {
+          text: button.textContent ?? "",
+          left: rect.left,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          viewport: document.documentElement.clientWidth,
+          notifyTop: notify?.top ?? null,
+        };
+      });
+      expect(box.text).toContain("撤销 AI");
+      expect(box.text).toContain(longA);
+      expect(box.text).toContain(longB);
+      expect(box.left, "undo label starts off the left edge").toBeGreaterThanOrEqual(0);
+      expect(box.right, "undo label runs off the right edge").toBeLessThanOrEqual(box.viewport + 1);
+      expect(box.width).toBeLessThanOrEqual(box.viewport - 8);
+      if (box.notifyTop !== null) expect(box.bottom, "undo label covers 复制给 Agent").toBeLessThanOrEqual(box.notifyTop + 1);
+      await phone.click("#doodleUndoAi");
+    } finally {
+      await phone.close();
+    }
+  }, 60_000);
+
   it("shows who drew the selection in the top bar", async () => {
     await page.keyboard.press("Escape");
     await server.callTool({

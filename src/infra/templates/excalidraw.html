@@ -1528,7 +1528,12 @@
     .doodle-ai-touch-layer[hidden] { display: none; }
     .doodle-ai-touch { position: absolute; box-sizing: border-box; border: 1.5px solid var(--doodle-accent); border-radius: 8px; pointer-events: none; }
     .doodle-ai-touch span { position: absolute; top: -9px; right: 6px; padding: 0 5px; border-radius: 999px; background: var(--doodle-accent); color: var(--doodle-accent-ink); font: 600 10px/16px var(--doodle-font, sans-serif); letter-spacing: 0.04em; }
-    .doodle-undo-ai { position: fixed; right: 14px; bottom: 58px; z-index: 20; height: 36px; padding: 0 16px; border-radius: var(--doodle-radius-lg); color: var(--doodle-accent-ink); background: var(--doodle-accent); cursor: pointer; font-size: 12px; }
+    /*
+     * The label names the objects, so it is wider than the old one-word button.
+     * Shrink-to-fit on one 36px line ran off a phone and hid 「撤销」. The bottom
+     * edge stays put; extra lines grow upward, clear of 复制给 Agent.
+     */
+    .doodle-undo-ai { position: fixed; right: 14px; bottom: 58px; z-index: 20; box-sizing: border-box; max-width: min(420px, calc(100vw - 28px)); min-height: 36px; height: auto; padding: 8px 16px; border-radius: var(--doodle-radius-lg); color: var(--doodle-accent-ink); background: var(--doodle-accent); cursor: pointer; font-size: 12px; line-height: 1.35; text-align: start; white-space: normal; }
     .doodle-undo-ai:hover { filter: brightness(1.05); }
     .doodle-undo-ai:disabled { cursor: default; opacity: 0.85; filter: none; }
     .doodle-undo-ai[hidden] { display: none; }
