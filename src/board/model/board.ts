@@ -16,6 +16,7 @@ import { isAuthor, normalizeItem, parseBoard } from "./validate.js";
 import { BoardValidationError } from "../errors.js";
 import { stableItemFingerprint } from "./fingerprint.js";
 import { withComfortableInk } from "./predicates.js";
+import { retargetBoundLines } from "./size.js";
 
 export function touchBoard(board: SimpleBoard): SimpleBoard {
   return { ...board, revision: board.revision + 1, updatedAt: now() };
@@ -168,30 +169,9 @@ function followBoundArrows(before: SimpleBoard, after: SimpleBoard, explicitIds:
     if (old.x !== item.x || old.y !== item.y || old.w !== item.w || old.h !== item.h) moved.add(item.id);
   }
   if (!moved.size) return after;
-  const boxes = new Map(after.items.map((item) => [item.id, item]));
-  const items = after.items.map((item) => {
-    if (item.type !== "line" || !item.startItemId || !item.endItemId) {
-      return moved.has(item.id) ? syncSceneGeometry(item) : item;
-    }
-    if (explicitIds.has(item.id)) return item;
-    if (!moved.has(item.startItemId) && !moved.has(item.endItemId)) return item;
-    const source = boxes.get(item.startItemId);
-    const target = boxes.get(item.endItemId);
-    if (!source || !target || source.type === "line" || target.type === "line") return item;
-    const dx = (target.x + target.w / 2) - (source.x + source.w / 2);
-    const dy = (target.y + target.h / 2) - (source.y + source.h / 2);
-    const horizontal = Math.abs(dx) >= Math.abs(dy);
-    const startX = horizontal ? (dx >= 0 ? source.x + source.w : source.x) : source.x + source.w / 2;
-    const startY = horizontal ? source.y + source.h / 2 : (dy >= 0 ? source.y + source.h : source.y);
-    const endX = horizontal ? (dx >= 0 ? target.x : target.x + target.w) : target.x + target.w / 2;
-    const endY = horizontal ? target.y + target.h / 2 : (dy >= 0 ? target.y : target.y + target.h);
-    const w = Math.round(endX - startX);
-    const h = Math.round(endY - startY);
-    if (w === 0 && h === 0) return item;
-    const next = { ...item, x: Math.round(startX), y: Math.round(startY), w, h };
-    if (next.x === item.x && next.y === item.y && next.w === item.w && next.h === item.h && !item.scene) return item;
-    return syncSceneGeometry(next);
-  });
+  const retargeted = retargetBoundLines(after.items, moved, explicitIds);
+  const items = retargeted.map((item, index) =>
+    item !== after.items[index] || moved.has(item.id) ? syncSceneGeometry(item) : item);
   return { ...after, items };
 }
 

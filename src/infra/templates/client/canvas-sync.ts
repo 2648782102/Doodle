@@ -1,6 +1,6 @@
 import type { BoardSnapshot } from "./types.js";
 import type { SyncEvent } from "./sync-state.js";
-import { crispShortArrows } from "../../../board/canvas/primitives.js";
+import { tuneLiveArrows } from "../../../board/canvas/primitives.js";
 import { stableStringify } from "../../../board/model/fingerprint.js";
 import { mergeBoardEdits, type MergeBoard } from "./three-way-merge.js";
 import { isStaleRevision, objectConflictError } from "./write-recovery.js";
@@ -224,7 +224,7 @@ export function applyCanvasRepair<T extends RepairElement>(
   tool: string | undefined,
   baseline: readonly T[] | null,
 ): { elements: T[] | null; baseline: readonly T[] | null } {
-  const crisped = crispShortArrows(elements) as T[] | null;
+  const crisped = tuneLiveArrows(elements) as T[] | null;
   const source = crisped ?? elements, rebound = rebindArrowsToContainers(source);
   const attached = attachLooseEnds((rebound ?? source) as unknown as SceneNode[]);
   const prepared = (attached ?? rebound ?? crisped) as T[] | null;

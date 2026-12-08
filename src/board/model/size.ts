@@ -17,6 +17,7 @@ import {
   MAX_SHAPE_HEIGHT, MAX_SHAPE_WIDTH, MIN_SHAPE_SIZE, MIN_STROKE_SPAN,
 } from "./limits.js";
 import { BoardValidationError } from "../errors.js";
+import type { BoardItem } from "./types.js";
 
 export interface GeometryBounds {
   signedWidth: number;
@@ -144,4 +145,124 @@ export function resolveGeometry(
   }
 
   return { signedWidth, signedHeight };
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type EdgeSide = "left" | "right" | "top" | "bottom";
+
+/** The side of `source` that faces `target`. */
+export function edgeBetween(source: Box, target: Box): EdgeSide {
+  const dx = (target.x + target.w / 2) - (source.x + source.w / 2);
+  const dy = (target.y + target.h / 2) - (source.y + source.h / 2);
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? "right" : "left";
+  return dy >= 0 ? "bottom" : "top";
+}
+
+export function edgeLength(box: Box, side: EdgeSide): number {
+  return side === "left" || side === "right" ? Math.abs(box.h) : Math.abs(box.w);
+}
+
+/** A point `t` of the way along one side, 0 at the top or left. */
+export function pointOnEdge(box: Box, side: EdgeSide, t: number): { x: number; y: number } {
+  const along = Math.min(1, Math.max(0, t));
+  if (side === "left") return { x: box.x, y: box.y + box.h * along };
+  if (side === "right") return { x: box.x + box.w, y: box.y + box.h * along };
+  if (side === "top") return { x: box.x + box.w * along, y: box.y };
+  return { x: box.x + box.w * along, y: box.y + box.h };
+}
+
+export interface StackedAnchor {
+  t: number;
+  order: number;
+}
+
+/**
+ * Slots for anchors piled on one spot.
+ *
+ * A single anchor, or anchors already spread along the side, come back unchanged
+ * (`null`). The rest are ordered by `order` and spaced inside the edge.
+ */
+export function spreadStackedAnchors(anchors: readonly StackedAnchor[], sideLength: number): number[] | null {
+  if (anchors.length < 2) return null;
+  let min = 1;
+  let max = 0;
+  for (const anchor of anchors) {
+    if (anchor.t < min) min = anchor.t;
+    if (anchor.t > max) max = anchor.t;
+  }
+  if (max - min > 0.12) return null;
+  const order = anchors.map((anchor, index) => ({ index, order: anchor.order }));
+  order.sort((left, right) => left.order - right.order || left.index - right.index);
+  const inset = Math.min(0.22, 16 / Math.max(sideLength, 1));
+  const next = new Array<number>(anchors.length);
+  const last = anchors.length - 1;
+  for (let rank = 0; rank < order.length; rank += 1) {
+    next[order[rank].index] = inset + (1 - 2 * inset) * (rank / last);
+  }
+  return next;
+}
+
+type BoundHit = { index: number; end: "start" | "end"; side: EdgeSide; order: number; box: BoardItem };
+
+/** Move bound arrows onto the sides of the shapes that moved, fanning out a shared side. */
+export function retargetBoundLines(
+  items: readonly BoardItem[],
+  moved: ReadonlySet<string>,
+  explicitIds: ReadonlySet<string>,
+): BoardItem[] {
+  const boxes = new Map(items.map((item) => [item.id, item]));
+  const groups = new Map<string, BoundHit[]>();
+  const selected = new Set<number>();
+  items.forEach((item, index) => {
+    if (item.type !== "line" || !item.startItemId || !item.endItemId || explicitIds.has(item.id)) return;
+    if (!moved.has(item.startItemId) && !moved.has(item.endItemId)) return;
+    const source = boxes.get(item.startItemId);
+    const target = boxes.get(item.endItemId);
+    if (!source || !target || source.type === "line" || target.type === "line") return;
+    selected.add(index);
+    const startSide = edgeBetween(source, target);
+    const endSide = edgeBetween(target, source);
+    const push = (key: string, hit: BoundHit) => {
+      const list = groups.get(key);
+      if (list) list.push(hit);
+      else groups.set(key, [hit]);
+    };
+    push(`${source.id}|start|${startSide}`, {
+      index, end: "start", side: startSide, box: source,
+      order: startSide === "left" || startSide === "right" ? target.y : target.x,
+    });
+    push(`${target.id}|end|${endSide}`, {
+      index, end: "end", side: endSide, box: target,
+      order: endSide === "left" || endSide === "right" ? source.y : source.x,
+    });
+  });
+  const along = new Map<string, number>();
+  for (const hits of groups.values()) {
+    const spread = spreadStackedAnchors(
+      hits.map((hit) => ({ t: 0.5, order: hit.order })),
+      edgeLength(hits[0].box, hits[0].side),
+    );
+    hits.forEach((hit, index) => along.set(`${hit.index}|${hit.end}`, spread ? spread[index] : 0.5));
+  }
+  if (!selected.size) return items as BoardItem[];
+  return items.map((item, index) => {
+    if (!selected.has(index) || !item.startItemId || !item.endItemId) return item;
+    const source = boxes.get(item.startItemId);
+    const target = boxes.get(item.endItemId);
+    if (!source || !target) return item;
+    const start = pointOnEdge(source, edgeBetween(source, target), along.get(`${index}|start`) ?? 0.5);
+    const end = pointOnEdge(target, edgeBetween(target, source), along.get(`${index}|end`) ?? 0.5);
+    const x = Math.round(start.x);
+    const y = Math.round(start.y);
+    const w = Math.round(end.x - start.x);
+    const h = Math.round(end.y - start.y);
+    if ((w === 0 && h === 0) || (x === item.x && y === item.y && w === item.w && h === item.h)) return item;
+    return { ...item, x, y, w, h };
+  });
 }
