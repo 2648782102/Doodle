@@ -93,7 +93,14 @@ export function readableStroke(color: string | undefined, theme: CanvasTheme): s
  */
 export function inkOn(fill: string | undefined, theme: CanvasTheme): string {
   const surface = fill && /^#[0-9a-fA-F]{6}$/.test(fill) && !isNearWhite(fill) ? fill : CANVAS_BACKGROUND[theme];
-  return contrast(CANVAS_INK[theme], surface) >= 4.5 ? CANVAS_INK[theme] : CANVAS_INK.light;
+  const preferred = CANVAS_INK[theme];
+  /*
+   * The other theme's ink is the readable alternative. Falling back to
+   * `CANVAS_INK.light` always returned the dark gray, so a dark card on the
+   * light page — the page the canvas is pinned to — kept dark text.
+   */
+  const alternate = theme === "dark" ? CANVAS_INK.light : CANVAS_INK.dark;
+  return contrast(preferred, surface) >= 4.5 ? preferred : alternate;
 }
 
 export function styleFor(item: BoardItem, theme: CanvasTheme): Partial<ExcalidrawSkeleton> {

@@ -256,3 +256,88 @@ export function normalizeScene(value: unknown): BoardSceneMeta | undefined {
   }
   return Object.keys(scene).length ? scene : undefined;
 }
+
+/**
+ * Ink an AI drawing can sit on a fill without going pale or harsh.
+ *
+ * The page is the light desk the canvas is pinned to. A text box uses its own
+ * colour as the surface behind the glyphs; a card uses its fill. Pure black,
+ * pure white, and any pair under 4.5:1 or over about 15:1 is replaced. A
+ * requested colour inside that band is kept, so a deliberate accent survives.
+ */
+const PAGE_SURFACE = "#f5f6f0";
+const SOFT_DARK_INK = "#24302c";
+const SOFT_LIGHT_INK = "#e7eee9";
+
+function hexChannels(hex: string): [number, number, number] | undefined {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return undefined;
+  const value = hex.slice(1);
+  return [0, 2, 4].map((index) => Number.parseInt(value.slice(index, index + 2), 16)) as [number, number, number];
+}
+
+function channelLuminance(channel: number): number {
+  const unit = channel / 255;
+  return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+}
+
+function contrastRatio(ink: string, surface: string): number {
+  const left = hexChannels(ink);
+  const right = hexChannels(surface);
+  if (!left || !right) return 1;
+  const luminance = (channels: [number, number, number]) =>
+    0.2126 * channelLuminance(channels[0]) + 0.7152 * channelLuminance(channels[1]) + 0.0722 * channelLuminance(channels[2]);
+  const [hi, lo] = [luminance(left), luminance(right)].sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function isExtremeInk(hex: string): boolean {
+  const channels = hexChannels(hex);
+  if (!channels) return true;
+  const [max, min] = [Math.max(...channels), Math.min(...channels)];
+  return max < 28 || (min > 242 && max - min < 10);
+}
+
+/** A text colour that reads on `surface` and is not a pure black or white. */
+export function comfortableTextColor(surface: string | undefined, requested?: string): string {
+  const fill = hexChannels(surface ?? "") ? (surface as string) : PAGE_SURFACE;
+  if (requested && hexChannels(requested) && !isExtremeInk(requested)) {
+    const ratio = contrastRatio(requested, fill);
+    if (ratio >= 4.5 && ratio <= 15) return requested.toLowerCase();
+  }
+  return contrastRatio(SOFT_DARK_INK, fill) >= 4.5 ? SOFT_DARK_INK : SOFT_LIGHT_INK;
+}
+
+/**
+ * Give an AI-drawn label ink that matches its background.
+ *
+ * Frames are empty backdrops. Arrows take their ink from the page, not from
+ * the stroke, because the caption sits on the desk. Human objects are returned
+ * unchanged: this is the AI authoring rule, not a colour tool for the person.
+ */
+export function withComfortableInk<T extends {
+  author?: string;
+  type?: string;
+  text?: string;
+  color?: string;
+  variant?: string;
+  role?: string;
+  style?: { textColor?: string };
+}>(item: T): T {
+  if (item.author !== "ai") return item;
+  if (item.variant === "frame" || item.role === "frame") return item;
+  if (!item.text?.trim()) return item;
+  const labels = item.type === "text" || item.type === "note" || item.type === "rect" || item.type === "ellipse"
+    || item.type === "line";
+  if (!labels) return item;
+  /*
+   * A text box painted white or black has no colour of its own; the glyphs
+   * sit on the desk. Any other text colour is the plate behind the words.
+   * Cards and notes use their fill. An arrow caption sits on the desk too.
+   */
+  const surface = item.type === "line" || (item.type === "text" && (!item.color || isExtremeInk(item.color)))
+    ? PAGE_SURFACE
+    : item.color;
+  const ink = comfortableTextColor(surface, item.style?.textColor);
+  if (item.style?.textColor === ink) return item;
+  return { ...item, style: { ...item.style, textColor: ink } };
+}

@@ -15,6 +15,7 @@ import { makeId, now } from "./clock.js";
 import { isAuthor, normalizeItem, parseBoard } from "./validate.js";
 import { BoardValidationError } from "../errors.js";
 import { stableItemFingerprint } from "./fingerprint.js";
+import { withComfortableInk } from "./predicates.js";
 
 export function touchBoard(board: SimpleBoard): SimpleBoard {
   return { ...board, revision: board.revision + 1, updatedAt: now() };
@@ -149,7 +150,7 @@ export function addBoardItems(board: SimpleBoard, inputs: BoardItemInput[]): Sim
   if (board.items.length + inputs.length > MAX_ITEMS) throw itemLimitError(board.items.length, inputs.length);
   const timestamp = now();
   const items = inputs.map((input) => {
-    const normalized = normalizeItem(input);
+    const normalized = withComfortableInk(normalizeItem(input));
     return { ...normalized, createdAt: timestamp, updatedAt: timestamp } satisfies BoardItem;
   });
   return touchBoard({ ...board, items: [...board.items, ...items] });
@@ -220,7 +221,8 @@ export function updateBoardItems(
      */
     const merged = { ...item, ...patch, id: item.id, author };
     if (stableItemFingerprint(merged) === stableItemFingerprint(item)) return item;
-    const normalized = normalizeItem(merged);
+    const recolor = author === "ai" && (patch.color !== undefined || patch.style?.textColor !== undefined);
+    const normalized = recolor ? withComfortableInk(normalizeItem(merged)) : normalizeItem(merged);
     changed = true;
     return { ...normalized, createdAt: item.createdAt, updatedAt: timestamp };
   });
