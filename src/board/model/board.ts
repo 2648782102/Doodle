@@ -217,6 +217,7 @@ export function updateBoardItems(
   board: SimpleBoard,
   updates: BoardItemPatch[],
   author: BoardAuthor = "human",
+  options?: { authorFromPatch?: boolean },
 ): SimpleBoard {
   /*
    * Every requested update must name a real item.
@@ -277,9 +278,10 @@ export function updateBoardItems(
      * batch of no-op patches leaves revision and `updatedAt` untouched.
      */
     rejectTypeChange(item, patch, "updates[].type");
-    const merged = { ...item, ...patch, id: item.id, author };
+    const patchAuthor = options?.authorFromPatch && isAuthor(patch.author) ? patch.author : author;
+    const merged = { ...item, ...patch, id: item.id, author: patchAuthor };
     if (stableItemFingerprint(merged) === stableItemFingerprint(item)) return item;
-    const recolor = author === "ai" && (patch.color !== undefined || patch.style?.textColor !== undefined);
+    const recolor = patchAuthor === "ai" && !options?.authorFromPatch && (patch.color !== undefined || patch.style?.textColor !== undefined);
     const normalized = recolor ? withComfortableInk(normalizeItem(merged)) : normalizeItem(merged);
     changed = true;
     return syncSceneGeometry({ ...normalized, createdAt: item.createdAt, updatedAt: timestamp });

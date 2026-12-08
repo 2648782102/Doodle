@@ -146,7 +146,7 @@ function applyRemoteSnapshot(data: BoardSnapshot, options: { repaint?: boolean; 
   activeSnapshot = data;
   dismissWelcomeFor(data);
   repaintFromActive();
-  if (options.aiTouchedIds?.length) queueAiTouches(options.aiTouchedIds, priorItems, data.items);
+  if (options.aiTouchedIds?.length) queueAiTouches(options.aiTouchedIds, priorItems, data.items, data.revision);
   publishToHost(data);
 }
 
@@ -431,7 +431,7 @@ if (document.querySelector("#excalidrawRoot")) {
       return transport.applyMergedChange({
         items: [],
         updates: change.updates as never,
-        remove_ids: change.remove_ids,
+        remove_ids: change.remove_ids, restoreAuthor: true,
       }, base.revision).then((board) => { applyRemoteSnapshot(board); });
     },
   });

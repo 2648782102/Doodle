@@ -504,6 +504,31 @@ describe("human canvas contract", () => {
     expect(undone.buttonHidden, "undo stayed available after the batch was gone").toBe(true);
   }, 60_000);
 
+  it("keeps the AI author when undoing an edit of an AI note", async () => {
+    await page.keyboard.press("Escape");
+    const made = await server.callTool({
+      name: "draw_board",
+      arguments: { author: "ai", items: [{ type: "note", x: 80, y: 420, w: 180, h: 80, text: "原句" }] },
+    });
+    const id = made.structuredContent.items.find((item) => item.text === "原句")?.id;
+    expect(id).toBeTruthy();
+    await page.waitForFunction((noteId) => document.querySelector(`[data-ai-touch="${noteId}"]`) !== null, id, { timeout: 10_000 });
+    const edited = await server.callTool({
+      name: "draw_board",
+      arguments: { author: "ai", updates: [{ id, patch: { text: "改过" } }] },
+    });
+    const revision = String(edited.structuredContent.revision);
+    await page.waitForFunction((rev) => document.querySelector("#doodleUndoAi")?.dataset.revision === rev, revision, { timeout: 10_000 });
+    await page.click("#doodleUndoAi");
+    await page.waitForFunction(() => document.querySelector("[data-ai-touch]") === null, { timeout: 10_000 });
+    const note = await page.evaluate(async (noteId) => {
+      const board = await (await fetch("/api/board")).json();
+      return board.items?.find((item) => item.id === noteId) ?? null;
+    }, id);
+    expect(note?.text).toBe("原句");
+    expect(note?.author).toBe("ai");
+  }, 60_000);
+
   it("shows who drew the selection in the top bar", async () => {
     await page.keyboard.press("Escape");
     await server.callTool({

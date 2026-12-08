@@ -251,12 +251,16 @@ export interface BoardRoutesContext {
         updates?: Array<{ id: string; patch: Partial<BoardItemInput> }>;
         remove_ids?: string[];
         layout?: BoardLayoutInput;
+        /** Undo of one AI batch. A normal canvas save must not set this. */
+        restoreAuthor?: boolean;
       };
       if (body.confirmedBy !== "human") return res.status(403).json({ error: "Human confirmation is required" });
       await commit(res, (current) => {
         let next = current;
         if (body.items?.length) next = addBoardItems(next, body.items.map((item) => ({ ...item, author: "human" })));
-        if (body.updates?.length) next = updateBoardItems(next, body.updates, "human");
+        if (body.updates?.length) {
+          next = updateBoardItems(next, body.updates, "human", { authorFromPatch: body.restoreAuthor === true });
+        }
         if (body.remove_ids?.length) next = removeBoardItems(next, body.remove_ids);
         if (body.layout) next = layoutBoardItems(next, body.layout, "human");
         return next;

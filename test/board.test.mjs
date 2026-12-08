@@ -38,6 +38,17 @@ describe("simple shared board", () => {
     expect(() => addBoardItem(board, { type: "note", x: Number.NaN, y: 0 })).toThrow();
   });
 
+  it("keeps a restored author's mark only when the undo asks for it", () => {
+    let board = createEmptyBoard();
+    board = addBoardItems(board, [
+      { id: "card", type: "note", x: 0, y: 0, w: 160, h: 80, text: "原句", color: "#ffffff", author: "ai" },
+    ]);
+    const edited = updateBoardItems(board, [{ id: "card", patch: { text: "改过", author: "ai" } }]);
+    expect(edited.items[0]).toMatchObject({ text: "改过", author: "human" });
+    const restored = updateBoardItems(board, [{ id: "card", patch: { text: "原句", author: "ai" } }], "human", { authorFromPatch: true });
+    expect(restored.items[0]).toMatchObject({ text: "原句", author: "ai" });
+  });
+
   it("fans arrows that would share one edge after a card moves", () => {
     let board = addBoardItems(createEmptyBoard(), [
       { type: "rect", id: "a", x: 0, y: 0, w: 120, h: 120, text: "A", author: "human" },
