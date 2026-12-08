@@ -1522,6 +1522,10 @@
       pointer-events: none;
     }
     .doodle-notify-agent { position: fixed; right: 14px; bottom: 14px; z-index: 20; height: 36px; padding: 0 16px; border-radius: var(--doodle-radius-lg); color: var(--doodle-accent-ink); background: var(--doodle-accent); cursor: pointer; font-size: 12px; }
+    .doodle-ai-touch-layer { position: fixed; inset: 0; z-index: 16; pointer-events: none; }
+    .doodle-ai-touch-layer[hidden] { display: none; }
+    .doodle-ai-touch { position: absolute; box-sizing: border-box; border: 1.5px solid var(--doodle-accent); border-radius: 8px; pointer-events: none; }
+    .doodle-ai-touch span { position: absolute; top: -9px; right: 6px; padding: 0 5px; border-radius: 999px; background: var(--doodle-accent); color: var(--doodle-accent-ink); font: 600 10px/16px var(--doodle-font, sans-serif); letter-spacing: 0.04em; }
     .doodle-notify-agent:hover { filter: brightness(1.05); }
     .doodle-notify-agent:disabled { cursor: default; opacity: 0.85; filter: none; }
     .doodle-notify-agent[hidden] { display: none; }

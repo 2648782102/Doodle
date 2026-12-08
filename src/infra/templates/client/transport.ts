@@ -128,7 +128,7 @@ export interface BoardTransport {
   ): void;
   startLiveUpdates(options: {
     isBusy: () => boolean;
-    onSnapshot: (snapshot: BoardSnapshot) => void;
+    onSnapshot: (snapshot: BoardSnapshot, aiTouchedIds?: readonly string[]) => void;
     onOfflineChange?: (offline: boolean) => void;
     /** Reconnect attempts are exhausted; the canvas can no longer save. */
     onDetached?: () => void;
@@ -282,14 +282,16 @@ export function createBoardTransport(options: {
    * tries to reattach to a live server.
    */
   const connectStandaloneUpdates = (
-    onSnapshot: (snapshot: BoardSnapshot) => void,
+    onSnapshot: (snapshot: BoardSnapshot, aiTouchedIds?: readonly string[]) => void,
     onOfflineChange?: (offline: boolean) => void,
     onDetached?: () => void,
   ): void => {
     const protocol = location.protocol === "https:" ? "wss" : "ws";
     connectBoardUpdates({
       url: `${protocol}://${location.host}/ws`,
-      onChanged: (type) => { if (type) void loadBoard().then(onSnapshot).catch(() => {}); },
+      onChanged: (type, detail) => {
+        if (type) void loadBoard().then((board) => onSnapshot(board, detail?.aiTouchedIds)).catch(() => {});
+      },
       onOfflineChange: (offline) => onOfflineChange?.(offline),
       onDetached: () => onDetached?.(),
       onRetrying: (attempt) => showConnectionNotice(RECONNECT_COPY.retrying(attempt)),
@@ -301,7 +303,7 @@ export function createBoardTransport(options: {
 
   const startLiveUpdates = async ({ onSnapshot, onOfflineChange, onDetached }: {
     isBusy: () => boolean;
-    onSnapshot: (snapshot: BoardSnapshot) => void;
+    onSnapshot: (snapshot: BoardSnapshot, aiTouchedIds?: readonly string[]) => void;
     onOfflineChange?: (offline: boolean) => void;
     onDetached?: () => void;
   }): Promise<void> => {

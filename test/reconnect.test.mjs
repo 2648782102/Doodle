@@ -6,7 +6,7 @@
  * reattached without re-reading the board (so a missed revision stayed missed).
  */
 import { describe, expect, it, vi } from "vitest";
-import { RECONNECT_COPY, connectBoardUpdates } from "../dist/infra/templates/client/reconnect.js";
+import { RECONNECT_COPY, aiTouchedIdsFromFrame, connectBoardUpdates } from "../dist/infra/templates/client/reconnect.js";
 
 /** A socket the test drives by hand. */
 function fakeSocket() {
@@ -133,5 +133,19 @@ describe("board reconnection", () => {
     socket.fire("message", { data: "not json" });
     const changed = h.events.filter((event) => event.startsWith("changed:"));
     expect(changed).toEqual(["changed:board_updated", "changed:board_library_updated"]);
+  });
+
+  it("forwards only the ids an AI write listed", () => {
+    const seen = [];
+    const h = harness();
+    h.options.onChanged = (type, detail) => seen.push({ type, ids: detail?.aiTouchedIds ?? [] });
+    connectBoardUpdates(h.options);
+    h.sockets[0].fire("message", { data: JSON.stringify({ type: "board_updated", revision: 4, aiTouchedIds: ["n1", 3, "n1"] }) });
+    h.sockets[0].fire("message", { data: JSON.stringify({ type: "board_updated", revision: 5 }) });
+    expect(seen).toEqual([
+      { type: "board_updated", ids: ["n1"] },
+      { type: "board_updated", ids: [] },
+    ]);
+    expect(aiTouchedIdsFromFrame("not json")).toEqual([]);
   });
 });

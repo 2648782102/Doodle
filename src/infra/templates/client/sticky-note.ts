@@ -29,6 +29,47 @@ export interface SceneView {
   zoom: number;
 }
 
+export interface AiTouchRect {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Screen boxes for the objects an AI write just changed.
+ *
+ * Coordinates are viewport pixels. A negative line delta still boxes the
+ * shaft, and a very short one stays large enough for the badge.
+ */
+export function aiTouchRects(
+  items: readonly { id?: string; x?: number; y?: number; w?: number; h?: number }[],
+  ids: readonly string[],
+  view: SceneView,
+): AiTouchRect[] {
+  const wanted = new Set(ids);
+  const zoom = view.zoom > 0 ? view.zoom : 1;
+  const rects: AiTouchRect[] = [];
+  for (const item of items) {
+    if (!item.id || !wanted.has(item.id) || typeof item.x !== "number" || typeof item.y !== "number") continue;
+    const width = typeof item.w === "number" ? item.w : 0;
+    const height = typeof item.h === "number" ? item.h : 0;
+    const origin = clientPointFromScene({
+      x: Math.min(item.x, item.x + width),
+      y: Math.min(item.y, item.y + height),
+    }, view);
+    rects.push({
+      id: item.id,
+      x: origin.x - 4,
+      y: origin.y - 4,
+      width: Math.max(24, Math.abs(width) * zoom) + 8,
+      height: Math.max(24, Math.abs(height) * zoom) + 8,
+    });
+  }
+  return rects;
+}
+
 /** Inverse of `scenePointFromClient`, so a follow-up click can land on the note. */
 export function clientPointFromScene(point: ScenePoint, view: SceneView): { x: number; y: number } {
   const zoom = view.zoom > 0 ? view.zoom : 1;

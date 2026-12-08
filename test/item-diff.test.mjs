@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedIds, diffBoardItems, isEmptyDiff, touchedIds } from "../dist/board/model/diff.js";
+import { aiTouchedIds, changedIds, diffBoardItems, isEmptyDiff, touchedIds } from "../dist/board/model/diff.js";
 import { addBoardItems, createEmptyBoard, updateBoardItems } from "../dist/board/types.js";
 
 const item = (id, overrides = {}) => ({
@@ -94,5 +94,13 @@ describe("board item diff", () => {
     expect(isEmptyDiff(diffBoardItems([stored], [{ ...reordered, updatedAt: "2026-03-03T00:00:00.000Z" }]))).toBe(true);
     // Values still matter: the same key order with one moved field is an edit.
     expect(isEmptyDiff(diffBoardItems([stored], [{ ...reordered, x: 5 }]))).toBe(false);
+  });
+
+  it("names objects an AI write added or changed, and skips a human write", () => {
+    const before = [item("a"), item("b", { x: 200 })];
+    const after = [item("a", { x: 40, author: "ai" }), item("b", { x: 200 }), item("c", { author: "ai" })];
+    expect(aiTouchedIds("ai", before, after)).toEqual(["a", "c"]);
+    expect(aiTouchedIds("human", before, after)).toEqual([]);
+    expect(aiTouchedIds(undefined, before, after)).toEqual(["a", "c"]);
   });
 });

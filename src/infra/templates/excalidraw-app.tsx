@@ -38,8 +38,11 @@ import {
   canvasColors,
   initSymmetricWheelZoom,
   initThemeToggle,
+  bindAiTouchSource,
   focusCanvasForKeys,
   initUpstreamLabels,
+  placeAiTouches,
+  queueAiTouches,
   noteDrawingTool,
   isDoodleTheme,
   readTheme,
@@ -71,14 +74,11 @@ const transport = createBoardTransport({
   cache: surfaces.cache,
   notifyBaselines: surfaces.baselines,
 });
-/** The person's unsent edits, so a reload or a reconnect can still recover them. */
 const pendingEdits = createPendingEdits(localPendingStorage());
-/** The one visible answer to "is this saved, and did the agent see it?". */
 const status = createSyncChip(transport.channel);
 
 let glassController: LiquidGlassController | null = null;
 let activeSnapshot: BoardSnapshot | null = null;
-/** The board the scene was painted from. A newer revision of the same board updates `activeSnapshot` only. */
 let sceneBase: BoardSnapshot | null = null;
 /** A remote board was adopted without repainting; converge after the next write. */
 const pendingRepaint = { current: false };
@@ -128,7 +128,7 @@ function publishToHost(snapshot: BoardSnapshot): void {
 }
 
 /** Adopt a board that arrived from somewhere else. See `docs/DECISIONS.md` #44. */
-function applyRemoteSnapshot(data: BoardSnapshot, options: { repaint?: boolean } = {}): void {
+function applyRemoteSnapshot(data: BoardSnapshot, options: { repaint?: boolean; aiTouchedIds?: readonly string[] } = {}): void {
   if (!data || !Array.isArray(data.items) || typeof data.revision !== "number") return;
   if (activeSnapshot && data.revision <= activeSnapshot.revision && data.id === activeSnapshot.id) return;
   /*
@@ -155,6 +155,7 @@ function applyRemoteSnapshot(data: BoardSnapshot, options: { repaint?: boolean }
   activeSnapshot = data;
   dismissWelcomeFor(data);
   repaintFromActive();
+  if (options.aiTouchedIds?.length) queueAiTouches(options.aiTouchedIds);
   publishToHost(data);
 }
 
@@ -272,6 +273,7 @@ function CanvasApp({ initial }: { initial: BoardSnapshot }) {
     const restoreTool = noteDrawingTool(drawHold, (appState as { activeTool?: { type?: string } }).activeTool?.type, elements);
     if (restoreTool) api?.setActiveTool?.({ type: restoreTool });
     rememberViewport(paintedBoardId.current ?? activeSnapshot?.id, appState);
+    placeAiTouches();
     if (!api || applyingRemote.current || !activeSnapshot) return;
     if (!repairingScene) {
       const tool = (appState as { activeTool?: { type?: string } }).activeTool?.type;
@@ -432,12 +434,13 @@ if (document.querySelector("#excalidrawRoot")) {
     () => selectedBoardIds(apiRef.current?.getAppState?.()?.selectedElementIds as Record<string, unknown> | undefined),
   );
   glassController = initLiquidGlass();
+  bindAiTouchSource({ getItems: () => activeSnapshot?.items ?? [], getApi: () => apiRef.current });
   void transport.startLiveUpdates({
     isBusy: () => applyingRemote.current || isEditing(currentAppState.current),
-    onSnapshot: (data) => {
+    onSnapshot: (data, touched) => {
       const same = Boolean(activeSnapshot && data.id === activeSnapshot.id);
       const local = (canvasSync.current?.hasLocalEdits() ?? false) || isEditing(currentAppState.current);
-      applyRemoteSnapshot(data, { repaint: !(same && local) });
+      applyRemoteSnapshot(data, { repaint: !(same && local), aiTouchedIds: local ? undefined : touched });
     },
     onOfflineChange: (offline) => { onConnectivityChange(offline); },
     onDetached: () => status.send("detached"),
