@@ -107,7 +107,6 @@ const http = [
 const scanner = await read("src/board/project/scan.ts");
 const boardStore = await read("src/board/state/store.ts");
 const mutex = await read("src/board/state/mutex.ts");
-const launchKit = await read("docs/LAUNCH_KIT.md");
 const readme = await read("README.md");
 const readmeEn = await read("README.en.md");
 const agents = await read("AGENTS.md");
@@ -116,8 +115,6 @@ const architecture = await read("docs/ARCHITECTURE.md");
 const changelog = await read("CHANGELOG.md");
 const contributing = await read("CONTRIBUTING.md");
 const security = await read("SECURITY.md");
-const roadmap = await read("ROADMAP.md");
-const goals = await read("docs/GOALS.md");
 const pluginManifest = JSON.parse(await read("plugins/doodle/.codex-plugin/plugin.json"));
 const pluginMcp = JSON.parse(await read("plugins/doodle/.mcp.json"));
 const marketplace = JSON.parse(await read(".agents/plugins/marketplace.json"));
@@ -133,7 +130,6 @@ const terms = await read("TERMS.md");
 const faq = await read("docs/FAQ.md");
 const troubleshooting = await read("docs/TROUBLESHOOTING.md");
 const submission = await read("docs/SUBMISSION.md");
-const experienceAudit = await read("docs/EXPERIENCE_AUDIT.md");
 const submissionScript = await read("scripts/build-submission.mjs");
 const config = await read("src/infra/config.ts");
 const projectWorkspace = await read("src/infra/project-workspace.ts");
@@ -175,7 +171,7 @@ check(pluginManifest.requires_local_executor === true, "plugin is not marked des
 check(pluginMcp.mcpServers.doodle.args[0] === "${PLUGIN_ROOT}/server/index.mjs", "plugin MCP entrypoint is not self-contained");
 check(marketplace.plugins[0].source.path === "./.doodle-plugin/doodle", "marketplace does not point at the plugin build output");
 check(pluginSkill.includes("get_board") && pluginSkill.includes("show_board") && !pluginSkill.includes("reply_on_board"), "plugin skill does not describe the current board workflow");
-check(goals.includes("### 目标") && goals.includes("### 验收") && goals.includes("Codex 插件") && goals.includes("MCP Apps"), "the consolidated goal record is missing or stale");
+check(productDirection.includes("Codex 插件") && productDirection.includes("四个工具"), "product direction no longer names the plugin or the four-tool surface");
 check(packageJson.scripts.build.includes("build-plugin.mjs") && packageJson.scripts.check.includes("repo:plugin-check"), "npm scripts do not build and check the plugin");
 check(packageJson.scripts["setup:codex"] === "node scripts/setup-codex.mjs", "one-command Codex setup is missing");
 check(packageJson.scripts["preview:board"] === "node scripts/preview-board.mjs", "explicit local preview command is missing");
@@ -360,11 +356,6 @@ check(publishWorkflow.includes("npm run check") && publishWorkflow.includes("--n
 check(publishWorkflow.includes('git tag -a "$tag"') && publishWorkflow.includes('git push origin "$tag"') && publishWorkflow.includes('--target "$GITHUB_SHA"'), "publish workflow does not create the matching tag before verifying it");
 check(releasing.includes("publish workflow") && !releasing.includes("does not create a Release automatically"), "releasing guide does not describe release automation");
 check(releasing.includes("npm stage approve") && releasing.includes("npm view doodle-mcp@<version> version"), "releasing guide does not describe the npm 2FA and version verification gates");
-check(experienceAudit.includes("| E12 | P1 | fixed |") && experienceAudit.includes("doodle-mcp@0.6.3"), "experience audit does not record the closed npm publication");
-check(experienceAudit.includes("| E13 | P0 | fixed |") && experienceAudit.includes("final-state delta"), "experience audit does not record host model context sync");
-check(experienceAudit.includes("| E15 | P1 | fixed |") && experienceAudit.includes("npm `latest`") && experienceAudit.includes("dist-tags.latest"), "experience audit does not record the closed npm publication gate");
-check(experienceAudit.includes("Release status — 0.9.2") && experienceAudit.includes("npm view doodle-mcp@0.9.2 version") && experienceAudit.includes("clean `npx -y doodle-mcp`"), "experience audit does not record the closed npm publication gate");
-check(experienceAudit.includes("| E19 | P1 | fixed |") && experienceAudit.includes("terminal-owned preview command"), "experience audit does not record PANEL_URL lifecycle clarification");
 check(!readme.includes("尚未更新") && !readmeEn.includes("until `npm view doodle-mcp version`"), "READMEs still warn about a resolved npm version gap");
 check(readme.includes("`latest` 指向 `0.9.2`") && readmeEn.includes("`latest` points at `0.9.2`"), "READMEs no longer state that npm is current");
 check(readme.includes(`\`0.9.2\` 已发布到 npm`) && readmeEn.includes("`0.9.2` is published to npm"), "README npm status no longer names the current release");
@@ -391,8 +382,6 @@ check(packageJson.repository.url.includes("/Doodle.git") && packageJson.homepage
 check(packageJson.bin["doodle-mcp"] === "dist/index.js", "doodle-mcp CLI entrypoint is missing");
 check(packageJson.description === canonicalDescription, "package description does not match the canonical Doodle description");
 check(packageJson.keywords.join(",") === canonicalTopics.join(","), "package keywords do not match the canonical GitHub topics");
-check(launchKit.includes(`> ${canonicalDescription}`), "launch kit does not contain the canonical Doodle description");
-check(launchKit.includes(`Recommended topics: ${canonicalTopics.map((topic) => `\`${topic}\``).join(", ")}`), "launch kit topics do not match the canonical GitHub topics");
 check(readmeEn.includes(`> ${canonicalDescription}`), "English README does not use the canonical Doodle description");
 check(!packageJson.dependencies.mermaid && !packageJson.dependencies.sharp && !packageJson.dependencies.open && !packageJson.dependencies.nanoid, "package.json still has removed rendering/IDE dependencies");
 check(!packageJson.scripts["ui:shots"] && !packageJson.scripts["github:sync"], "package.json still has removed legacy scripts");
@@ -943,7 +932,7 @@ check(scanner.includes("isPrivateEntry") && !scanner.includes('relative.includes
 check(scanner.includes("SENSITIVE_VALUE") && scanner.includes("containsSecret") && scanner.includes("isPrivateEntry"), "project scan lost conservative evidence redaction");
 check(await exists("package-lock.json"), "package-lock.json is missing");
 check(await exists("LICENSE") && (await read("LICENSE")).includes("Doodle contributors"), "LICENSE does not credit Doodle contributors");
-check(await exists("README.en.md") && await exists("ROADMAP.md") && await exists("RELEASING.md") && await exists("VERSIONING.md"), "open-source root documentation is incomplete");
+check(await exists("README.en.md") && await exists("RELEASING.md") && await exists("VERSIONING.md"), "open-source root documentation is incomplete");
 for (const [file, label] of [
   [readme, "README.md"],
   [readmeEn, "README.en.md"],
@@ -953,7 +942,6 @@ for (const [file, label] of [
   [changelog, "CHANGELOG.md"],
   [contributing, "CONTRIBUTING.md"],
   [security, "SECURITY.md"],
-  [roadmap, "ROADMAP.md"],
 ]) {
   check(!file.includes("29 个 MCP 工具") && !file.includes("26 个 MCP 工具"), `${label} still advertises the legacy tool count`);
   check(!file.includes("/workbench"), `${label} still describes the removed workbench as current`);
@@ -963,18 +951,6 @@ check(await exists("LICENSE"), "LICENSE is missing");
 check(await exists("SECURITY.md"), "SECURITY.md is missing");
 check(await exists("PRIVACY.md") && await exists("SUPPORT.md") && await exists("TERMS.md"), "public plugin policy documents are missing");
 check(await exists("docs/FAQ.md") && await exists("docs/SUBMISSION.md"), "public plugin support or submission docs are missing");
-/*
- * One consolidated goal record replaced nine per-goal documents. The contract
- * still holds: every shipped goal keeps an 目标/验收 pair, the shared red lines
- * stay stated once, and the documentation map must point at the file.
- */
-check(
-  await exists("docs/GOALS.md")
-    && (goals.match(/### 验收/g) ?? []).length >= 6
-    && goals.includes("## 通用红线")
-    && (await read("docs/README.md")).includes("GOALS.md"),
-  "consolidated goal record or its documentation-map link is missing",
-);
 check(packageJson.scripts["build:submission"]?.includes("build-submission.mjs"), "submission ZIP build script is missing");
 check(packageJson.scripts.check.includes("build:submission"), "npm check does not build the submission ZIP");
 check(packageJson.files.includes("PRIVACY.md") && packageJson.files.includes("SUPPORT.md") && packageJson.files.includes("TERMS.md"), "npm package omits public policy documents");
@@ -1008,6 +984,18 @@ check(
   "the browser contract no longer asserts the Excalidraw internals the chrome styles",
 );
 check(await exists("plugins/doodle/skills/doodle/SKILL.md") && await exists("scripts/build-plugin.mjs") && await exists("scripts/plugin-check.mjs"), "plugin packaging files are incomplete");
+/*
+ * The handbook must stay readable in full.
+ *
+ * Codex truncates project instructions past a fixed budget, so an oversized
+ * handbook is silently read as a prefix — the rules at the end stop existing.
+ * A ceiling, not a target: prefer turning a rule into a check over adding a
+ * paragraph.
+ */
+check(
+  Buffer.byteLength(agents, "utf8") <= 32_000,
+  `AGENTS.md is ${Buffer.byteLength(agents, "utf8")} bytes; it must stay under the 32 KB project-instruction budget Codex enforces`,
+);
 check(
   /*
    * A ceiling, not a target.
@@ -1043,7 +1031,7 @@ check(
   (await read("src/board/mcp/presentation.ts")).includes("roleMeanings"),
   "high-level recipes, change reports, graded reads, or visual semantics are missing",
 );
-check(await exists("docs/GOALS.md") && goals.includes("AI 视觉体验") && await exists("test/ai-experience.test.mjs"), "AI experience goal or prompt-contract suite is missing");
+check(await exists("test/ai-experience.test.mjs"), "the AI experience prompt-contract suite is missing");
 
 if (failures.length) {
   console.error("❌ Offline repository checks failed:");

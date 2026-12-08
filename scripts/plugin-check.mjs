@@ -55,7 +55,6 @@ const indexSource = await read("src/index.ts");
 const instructions = await read("src/board/mcp/instructions.ts");
 const ci = await read(".github/workflows/ci.yml");
 const gitignore = await read(".gitignore");
-const goals = await read("docs/GOALS.md");
 const privacy = await read("PRIVACY.md");
 const support = await read("SUPPORT.md");
 const terms = await read("TERMS.md");
@@ -124,7 +123,7 @@ check(ci.includes("npm run build:submission"), "CI does not build the submission
 check(ci.includes("resolveDiagramLayout") && ci.includes("diagramToBoardItems"), "CI does not verify deterministic semantic diagrams");
 check(ci.includes("BoardLibrary"), "CI does not verify the local board library");
 check(gitignore.includes(".doodle-plugin/") && gitignore.includes(".doodle-data/") && gitignore.includes("doodle-plugin-submission/"), "generated plugin output, plugin data, or submission ZIP is not ignored");
-check(goals.includes("## 5. Codex 插件分发") && goals.includes("show_board") && goals.includes("Codex 插件"), "plugin goal section is incomplete");
+check(packageJson.scripts["setup:codex"] === "node scripts/setup-codex.mjs" && instructions.includes("show_board") && manifest.name === "doodle", "plugin install path or show_board guidance is incomplete");
 check(await exists("src/infra/project-workspace.ts"), "plugin-safe workspace resolution is missing");
 for (const [name, content, phrase] of [
   ["PRIVACY.md", privacy, "Data categories"],

@@ -13,7 +13,7 @@ This document separates what the repository can prepare from what only an approv
   - `https://github.com/2648782102/Doodle/blob/master/PRIVACY.md`
   - `https://github.com/2648782102/Doodle/blob/master/TERMS.md`
 - Explicit `readOnlyHint`, `destructiveHint`, and `openWorldHint` values on every MCP tool.
-- An embedded MCP App that uses host capability detection for optional final-state model context updates and one user-initiated short notification, without adding a Doodle chat service or a fifth MCP tool.
+- A local HTTP canvas at `PANEL_URL` with a user-initiated `复制给 Agent` delta handoff, without adding a Doodle chat service or a fifth MCP tool.
 - `npm run check`, including repository and plugin guards, MCP integration tests, and package dry-run.
 - A clean isolated `CODEX_HOME` marketplace/installation smoke test and a bundled stdio MCP SDK smoke test.
 - An idempotent publish workflow that attaches `doodle-<version>.zip` to the matching GitHub Release after `npm run check`.
@@ -24,7 +24,7 @@ This document separates what the repository can prepare from what only an approv
 - A verified individual or business identity in the OpenAI Platform organization settings.
 - Creation of the plugin draft in the plugin submission portal, selection of **Skills only**, ZIP upload, resolution of automated findings, required policy attestations, and submission for review.
 - Reviewer test material, release notes, and any reviewer instructions entered through the secure dashboard form.
-- A clean ChatGPT or Codex desktop installation test of the approved ZIP, including the main board workflows and optional MCP App rendering on supported surfaces.
+- A clean ChatGPT or Codex desktop installation test of the approved ZIP, including the main board workflows on the local canvas.
 - Approval and publishing from the portal after review.
 
 ## Remaining eligibility note

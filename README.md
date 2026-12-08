@@ -25,7 +25,7 @@ Doodle 只有一个内核：**人和 AI 共用的无限画板**。AI 通过 MCP 
 AI 用 draw_board 画  ──▶  你在 Excalidraw 上直接拖拽 / 改字 / 画箭头 / 涂鸦圈重点
          ▲                                                      │
          │                                                      ▼
-AI 读取 HANDOFF 增量  ◀──  终态同步进当前对话上下文（或点击「通知 Agent」）
+AI 读取 HANDOFF 增量  ◀──  「复制给 Agent」把人的改动交给你粘贴（或让 AI get_board）
 ```
 
 对外只有两个入口：**直接 MCP / `npx`**（任意宿主，不必 clone）和 **Codex 插件**（推荐给 Codex 用户，一条命令）。四个工具始终可用。人看和改画板，是打开 `PANEL_URL` 上的本地页面（`npm run preview:board`、`npm run doodle`，或同一块画板目录里已在跑的服务）。工具不会在对话旁边嵌入画布。
@@ -200,13 +200,12 @@ npm run preview:board
 | 产品定义与边界 | [docs/PRODUCT_DIRECTION.md](docs/PRODUCT_DIRECTION.md) |
 | 怎么让 AI 画好图 | [docs/DIAGRAM_GUIDE.md](docs/DIAGRAM_GUIDE.md) |
 | 源码结构、HTTP 与安全模型 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| 目标、验收与实测结果 | [docs/GOALS.md](docs/GOALS.md) · [docs/EXCALIDRAW_COMPARISON.md](docs/EXCALIDRAW_COMPARISON.md) |
 | 当前有效的技术决策 | [docs/DECISIONS.md](docs/DECISIONS.md) |
 | 出问题先看这里 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | 安全 / 隐私 / 条款 | [SECURITY.md](SECURITY.md) · [PRIVACY.md](PRIVACY.md) · [TERMS.md](TERMS.md) |
 | 给 AI coding agent 的操作手册 | [AGENTS.md](AGENTS.md) |
 
-英文版快速上手见 [README.en.md](README.en.md)。版本记录见 [CHANGELOG.md](CHANGELOG.md)，路线图见 [ROADMAP.md](ROADMAP.md)。
+英文版快速上手见 [README.en.md](README.en.md)。版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## License
 

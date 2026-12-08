@@ -46,7 +46,7 @@ describe("post-cleanup repository shape", () => {
       listFiles(path.join(root, "docs")),
       fs.access(path.join(root, "extensions")).then(() => true).catch(() => false),
     ]);
-    const current = [...source, ...scripts, ...tests, ...examples, ...docs.filter((name) => !name.includes("docs/archive/"))];
+    const current = [...source, ...scripts, ...tests, ...examples, ...docs];
     const forbidden = [
       /src\/domain\//, /src\/tools\//, /session-store/, /preview-server/, /renderer/,
       /render-/, /capture-panel/, /generate-doc-assets/, /github-maintenance/,
@@ -144,8 +144,8 @@ describe("post-cleanup repository shape", () => {
   it("keeps current docs free of deleted tool catalogues and stale active paths", async () => {
     const files = [
       "README.md", "README.en.md", "AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md",
-      "SECURITY.md", "ROADMAP.md", "docs/PRODUCT_DIRECTION.md", "docs/ARCHITECTURE.md",
-      "docs/DECISIONS.md", "docs/GOALS.md", "docs/README.md", "docs/TROUBLESHOOTING.md",
+      "SECURITY.md", "docs/PRODUCT_DIRECTION.md", "docs/ARCHITECTURE.md",
+      "docs/DECISIONS.md", "docs/README.md", "docs/TROUBLESHOOTING.md",
     ];
     for (const relative of files) {
       const text = await fs.readFile(path.join(root, relative), "utf8");
@@ -166,8 +166,8 @@ describe("post-cleanup repository shape", () => {
     expect(packageJson.repository.url).toContain("/Doodle.git");
     const strictFiles = [
       "AGENTS.md", "CONTRIBUTING.md",
-      "SECURITY.md", "ROADMAP.md", "docs/PRODUCT_DIRECTION.md",
-      "docs/DECISIONS.md", "docs/GOALS.md", "src/board/mcp/instructions.ts", "src/server.ts",
+      "SECURITY.md", "docs/PRODUCT_DIRECTION.md",
+      "docs/DECISIONS.md", "src/board/mcp/instructions.ts", "src/server.ts",
     ];
     for (const relative of strictFiles) {
       const text = await fs.readFile(path.join(root, relative), "utf8");
@@ -220,15 +220,35 @@ describe("post-cleanup repository shape", () => {
     expect(missing, `the architecture doc names src/board paths that do not exist: ${missing.join(", ")}`).toEqual([]);
   });
 
+  /*
+   * Docs describe the current contract; history belongs to Git and CHANGELOG.
+   *
+   * Finished-goal records, closed audits, archived designs, and marketing
+   * kits restate what the code and commits already say. They drift the moment
+   * the source moves, and an agent reading the tree cannot tell which copy is
+   * true. Removing one is a `git log` lookup, not a loss.
+   */
+  it("keeps no parallel record of finished goals, closed audits, or removed designs", async () => {
+    const forbidden = [
+      "docs/GOALS.md", "docs/EXPERIENCE_AUDIT.md", "docs/BENCHMARK_DESIGN.md",
+      "docs/COMPETITIVE_RESEARCH.md", "docs/EXCALIDRAW_COMPARISON.md",
+      "docs/LAUNCH_KIT.md", "docs/GOVERNANCE.md", "docs/DEPENDENCY_MAINTENANCE.md",
+      "ROADMAP.md", "docs/archive",
+    ];
+    const present = [];
+    for (const relative of forbidden) {
+      const exists = await fs.access(path.join(root, relative)).then(() => true, () => false);
+      if (exists) present.push(relative);
+    }
+    expect(present, `history that belongs in Git came back into the tree: ${present.join(", ")}`).toEqual([]);
+  });
+
   it("links only existing current documentation targets", async () => {
     const files = [
       "README.md", "README.en.md", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md",
-      "ROADMAP.md", "RELEASING.md", "VERSIONING.md", "CHANGELOG.md",
+      "RELEASING.md", "VERSIONING.md", "CHANGELOG.md",
       "docs/README.md", "docs/PRODUCT_DIRECTION.md", "docs/ARCHITECTURE.md",
-      "docs/DECISIONS.md", "docs/TROUBLESHOOTING.md", "docs/GOALS.md",
-      "docs/EXCALIDRAW_COMPARISON.md",
-      "docs/GOVERNANCE.md", "docs/COMPETITIVE_RESEARCH.md",
-      "docs/DEPENDENCY_MAINTENANCE.md", "docs/LAUNCH_KIT.md",
+      "docs/DECISIONS.md", "docs/TROUBLESHOOTING.md", "docs/DIAGRAM_GUIDE.md",
     ];
     const missing = [];
     for (const relative of files) {

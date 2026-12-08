@@ -25,7 +25,7 @@ Doodle has one kernel: **one infinite board shared by a person and an AI**. The 
 AI draws with draw_board  ──▶  You edit / sketch / annotate directly on Excalidraw
          ▲                                              │
          │                                              ▼
-AI reads HANDOFF delta    ◀──  Final state syncs to chat context (or click "通知 Agent")
+AI reads HANDOFF delta    ◀──  "复制给 Agent" copies your delta to paste (or the AI calls get_board)
 ```
 
 There are two entry points: **direct MCP / `npx`** (any host, no clone) and the **Codex plugin** (recommended for Codex users, one command). The four tools always work. A person sees and edits the board by opening `PANEL_URL` (`npm run preview:board`, `npm run doodle`, or the live service already recorded for that board directory). Tools do not embed a canvas beside the chat.
@@ -200,13 +200,12 @@ The full index is [docs/README.md](docs/README.md). The frequently opened ones:
 | Product definition and boundaries | [docs/PRODUCT_DIRECTION.md](docs/PRODUCT_DIRECTION.md) |
 | How to make the AI draw well | [docs/DIAGRAM_GUIDE.md](docs/DIAGRAM_GUIDE.md) |
 | Source layout, HTTP, and safety model | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Goals, acceptance, and measured results | [docs/GOALS.md](docs/GOALS.md) · [docs/EXCALIDRAW_COMPARISON.md](docs/EXCALIDRAW_COMPARISON.md) |
 | Decisions currently in force | [docs/DECISIONS.md](docs/DECISIONS.md) |
 | First stop when something breaks | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | Security, privacy, terms | [SECURITY.md](SECURITY.md) · [PRIVACY.md](PRIVACY.md) · [TERMS.md](TERMS.md) |
 | Handbook for AI coding agents | [AGENTS.md](AGENTS.md) |
 
-Chinese quickstart: [README.md](README.md). History: [CHANGELOG.md](CHANGELOG.md). Plan: [ROADMAP.md](ROADMAP.md).
+Chinese quickstart: [README.md](README.md). History: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

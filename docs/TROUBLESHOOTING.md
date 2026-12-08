@@ -29,7 +29,7 @@ Since `0.8.0`, Excalidraw is the only canvas engine and the default `PANEL_URL` 
 
 ### The Agent does not see my canvas edits automatically
 
-Automatic final-state context sync works only in an embedded MCP Apps view when the host advertises `updateModelContext`. Hosts normally deliver the latest context on the next conversation turn; click 「通知 Agent」 where available, or ask the AI to call `get_board`. If you are using the standalone `PANEL_URL` page, there is no bridge to the current host session: rereading through `get_board` is required. Hosts without `sendMessage` hide the notification button rather than reporting false success.
+The local page does not push into the agent session. Click `复制给 Agent` to copy the human-attributed delta and paste it into the chat, or ask the AI to call `get_board`; it remains the authoritative read.
 
 ### The plugin is not discovered
 
