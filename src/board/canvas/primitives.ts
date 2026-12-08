@@ -7,6 +7,7 @@
  */
 
 import type { BoardItem } from "../model/types.js";
+import { edgeLength, pointOnEdge, spreadStackedAnchors, type EdgeSide } from "../model/size.js";
 
 export function round(value: number): number {
   return Math.round(value * 10) / 10;
@@ -59,6 +60,118 @@ export function crispShortArrows<T extends ArrowInk>(elements: readonly T[]): T[
     return { ...element, roughness: 0 };
   });
   return changed ? next : null;
+}
+
+type LiveArrow = ArrowInk & {
+  id: string;
+  x?: number;
+  y?: number;
+  isDeleted?: boolean;
+  startBinding?: { elementId?: string } | null;
+  endBinding?: { elementId?: string } | null;
+};
+
+function arrowPoint(element: LiveArrow, end: "start" | "end"): { x: number; y: number } {
+  const x = finite(element.x);
+  const y = finite(element.y);
+  if (end === "start") return { x, y };
+  const last = element.points?.[element.points.length - 1];
+  const dx = last ? (Array.isArray(last) ? last[0] : finite(last.x)) : finite(element.width);
+  const dy = last ? (Array.isArray(last) ? last[1] : finite(last.y)) : finite(element.height);
+  return { x: x + dx, y: y + dy };
+}
+
+function nearestSide(box: { x: number; y: number; w: number; h: number }, point: { x: number; y: number }): { side: EdgeSide; t: number; distance: number } {
+  const left = Math.abs(point.x - box.x);
+  const right = Math.abs(point.x - (box.x + box.w));
+  const top = Math.abs(point.y - box.y);
+  const bottom = Math.abs(point.y - (box.y + box.h));
+  const distance = Math.min(left, right, top, bottom);
+  if (distance === left) return { side: "left", distance, t: box.h ? (point.y - box.y) / box.h : 0.5 };
+  if (distance === right) return { side: "right", distance, t: box.h ? (point.y - box.y) / box.h : 0.5 };
+  if (distance === top) return { side: "top", distance, t: box.w ? (point.x - box.x) / box.w : 0.5 };
+  return { side: "bottom", distance, t: box.w ? (point.x - box.x) / box.w : 0.5 };
+}
+
+function withEndpoint<T extends LiveArrow>(element: T, end: "start" | "end", next: { x: number; y: number }): T {
+  const points = (element.points ?? [[0, 0], [finite(element.width), finite(element.height)]]).map((point) =>
+    (Array.isArray(point) ? [point[0], point[1]] : [finite(point.x), finite(point.y)]) as [number, number]);
+  if (end === "end") {
+    points[points.length - 1] = [next.x - finite(element.x), next.y - finite(element.y)];
+    const xs = points.map((point) => point[0]);
+    const ys = points.map((point) => point[1]);
+    return { ...element, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  }
+  const dx = next.x - finite(element.x);
+  const dy = next.y - finite(element.y);
+  const shifted = points.map((point, index) => (index === 0 ? [0, 0] : [point[0] - dx, point[1] - dy]) as [number, number]);
+  const xs = shifted.map((point) => point[0]);
+  const ys = shifted.map((point) => point[1]);
+  return { ...element, x: next.x, y: next.y, points: shifted, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
+/** Pull arrows that share one side of a shape apart, instead of stacking them on one point. */
+export function spreadLiveArrowEnds<T extends LiveArrow>(elements: readonly T[]): T[] | null {
+  const boxes = new Map<string, { x: number; y: number; w: number; h: number }>();
+  for (const element of elements) {
+    if (element.isDeleted || element.type === "arrow" || element.type === "line" || element.type === "text") continue;
+    if (element.type !== "rectangle" && element.type !== "ellipse" && element.type !== "diamond") continue;
+    boxes.set(element.id, { x: finite(element.x), y: finite(element.y), w: finite(element.width), h: finite(element.height) });
+  }
+  if (!boxes.size) return null;
+  type Hit = { index: number; end: "start" | "end"; side: EdgeSide; t: number; order: number; boxId: string };
+  const groups = new Map<string, Hit[]>();
+  elements.forEach((element, index) => {
+    if (element.isDeleted || (element.type !== "arrow" && element.type !== "line")) return;
+    if ((element.points?.length ?? 2) > 2) return;
+    for (const end of ["start", "end"] as const) {
+      const binding = end === "start" ? element.startBinding : element.endBinding;
+      const box = binding?.elementId ? boxes.get(binding.elementId) : undefined;
+      if (!box || box.w <= 0 || box.h <= 0) continue;
+      const point = arrowPoint(element, end);
+      const side = nearestSide(box, point);
+      if (side.distance > 24) continue;
+      const other = arrowPoint(element, end === "start" ? "end" : "start");
+      const hit: Hit = {
+        index, end, side: side.side, t: side.t, boxId: binding!.elementId!,
+        order: side.side === "left" || side.side === "right" ? other.y : other.x,
+      };
+      const key = `${hit.boxId}|${end}|${hit.side}`;
+      const list = groups.get(key);
+      if (list) list.push(hit);
+      else groups.set(key, [hit]);
+    }
+  });
+  const moves = new Map<string, { x: number; y: number }>();
+  for (const hits of groups.values()) {
+    const box = boxes.get(hits[0].boxId);
+    if (!box) continue;
+    const spread = spreadStackedAnchors(hits.map((hit) => ({ t: hit.t, order: hit.order })), edgeLength(box, hits[0].side));
+    if (!spread) continue;
+    hits.forEach((hit, index) => moves.set(`${hit.index}|${hit.end}`, pointOnEdge(box, hit.side, spread[index])));
+  }
+  if (!moves.size) return null;
+  let changed = false;
+  const next = elements.map((element, index) => {
+    let current = element;
+    for (const end of ["start", "end"] as const) {
+      const point = moves.get(`${index}|${end}`);
+      if (!point) continue;
+      const before = arrowPoint(current, end);
+      if (Math.abs(before.x - point.x) < 0.5 && Math.abs(before.y - point.y) < 0.5) continue;
+      current = withEndpoint(current, end, point);
+      changed = true;
+    }
+    return current;
+  });
+  return changed ? next : null;
+}
+
+/** Crisp a short arrow, then separate tips that landed on the same spot. */
+export function tuneLiveArrows<T extends LiveArrow>(elements: readonly T[]): T[] | null {
+  const crisped = crispShortArrows(elements);
+  const spread = spreadLiveArrowEnds(crisped ?? elements);
+  return spread ?? crisped;
 }
 
 export function textOf(item: BoardItem): string {

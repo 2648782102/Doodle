@@ -38,6 +38,24 @@ describe("simple shared board", () => {
     expect(() => addBoardItem(board, { type: "note", x: Number.NaN, y: 0 })).toThrow();
   });
 
+  it("fans arrows that would share one edge after a card moves", () => {
+    let board = addBoardItems(createEmptyBoard(), [
+      { type: "rect", id: "a", x: 0, y: 0, w: 120, h: 120, text: "A", author: "human" },
+      { type: "rect", id: "b", x: 320, y: 0, w: 100, h: 60, text: "B", author: "human" },
+      { type: "rect", id: "c", x: 320, y: 160, w: 100, h: 60, text: "C", author: "human" },
+      { type: "line", id: "up", x: 120, y: 60, w: 200, h: -30, text: "", startItemId: "a", endItemId: "b", author: "human" },
+      { type: "line", id: "down", x: 120, y: 60, w: 200, h: 130, text: "", startItemId: "a", endItemId: "c", author: "human" },
+    ]);
+    board = updateBoardItem(board, "a", { x: 8 });
+    const up = board.items.find((item) => item.id === "up");
+    const down = board.items.find((item) => item.id === "down");
+    expect(up.x).toBe(down.x);
+    expect(up.y).not.toBe(down.y);
+    expect(up.y).toBeLessThan(down.y);
+    expect(up.x + up.w).toBe(320);
+    expect(down.x + down.w).toBe(320);
+  });
+
   it("keeps signed line deltas as directed endpoints", () => {
     const board = addBoardItem(createEmptyBoard(), {
       type: "line",

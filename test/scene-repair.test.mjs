@@ -5,6 +5,28 @@ import { excalidrawElementsToBoardItems } from "../dist/board/canvas/from-excali
 import { diffBoardItems } from "../dist/board/model/diff.js";
 
 describe("live scene repair", () => {
+  it("separates arrow tips that landed on the same side of a card", () => {
+    const card = { id: "card", type: "rectangle", x: 200, y: 0, width: 100, height: 80 };
+    const upper = {
+      id: "upper", type: "arrow", x: 80, y: 10, points: [[0, 0], [120, 30]],
+      endBinding: { elementId: "card" },
+    };
+    const lower = {
+      id: "lower", type: "arrow", x: 80, y: 70, points: [[0, 0], [120, -30]],
+      endBinding: { elementId: "card" },
+    };
+    const repaired = applyCanvasRepair([card, upper, lower], "selection", null);
+    const nextUpper = repaired.elements.find((element) => element.id === "upper");
+    const nextLower = repaired.elements.find((element) => element.id === "lower");
+    const upperEnd = nextUpper.y + nextUpper.points[1][1];
+    const lowerEnd = nextLower.y + nextLower.points[1][1];
+    expect(nextUpper.x + nextUpper.points[1][0]).toBe(200);
+    expect(nextLower.x + nextLower.points[1][0]).toBe(200);
+    expect(upperEnd).not.toBe(lowerEnd);
+    expect(upperEnd).toBeLessThan(lowerEnd);
+    expect(nextUpper.endBinding).toEqual({ elementId: "card" });
+  });
+
   it("sharpens a 12px arrow without moving its tip", () => {
     const arrow = {
       id: "tiny", type: "arrow", roughness: 1,
