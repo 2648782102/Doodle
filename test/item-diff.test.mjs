@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiBatchRevert, aiTouchedIds, aiUndoLabel, changedIds, diffBoardItems, isEmptyDiff, touchedIds } from "../dist/board/model/diff.js";
+import { aiBadgeLabel, aiBatchRevert, aiTouchedIds, aiUndoLabel, changedIds, diffBoardItems, isEmptyDiff, touchedIds } from "../dist/board/model/diff.js";
 import { addBoardItems, createEmptyBoard, updateBoardItems } from "../dist/board/types.js";
 
 const item = (id, overrides = {}) => ({
@@ -116,6 +116,8 @@ describe("board item diff", () => {
     expect(revert.added).toEqual([]);
     expect(revert.updated.map((entry) => entry.id)).toEqual(["a"]);
     expect(revert.updated[0].patch.text).toBe("原句");
+    expect(aiBadgeLabel("b", revert.removed)).toBe("新");
+    expect(aiBadgeLabel("a", revert.removed)).toBe("改");
     expect(revert.updated[0].patch.x).toBe(0);
     const idle = aiBatchRevert(before, after, []);
     expect(idle.removed).toEqual([]);

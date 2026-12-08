@@ -161,6 +161,11 @@ export function aiUndoLabel(batch: { added: number; edited: number; removed: num
   return parts.length ? `撤销 AI · ${parts.join(" · ")}` : "撤销 AI";
 }
 
+/** Badge on one object in the batch: a new object reads 新, an edit reads 改. */
+export function aiBadgeLabel(id: string, addedIds: readonly string[]): "新" | "改" {
+  return addedIds.includes(id) ? "新" : "改";
+}
+
 export function changedIds(before: BoardItem[], after: BoardItem[]): Set<string> {
   const previous = new Map(before.map((item) => [item.id, item]));
   const next = new Map(after.map((item) => [item.id, item]));
