@@ -16,6 +16,51 @@ export function finite(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
+/**
+ * Below this, a rough arrowhead covers the shaft and the mark reads as a dot.
+ * The stored length stays; only the ink changes.
+ */
+export const SHORT_ARROW_PX = 36;
+
+/** Arrowhead in pixels, always smaller than the shaft it sits on. */
+export function readableArrowHead(length: number): number {
+  const usual = 8;
+  if (!(length > 0) || length >= SHORT_ARROW_PX) return usual;
+  return Math.round(Math.min(usual, Math.max(3, length * 0.35)) * 10) / 10;
+}
+
+type ArrowInk = {
+  type?: string;
+  roughness?: number;
+  width?: number;
+  height?: number;
+  points?: Array<[number, number] | { x?: number; y?: number }>;
+};
+
+function arrowElementLength(element: ArrowInk): number {
+  const last = element.points?.[element.points.length - 1];
+  if (last) {
+    const x = Array.isArray(last) ? last[0] : finite(last.x);
+    const y = Array.isArray(last) ? last[1] : finite(last.y);
+    const span = Math.hypot(x, y);
+    if (span > 0) return span;
+  }
+  return Math.hypot(element.width ?? 0, element.height ?? 0);
+}
+
+/** Drop the wobble on a short arrow so the shaft and the head stay separate. */
+export function crispShortArrows<T extends ArrowInk>(elements: readonly T[]): T[] | null {
+  let changed = false;
+  const next = elements.map((element) => {
+    if (element.type !== "arrow" && element.type !== "line") return element;
+    const length = arrowElementLength(element);
+    if (length <= 0 || length >= SHORT_ARROW_PX || element.roughness === 0) return element;
+    changed = true;
+    return { ...element, roughness: 0 };
+  });
+  return changed ? next : null;
+}
+
 export function textOf(item: BoardItem): string {
   return item.text;
 }

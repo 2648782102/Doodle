@@ -93,6 +93,21 @@ describe("Board v1 → SVG", () => {
     expect(boardToSvg(weighted)).toContain('stroke="#e04a4a" stroke-width="6"');
   });
 
+  it("keeps a 12px arrow a shaft plus a head, not a marker that covers it", () => {
+    let board = createEmptyBoard("short");
+    board = addBoardItems(board, [
+      { type: "line", id: "short", x: 10, y: 10, w: 12, h: 0, text: "" },
+    ]);
+    const svg = boardToSvg(board);
+    const marker = svg.match(/<marker id="arrow-short"[^>]*>/)?.[0] ?? "";
+    const head = Number(marker.match(/markerWidth="([^"]+)"/)?.[1]);
+    expect(marker).toContain('markerUnits="userSpaceOnUse"');
+    expect(head).toBeGreaterThan(0);
+    expect(head).toBeLessThan(12);
+    expect(svg).toContain("M 10 10 L 22 10");
+    expect(svg).toContain(`L${head},`);
+  });
+
   it("honours maxSize without distorting the aspect ratio", () => {
     const wide = boardToSvg(sampleBoard(), { maxSize: 400 });
     const width = Number(wide.match(/width="(\d+)"/)?.[1]);

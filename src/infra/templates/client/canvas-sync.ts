@@ -1,5 +1,6 @@
 import type { BoardSnapshot } from "./types.js";
 import type { SyncEvent } from "./sync-state.js";
+import { crispShortArrows } from "../../../board/canvas/primitives.js";
 import { stableStringify } from "../../../board/model/fingerprint.js";
 import { mergeBoardEdits, type MergeBoard } from "./three-way-merge.js";
 import { isStaleRevision, objectConflictError } from "./write-recovery.js";
@@ -223,9 +224,10 @@ export function applyCanvasRepair<T extends RepairElement>(
   tool: string | undefined,
   baseline: readonly T[] | null,
 ): { elements: T[] | null; baseline: readonly T[] | null } {
-  const rebound = rebindArrowsToContainers(elements);
-  const attached = attachLooseEnds((rebound ?? elements) as unknown as SceneNode[]);
-  const prepared = (attached ?? rebound) as T[] | null;
+  const crisped = crispShortArrows(elements) as T[] | null;
+  const source = crisped ?? elements, rebound = rebindArrowsToContainers(source);
+  const attached = attachLooseEnds((rebound ?? source) as unknown as SceneNode[]);
+  const prepared = (attached ?? rebound ?? crisped) as T[] | null;
   const current = (prepared ?? elements) as unknown as SceneNode[];
   const followed = tool === "eraser" ? null : followArrowEnds(baseline as unknown as SceneNode[] | null, current);
   const moved = (followed ?? prepared) as T[] | null;
@@ -233,7 +235,7 @@ export function applyCanvasRepair<T extends RepairElement>(
   const erased = tool === "eraser" ? keepNonStrokes(baseline ?? scene, scene) : null;
   const live = erased ?? moved ?? elements;
   return {
-    elements: erased ?? moved ?? null,
+    elements: erased ?? moved ?? crisped,
     baseline: tool === "eraser" ? baseline : live.map((element) => ({ ...element })),
   };
 }
