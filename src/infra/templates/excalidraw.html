@@ -1328,6 +1328,8 @@
      * panes on one line rather than three different sizes.
      */
     .doodle-topbar { position: fixed; top: 16px; left: 16px; z-index: 23; height: 44px; display: flex; gap: 2px; align-items: center; padding: 4px 8px 4px 4px; border-radius: var(--doodle-radius); transition: box-shadow var(--doodle-duration) var(--doodle-ease), opacity var(--doodle-duration) var(--doodle-ease), visibility 0s linear; }
+    .doodle-author-chip { margin: 0 4px; padding: 0 8px; border-radius: 999px; border: 1px solid currentColor; font-size: 12px; line-height: 20px; white-space: nowrap; pointer-events: none; }
+    .doodle-author-chip[hidden] { display: none; }
     .doodle-topbar:has(#doodleLibraryToggle[aria-expanded="true"]) { border-color: var(--doodle-border-strong); }
     body.doodle-drawer-open .doodle-topbar { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--doodle-duration) var(--doodle-ease), visibility 0s linear var(--doodle-duration); }
     body:has(.excalidraw .dropdown-menu) .doodle-topbar,
@@ -2409,6 +2411,7 @@
     -->
     <button class="doodle-tool doodle-tool-icon" id="doodleShortcutToggle" type="button"
             aria-expanded="false" aria-controls="doodleShortcuts" title="键盘快捷键" aria-label="键盘快捷键">?</button>
+    <span class="doodle-author-chip" id="doodleAuthorChip" hidden></span>
     <div class="doodle-sync-state" id="doodleSyncState" data-phase="idle" data-channel="standalone" role="status" aria-live="polite">
       <span class="doodle-sync-dot" aria-hidden="true"></span>
       <span class="doodle-sync-label" data-sync-label>就绪</span>

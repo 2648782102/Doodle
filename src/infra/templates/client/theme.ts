@@ -3,6 +3,7 @@
  */
 
 import { aiBatchRevert, isEmptyDiff } from "../../../board/model/diff.js";
+import { selectedBoardIds, selectionAuthorLabel, selectionAuthorship } from "../../../board/view/notify-message.js";
 import type { BoardItem } from "../../../board/model/types.js";
 import type { LiquidGlassController } from "../liquid-glass.js";
 import { showError } from "./banner.js";
@@ -409,6 +410,18 @@ export function bindAiTouchSource(source: {
 export function queueAiTouches(ids: readonly string[], before: readonly unknown[] = [], after: readonly unknown[] = []): void {
   rememberAiBatch(ids, before, after);
   paintAiTouches();
+}
+
+/** Say who drew the current selection. Hidden when nothing on the board is selected. */
+export function placeSelectionAuthor(items: readonly unknown[] | undefined, selected: Record<string, unknown> | null | undefined): void {
+  const chip = document.querySelector<HTMLElement>("#doodleAuthorChip");
+  if (!chip) return;
+  const label = selectionAuthorLabel(selectionAuthorship(
+    (items ?? []) as { id?: string; author?: string }[],
+    selectedBoardIds(selected),
+  ));
+  chip.hidden = !label;
+  chip.textContent = label ?? "";
 }
 
 /** Keep the badges on the objects while the camera moves. */

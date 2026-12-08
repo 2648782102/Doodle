@@ -503,4 +503,19 @@ describe("human canvas contract", () => {
     expect(undone.stillThere, "the AI note is still on the board").toBe(false);
     expect(undone.buttonHidden, "undo stayed available after the batch was gone").toBe(true);
   }, 60_000);
+
+  it("shows who drew the selection in the top bar", async () => {
+    await page.keyboard.press("Escape");
+    await server.callTool({
+      name: "draw_board",
+      arguments: { author: "ai", items: [{ type: "note", x: 240, y: 200, w: 180, h: 80, text: "作者" }] },
+    });
+    await page.waitForSelector("[data-ai-touch]", { timeout: 10_000 });
+    await page.evaluate(() => document.querySelector(".excalidraw")?.focus());
+    await page.keyboard.press("Control+a");
+    await page.waitForFunction(() => {
+      const text = document.querySelector("#doodleAuthorChip")?.textContent ?? "";
+      return text === "AI 画的" || text === "人画的" || text === "人和 AI";
+    }, { timeout: 5_000 });
+  }, 60_000);
 });
