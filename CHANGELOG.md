@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- `撤销 AI` names an edited object, not only the count. One edit reads 改了「改过」; an edit with no name says its kind, such as 改了一块矩形. Added objects stay a count.
 - `复制给 Agent` includes an undo that puts an AI object back or restores its text. The author stays `ai`, so the copy used to say nothing had changed.
 - `HANDOFF` reports an undo that puts an AI object back or restores its text. The object keeps its author, so the read used to say the person had changed nothing.
 - `撤销 AI` wraps inside the screen. A long deletion name no longer runs off the left edge of a phone, and the extra lines stay above 复制给 Agent.

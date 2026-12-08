@@ -159,28 +159,32 @@ export function aiUndoLabel(batch: {
   removed: number;
   removedNames?: readonly string[];
   removedKinds?: readonly string[];
+  editedNames?: readonly string[];
+  editedKinds?: readonly string[];
 }): string {
   const parts: string[] = [];
   if (batch.added > 0) parts.push(`新增 ${batch.added}`);
-  if (batch.edited > 0) parts.push(`改了 ${batch.edited}`);
-  if (batch.removed > 0) parts.push(deletedPhrase(batch.removed, batch.removedNames, batch.removedKinds));
+  if (batch.edited > 0) parts.push(objectPhrase("改了", batch.edited, batch.editedNames, batch.editedKinds));
+  if (batch.removed > 0) parts.push(objectPhrase("删了", batch.removed, batch.removedNames, batch.removedKinds));
   return parts.length ? `撤销 AI · ${parts.join(" · ")}` : "撤销 AI";
 }
 
 /**
- * A deletion has no badge, so the button names what would come back.
- * A title or text wins. With neither, the kind is the only thing to say:
- * 「删了 1」 does not tell a blank rectangle from an arrow.
+ * Name the objects in one part of the batch.
+ *
+ * A title or text wins, because 「改了 1」 does not say which card.
+ * With neither, the kind is the only thing left: a blank rectangle and an
+ * arrow are not the same undo. Two names, then a count.
  */
-function deletedPhrase(count: number, names: readonly string[] | undefined, kinds?: readonly string[]): string {
+function objectPhrase(verb: "改了" | "删了", count: number, names?: readonly string[], kinds?: readonly string[]): string {
   const shown = (names ?? [])
     .map((name) => name.replace(/\s+/g, " ").trim())
     .filter(Boolean)
     .slice(0, 2)
     .map((name) => (name.length > 12 ? `${name.slice(0, 11)}…` : name));
-  if (!shown.length) return unnamedDeletion(count, kinds);
+  if (!shown.length) return unnamedObjects(verb, count, kinds);
   const listed = shown.map((name) => `「${name}」`).join("、");
-  return count > shown.length ? `删了${listed} 等 ${count}` : `删了${listed}`;
+  return count > shown.length ? `${verb}${listed} 等 ${count}` : `${verb}${listed}`;
 }
 
 const DELETED_KIND: Record<string, { one: string; many: string; noun: string }> = {
@@ -193,14 +197,14 @@ const DELETED_KIND: Record<string, { one: string; many: string; noun: string }> 
   image: { one: "一张图片", many: "张图片", noun: "图片" },
 };
 
-function unnamedDeletion(count: number, kinds: readonly string[] | undefined): string {
+function unnamedObjects(verb: "改了" | "删了", count: number, kinds: readonly string[] | undefined): string {
   const words = [...new Set((kinds ?? []).map((kind) => DELETED_KIND[kind]).filter((word) => word !== undefined))];
-  if (words.length === 1) return count === 1 ? `删了${words[0].one}` : `删了 ${count} ${words[0].many}`;
+  if (words.length === 1) return count === 1 ? `${verb}${words[0].one}` : `${verb} ${count} ${words[0].many}`;
   if (words.length > 1) {
     const listed = words.slice(0, 2).map((word) => word.noun).join("、");
-    return words.length > 2 || count > words.length ? `删了${listed} 等 ${count}` : `删了${listed}`;
+    return words.length > 2 || count > words.length ? `${verb}${listed} 等 ${count}` : `${verb}${listed}`;
   }
-  return `删了 ${count}`;
+  return `${verb} ${count}`;
 }
 
 /** Badge on one object in the batch: a new object reads 新, an edit reads 改. */

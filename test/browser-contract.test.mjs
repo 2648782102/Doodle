@@ -530,7 +530,7 @@ describe("human canvas contract", () => {
     });
     const revision = String(edited.structuredContent.revision);
     await page.waitForFunction((rev) => document.querySelector("#doodleUndoAi")?.dataset.revision === rev, revision, { timeout: 10_000 });
-    expect(await page.locator("#doodleUndoAi").innerText()).toContain("改了");
+    expect(await page.locator("#doodleUndoAi").innerText()).toContain("改了「改过」");
     const kind = await page.evaluate((noteId) => document.querySelector(`[data-ai-touch="${noteId}"] span`)?.textContent ?? "", id);
     expect(kind).toBe("改");
     await page.click("#doodleUndoAi");
