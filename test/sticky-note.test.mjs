@@ -10,6 +10,7 @@ import {
   STICKY_HEIGHT,
   STICKY_WIDTH,
 } from "../dist/infra/templates/client/sticky-note.js";
+import { noteDrawingTool } from "../dist/infra/templates/client/theme.js";
 
 const view = { offsetLeft: 0, offsetTop: 0, scrollX: 0, scrollY: 0, zoom: 1 };
 
@@ -45,6 +46,24 @@ describe("empty-canvas sticky note", () => {
     expect(elementAt([card, label], { x: 150, y: 145 })?.id).toBe("card");
     expect(shouldPlaceNote("selection", elementAt([card, label], { x: 150, y: 145 }), false)).toBe(false);
     expect(shouldPlaceNote("selection", elementAt([card, label], { x: 10, y: 10 }), false)).toBe(true);
+  });
+
+  it("keeps the arrow tool after a stroke and lets a real switch win", () => {
+    const hold = { ids: new Set() };
+    expect(noteDrawingTool(hold, "arrow", [])).toBeNull();
+    expect(hold.tool).toBe("arrow");
+    const arrow = { id: "a1", type: "arrow" };
+    expect(noteDrawingTool(hold, "selection", [arrow])).toBe("arrow");
+    expect(hold.tool).toBe("arrow");
+    expect(noteDrawingTool(hold, "arrow", [arrow])).toBeNull();
+    expect(noteDrawingTool(hold, "selection", [arrow])).toBeNull();
+    expect(hold.tool).toBe("selection");
+    const lineHold = { tool: "line", ids: new Set() };
+    expect(noteDrawingTool(lineHold, "selection", [{ id: "l1", type: "line" }])).toBe("line");
+    const shape = { tool: "rectangle", ids: new Set() };
+    expect(noteDrawingTool(shape, "selection", [{ id: "r1", type: "rectangle" }])).toBeNull();
+    const eraser = { tool: "eraser", ids: new Set(["a1"]) };
+    expect(noteDrawingTool(eraser, "selection", [arrow])).toBeNull();
   });
 
   it("leaves a chosen tool and an open text editor alone", () => {
