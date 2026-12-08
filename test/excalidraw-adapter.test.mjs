@@ -361,6 +361,37 @@ describe("degenerate canvas elements", () => {
     expect(() => parseBoard(JSON.parse(JSON.stringify(board)))).not.toThrow();
   });
 
+  it("keeps an arrow still when the canvas only reports the stroke inset", () => {
+    // Excalidraw strokes an arrow half a pixel inside its box. A pan fires
+    // onChange, and writing that inset back made the next render inset it
+    // again: every move of the board walked both ends. Thirty passes is the
+    // accumulation the person sees; a real drag still moves the arrow.
+    let board = addBoardItems(createEmptyBoard(), [
+      { type: "line", id: "arrow", x: 380, y: 240, w: 80, h: 16, text: "", author: "ai" },
+    ]);
+    const insets = [
+      { x: 380.5, y: 240.5, points: [[0, 0], [79, 15]] },
+      { x: 380, y: 240, points: [[0.5, 0.5], [79.5, 15.5]] },
+    ];
+    for (let step = 0; step < 30; step += 1) {
+      const inset = insets[step % 2];
+      board = boardItemsFromExcalidrawBoard(board, [{
+        id: "arrow", type: "arrow", width: 80, height: 16, ...inset,
+      }]);
+      expect(board.items[0]).toMatchObject({ x: 380, y: 240, w: 80, h: 16, shape: "straight" });
+    }
+    const dragged = boardItemsFromExcalidrawBoard(board, [{
+      id: "arrow", type: "arrow", x: 420, y: 280, width: 80, height: 16,
+      points: [[0, 0], [80, 16]],
+    }]);
+    expect(dragged.items[0]).toMatchObject({ x: 420, y: 280, w: 80, h: 16 });
+    const shortened = boardItemsFromExcalidrawBoard(board, [{
+      id: "arrow", type: "arrow", x: 380, y: 240, width: 40, height: 16,
+      points: [[0, 0], [40, 16]],
+    }]);
+    expect(shortened.items[0]).toMatchObject({ x: 380, y: 240, w: 40, h: 16 });
+  });
+
   it("binds an arrow tip that lands on a card or just short of it", () => {
     const stored = addBoardItems(createEmptyBoard(), [
       { type: "rect", id: "frame", x: 0, y: 0, w: 800, h: 600, text: "", role: "frame", variant: "frame", author: "ai" },
