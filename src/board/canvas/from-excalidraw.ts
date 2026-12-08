@@ -13,7 +13,7 @@ import type {
   ExcalidrawLikeElement,
 } from "./types.js";
 import { MIN_STORED_SIZE } from "./types.js";
-import { arrowTargetAt, finite, lineWithinInset, normalizeLineGeometry, round, splitText } from "./primitives.js";
+import { arrowTargetAt, finite, lineWithinInset, normalizeLineGeometry, projectedVariant, round, splitText } from "./primitives.js";
 import { boardItemsToExcalidrawSkeleton, boardToExcalidrawFiles } from "./to-excalidraw.js";
 import { stableItemFingerprint } from "../model/fingerprint.js";
 
@@ -268,6 +268,7 @@ export function excalidrawElementsToBoardItems(
       ? previous
       : undefined;
     const lineShape = type === "line" ? projectedLineShape(element, previous) : undefined;
+    const variant = projectedVariant(element, custom?.variant);
     const item: BoardItem = {
       id,
       type,
@@ -284,8 +285,7 @@ export function excalidrawElementsToBoardItems(
       updatedAt: timestamp,
       ...(labels.title ? { title: labels.title } : {}),
       ...(element.groupIds?.length ? { groupId: element.groupIds[0] } : {}),
-      ...(element.roundness ? { variant: "card" as const } : {}),
-      ...(element.strokeStyle === "dashed" ? { variant: "frame" as const } : {}),
+      ...(variant ? { variant } : {}),
       ...(custom?.role && typeof custom.role === "string" ? { role: custom.role as BoardItem["role"] } : {}),
       ...(custom?.z && typeof custom.z === "number" ? { z: custom.z } : {}),
       ...(custom?.emphasis ? { emphasis: custom.emphasis as BoardItem["emphasis"] } : {}),
@@ -295,7 +295,6 @@ export function excalidrawElementsToBoardItems(
       ...(lineShape ? { shape: lineShape } : {}),
       ...(type === "line" && element.startBinding?.elementId ? { startItemId: element.startBinding.elementId } : {}),
       ...(type === "line" && element.endBinding?.elementId ? { endItemId: element.endBinding.elementId } : {}),
-      ...(custom?.variant && typeof custom.variant === "string" ? { variant: custom.variant as BoardItem["variant"] } : {}),
       ...((Object.keys(itemStyle(element)).length || custom?.textColor)
         ? { style: {
           ...itemStyle(element),

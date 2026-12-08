@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- Choosing sharp corners, or ungrouping, sticks. The canvas used to omit `variant` and `groupId` from the patch, and the stored value survived, so a reload put the rounded corners or the group back.
 - Ctrl+wheel zoom uses the same step up and down. The previous curve grew with the current zoom, so zooming in and then out by the same gesture did not return.
 - The arrow properties that Excalidraw left in English now read 箭头类型, 直线箭头, 曲线箭头, and 折线箭头.
 

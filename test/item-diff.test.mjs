@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { changedIds, diffBoardItems, isEmptyDiff, touchedIds } from "../dist/board/model/diff.js";
+import { addBoardItems, createEmptyBoard, updateBoardItems } from "../dist/board/types.js";
 
 const item = (id, overrides = {}) => ({
   id,
@@ -57,6 +58,18 @@ describe("board item diff", () => {
     const diff = diffBoardItems(previous, next);
     expect(diff.updated[0].patch.title).toBe("");
     expect(diff.updated[0].patch.text).toBe("需求");
+  });
+
+  it("clears a group and a card variant the canvas dropped", () => {
+    const previous = [item("a", { groupId: "g1", variant: "card" })];
+    const next = [item("a")];
+    const diff = diffBoardItems(previous, next);
+    expect(diff.updated[0].patch.groupId).toBe("");
+    expect(diff.updated[0].patch.variant).toBe("");
+    let board = addBoardItems(createEmptyBoard(), [item("a", { groupId: "g1", variant: "card" })]);
+    board = updateBoardItems(board, diff.updated);
+    expect(board.items[0].groupId).toBeUndefined();
+    expect(board.items[0].variant).toBeUndefined();
   });
 
   it("names the ids a diff touches, and nothing else", () => {
