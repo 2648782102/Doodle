@@ -74,6 +74,36 @@ function clipLabel(value: string | undefined): string {
  *
  * A selected label is `${id}_text`. That is the card, not a second object.
  */
+export type SelectionAuthorship = "human" | "ai" | "mixed";
+
+/**
+ * Who drew the selected board objects.
+ *
+ * Labels map back to their card. Ids that are not on the board are ignored.
+ * Empty and unknown selections say nothing, so the chip stays hidden.
+ */
+export function selectionAuthorship(
+  items: readonly { id?: string; author?: string }[],
+  ids: readonly string[],
+): SelectionAuthorship | null {
+  const wanted = new Set(ids);
+  const authors = new Set<string>();
+  for (const item of items) {
+    if (!item.id || !wanted.has(item.id)) continue;
+    if (item.author === "human" || item.author === "ai") authors.add(item.author);
+  }
+  if (authors.size === 0) return null;
+  if (authors.size > 1) return "mixed";
+  return authors.has("ai") ? "ai" : "human";
+}
+
+export function selectionAuthorLabel(kind: SelectionAuthorship | null): string | null {
+  if (kind === "ai") return "AI 画的";
+  if (kind === "human") return "人画的";
+  if (kind === "mixed") return "人和 AI";
+  return null;
+}
+
 export function selectedBoardIds(selected: Record<string, unknown> | null | undefined): string[] {
   if (!selected) return [];
   const ids: string[] = [];

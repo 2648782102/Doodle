@@ -40,6 +40,7 @@ import {
   focusCanvasForKeys,
   initUpstreamLabels,
   placeAiTouches,
+  placeSelectionAuthor,
   queueAiTouches,
   noteDrawingTool,
   isDoodleTheme,
@@ -264,6 +265,7 @@ function CanvasApp({ initial }: { initial: BoardSnapshot }) {
     if (restoreTool) api?.setActiveTool?.({ type: restoreTool });
     rememberViewport(paintedBoardId.current ?? activeSnapshot?.id, appState);
     placeAiTouches();
+    placeSelectionAuthor(activeSnapshot?.items, (appState as { selectedElementIds?: Record<string, unknown> }).selectedElementIds);
     if (!api || applyingRemote.current || !activeSnapshot) return;
     if (!repairingScene) {
       const tool = (appState as { activeTool?: { type?: string } }).activeTool?.type;
@@ -380,7 +382,6 @@ async function recoverPendingWork(): Promise<void> {
   });
 }
 
-/** Merge unsent edits when the live channel returns, including after an outage. */
 function onConnectivityChange(offline: boolean): void {
   status.send(offline ? "offline" : "online");
   if (!offline && !isEditing(currentAppState.current)) void recoverPendingWork();

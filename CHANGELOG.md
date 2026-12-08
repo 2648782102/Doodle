@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- Selecting objects names who drew them in the top bar: `人画的`, `AI 画的`, or `人和 AI`. An empty selection hides the chip.
 - While the AI badge is up, `撤销 AI` removes what that batch added and puts the changed objects back. The button goes away with the badge, so it cannot rewind an older batch.
 - An AI write badges the objects it just added or changed. The badge is page chrome, not board data: the next AI batch replaces it, and a click or stroke on the canvas clears it. A person's own save is not badged.
 - `复制给 Agent` shows the one-line delta on the page, and copies that delta rather than the whole board. If nothing changed since the anchor and objects are selected, the message names those ids. The page still cannot push into the host chat, and copying does not move the anchor.

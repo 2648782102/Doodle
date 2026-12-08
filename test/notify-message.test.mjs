@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { humanDeltaMessage, pickNotifyBaseline, selectedBoardIds } from "../dist/board/view/notify-message.js";
+import { humanDeltaMessage, pickNotifyBaseline, selectedBoardIds, selectionAuthorLabel, selectionAuthorship } from "../dist/board/view/notify-message.js";
 
 function board(revision, items) {
   return { id: "b", title: "t", revision, updatedAt: "2026-12-07T00:00:00.000Z", items };
@@ -95,6 +95,18 @@ describe("human delta message", () => {
     expect(delta.summary).toContain("人改动了");
     expect(delta.text).toContain("need · ");
     expect(delta.text).not.toContain("当前选中");
+  });
+
+  it("names who drew the selection", () => {
+    const items = [
+      { id: "need", author: "human" },
+      { id: "review", author: "ai" },
+    ];
+    expect(selectionAuthorship(items, [])).toBeNull();
+    expect(selectionAuthorship(items, ["missing"])).toBeNull();
+    expect(selectionAuthorLabel(selectionAuthorship(items, selectedBoardIds({ need_text: true })))).toBe("人画的");
+    expect(selectionAuthorLabel(selectionAuthorship(items, ["review"]))).toBe("AI 画的");
+    expect(selectionAuthorLabel(selectionAuthorship(items, ["need", "review"]))).toBe("人和 AI");
   });
 
   it("maps a selected label back to its card", () => {
