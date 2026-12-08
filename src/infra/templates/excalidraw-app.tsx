@@ -40,7 +40,9 @@ import { presentRecoveredConflict, presentWriteFailure } from "./client/write-re
 import {
   EXCALIDRAW_THEME,
   canvasColors,
+  initSymmetricWheelZoom,
   initThemeToggle,
+  initUpstreamLabels,
   isDoodleTheme,
   readTheme,
   THEME_CHANGE_EVENT,
@@ -413,7 +415,7 @@ if (document.querySelector("#excalidrawRoot")) {
   initThemeToggle(() => glassController);
   initExternalLinkPolicy();
   initShortcutPanel();
-  initPlaceNote({ getApi: () => apiRef.current });
+  initPlaceNote({ getApi: () => apiRef.current }); initSymmetricWheelZoom(() => apiRef.current); initUpstreamLabels();
   initLibraryUi({
     transport,
     getActiveSnapshot: () => activeSnapshot,
