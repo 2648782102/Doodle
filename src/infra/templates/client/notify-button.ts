@@ -23,6 +23,13 @@ export interface NotifyButtonDeps {
   capabilitiesPending(): boolean;
   current(): BoardSnapshot | null;
   load(): Promise<BoardSnapshot>;
+  /**
+   * Finish an open text edit and any debounced gesture before the delta is read.
+   *
+   * Otherwise the person writes a note, clicks immediately, and the agent is
+   * told nothing changed — the save was still waiting out its debounce.
+   */
+  prepare?(): Promise<void>;
   baseline(): BoardSnapshot | null;
   /** Remember the board we just delivered, so the next click is only what came after. */
   advanceBaseline(snapshot: BoardSnapshot): void;
@@ -40,6 +47,41 @@ function asDeltaBoard(snapshot: BoardSnapshot): HumanDeltaBoard {
     updatedAt: snapshot.updatedAt,
     items: snapshot.items as HumanDeltaBoard["items"],
   };
+}
+
+/**
+ * Read the board the button should describe.
+ *
+ * `prepare` runs first so a note still being typed, or a drag still inside the
+ * debounce window, is on the snapshot the message is built from.
+ */
+export async function readBoardForNotify(
+  prepare: (() => Promise<void>) | undefined,
+  read: () => Promise<BoardSnapshot>,
+): Promise<BoardSnapshot> {
+  await prepare?.();
+  return read();
+}
+
+/**
+ * Blur the open editor, then write the live scene before anyone reads it.
+ *
+ * The blur is what commits the textarea into the scene. The frame after that
+ * is when those elements are visible to `getSceneElements`. `flush` then
+ * writes immediately instead of waiting out the 450ms debounce.
+ */
+export async function commitSceneBeforeNotify(deps: {
+  blurEditing(): void;
+  afterBlur(): Promise<void>;
+  sceneElements(): unknown[];
+  schedule(elements: unknown[]): void;
+  flush(): Promise<unknown>;
+}): Promise<void> {
+  deps.blurEditing();
+  await deps.afterBlur();
+  const elements = deps.sceneElements();
+  if (elements.length > 0) deps.schedule(elements);
+  await deps.flush();
 }
 
 async function copyText(text: string): Promise<void> {
@@ -72,7 +114,7 @@ export function bindNotifyButton(deps: NotifyButtonDeps): { refresh(): void } {
     button.disabled = true;
     button.textContent = send ? "发送中…" : "复制中…";
     try {
-      const snapshot = deps.current() ?? await deps.load();
+      const snapshot = await readBoardForNotify(deps.prepare, async () => deps.current() ?? await deps.load());
       const baseline = deps.baseline();
       if (!baseline) {
         showNotice("还在读取画板，稍后再发给 Agent。");

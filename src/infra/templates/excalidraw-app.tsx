@@ -24,6 +24,7 @@ import {
   showError,
 } from "./client/banner.js";
 import { createCanvasSync, type CanvasSync, type CanvasSyncOutcome, type SceneElement } from "./client/canvas-sync.js";
+import { commitSceneBeforeNotify } from "./client/notify-button.js";
 import { initPlaceNote } from "./client/place-note.js";
 import { initShortcutPanel } from "./client/shortcuts.js";
 import { stableStringify } from "../../board/model/fingerprint.js";
@@ -397,13 +398,7 @@ async function recoverPendingWork(): Promise<void> {
   });
 }
 
-/**
- * What the canvas does when the live channel comes back.
- *
- * Coming back is when unsent edits can finally be merged. Recovery used to run
- * only in `start()`, so a page that stayed open through an outage never retried
- * its pending edit — the person saw "online" and assumed their work had landed.
- */
+/** Merge unsent edits when the live channel returns, including after an outage. */
 function onConnectivityChange(offline: boolean): void {
   status.send(offline ? "offline" : "online");
   if (!offline && !isEditing(currentAppState.current)) void recoverPendingWork();
@@ -435,6 +430,13 @@ if (document.querySelector("#excalidrawRoot")) {
   transport.initNotifyButton(
     () => activeSnapshot,
     () => { status.send("notified"); },
+    () => commitSceneBeforeNotify({
+      blurEditing: () => document.querySelector<HTMLTextAreaElement>(".excalidraw-wysiwyg")?.blur(),
+      afterBlur: () => new Promise((resolve) => { window.requestAnimationFrame(() => resolve()); }),
+      sceneElements: () => apiRef.current?.getSceneElements?.() ?? [],
+      schedule: (elements) => { canvasSync.current?.schedule(elements as never, currentFiles.current); },
+      flush: () => canvasSync.current?.flush() ?? Promise.resolve("idle"),
+    }),
   );
   glassController = initLiquidGlass();
   void transport.startLiveUpdates({
