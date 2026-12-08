@@ -25,6 +25,7 @@ import {
   isTextContainer,
   labelOf,
   round,
+  SHORT_ARROW_PX,
   splitText,
   textOf,
 } from "./primitives.js";
@@ -192,6 +193,7 @@ export function boardItemsToExcalidrawSkeleton(items: BoardItem[], theme: Canvas
        */
       if (!routed && item.shape === "orthogonal") base.arrowType = "elbowed";
       if (!routed && item.shape === "curve") base.arrowType = "round";
+      if (Math.hypot(endX, endY) > 0 && Math.hypot(endX, endY) < SHORT_ARROW_PX) base.roughness = 0;
       return [base];
     }
     if (item.type === "stroke") {

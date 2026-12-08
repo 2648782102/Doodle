@@ -5,6 +5,20 @@ import { excalidrawElementsToBoardItems } from "../dist/board/canvas/from-excali
 import { diffBoardItems } from "../dist/board/model/diff.js";
 
 describe("live scene repair", () => {
+  it("sharpens a 12px arrow without moving its tip", () => {
+    const arrow = {
+      id: "tiny", type: "arrow", roughness: 1,
+      points: [[0, 0], [12, 0]],
+      startBinding: { elementId: "card" },
+    };
+    const repaired = applyCanvasRepair([arrow], "selection", null);
+    const next = repaired.elements.find((element) => element.id === "tiny");
+    expect(next.roughness).toBe(0);
+    expect(next.points).toEqual([[0, 0], [12, 0]]);
+    expect(next.startBinding).toEqual({ elementId: "card" });
+    expect(applyCanvasRepair(repaired.elements, "selection", repaired.baseline).elements).toBeNull();
+  });
+
   it("binds an arrow to the card when it was released on the label", () => {
     const repaired = rebindArrowsToContainers([
       { id: "card", type: "rectangle", boundElements: [{ id: "label", type: "text" }] },

@@ -12,6 +12,7 @@
  * hand-drawn roughness, no scene fidelity, no fonts beyond the system stack.
  */
 
+import { readableArrowHead } from "../canvas/primitives.js";
 import { inkOn } from "../canvas/theme.js";
 import type { BoardItem, SimpleBoard } from "../model/types.js";
 
@@ -130,7 +131,10 @@ function renderItem(item: BoardItem): string {
           ? `M ${item.x} ${item.y} L ${x2} ${item.y} L ${x2} ${y2}`
           : `M ${item.x} ${item.y} L ${x2} ${y2}`;
       const markerId = `arrow-${item.id}`;
-      const head = `<defs><marker id="${markerId}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="${stroke}"/></marker></defs>`;
+      const length = Math.hypot(item.w, item.h);
+      const headPx = readableArrowHead(length);
+      const mid = headPx / 2;
+      const head = `<defs><marker id="${markerId}" markerUnits="userSpaceOnUse" markerWidth="${headPx}" markerHeight="${headPx}" refX="${headPx}" refY="${mid}" orient="auto"><path d="M0,0 L${headPx},${mid} L0,${headPx} z" fill="${stroke}"/></marker></defs>`;
       /*
        * A connector label sits on the line, so it needs a plate behind it.
        *

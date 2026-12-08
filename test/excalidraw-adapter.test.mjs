@@ -248,6 +248,19 @@ describe("projection timestamps", () => {
 });
 
 describe("arrow routes", () => {
+  it("draws a 12px arrow sharp and leaves its endpoints where they were", () => {
+    const [short] = boardItemsToExcalidrawSkeleton([{
+      id: "tiny", type: "line", x: 4, y: 8, w: 12, h: 0, text: "", color: "#e04a4a", author: "human",
+    }], "light");
+    const [long] = boardItemsToExcalidrawSkeleton([{
+      id: "long", type: "line", x: 4, y: 8, w: 80, h: 0, text: "", color: "#e04a4a", author: "human",
+    }], "light");
+    expect(short.roughness).toBe(0);
+    expect(short.points).toEqual([[0, 0], [12, 0]]);
+    expect(long.roughness).toBe(1);
+    expect(long.points).toEqual([[0, 0], [80, 0]]);
+  });
+
   it("keeps a saved bend when it still ends at the stored delta", () => {
     const skeleton = boardItemsToExcalidrawSkeleton([{
       id: "bend", type: "line", x: 0, y: 0, w: 100, h: 40, text: "", color: "#64748b", author: "human",
