@@ -311,7 +311,8 @@ function rememberAiBatch(ids: readonly string[], before: readonly unknown[], aft
     remove_ids: revert.removed,
     updates: revert.updated.map((entry) => ({ id: entry.id, patch: entry.patch as Record<string, unknown> })),
   };
-  aiUndoText = aiUndoLabel({ added: revert.removed.length, edited: revert.updated.length, removed: revert.added.length, removedNames: revert.added.map((item) => item.title || item.text || ""), removedKinds: revert.added.map((item) => item.type) });
+  const editedNow = (after as BoardItem[]).filter((item) => revert.updated.some((entry) => entry.id === item.id));
+  aiUndoText = aiUndoLabel({ added: revert.removed.length, edited: revert.updated.length, removed: revert.added.length, removedNames: revert.added.map((item) => item.title || item.text || ""), removedKinds: revert.added.map((item) => item.type), editedNames: editedNow.map((item) => item.title || item.text || ""), editedKinds: editedNow.map((item) => item.type) });
 }
 
 function clearAiBatch(): void {
