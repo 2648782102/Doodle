@@ -19,7 +19,7 @@ src/
 │   │   ├── fingerprint.ts      value-ordered, key-ordered stable serialisation
 │   │   ├── diff.ts             object-level diff between two boards
 │   │   ├── diagnose.ts         isolated/overlapping object diagnosis
-│   │   └── clock.ts            time and identity generation
+│   │   └── fingerprint.ts      key-order-independent fingerprints, time and id
 │   ├── errors.ts               ring 0 — validation, revision, and empty-write errors
 │   ├── diagram/                ring 1 — deterministic diagram authoring
 │   │   ├── recipe.ts           expand high-level intent into nodes and edges
@@ -53,7 +53,7 @@ src/
 │   │   └── diagram.ts          ready-to-draw draft from a scan
 │   ├── write/                  ring 3 — the one write pipeline
 │   │   ├── commit.ts           shared MCP/HTTP commit, merge, and guard
-│   │   └── conflict.ts         object-level conflict resolution and 409 payload
+│   │   └── commit.ts           unified write pipeline + object-level conflict and 409 payload
 │   ├── mcp/                    ring 4 — tool surface
 │   │   ├── context.ts          what a tool receives from the running server
 │   │   ├── instructions.ts     MCP initialization guidance for agents
@@ -63,7 +63,7 @@ src/
 │   │   └── tools/              one module per tool
 │   ├── http/                   ring 4 — local API surface
 │   │   ├── server.ts           local board API, HTML, and WebSocket updates
-│   │   ├── security.ts         loopback Host/Origin and asset path boundary guards
+│   │   ├── assets.ts           static delivery and the loopback Host/Origin boundary it runs behind
 │   │   ├── templates.ts        canvas template lookup, caching, and token substitution
 │   │   └── assets.ts           Excalidraw bundle delivery and cache policy
 │   ├── types.ts                public barrel over kernel + derive
@@ -119,7 +119,7 @@ import graph and fails on the first outward edge.
 Two invariants used to be violated and are now guarded:
 
 - **Conflict resolution is write-path logic, not HTTP.** `reportConflicts` and
-  the 409 payload live in `write/conflict.ts`, because the MCP tool path needs
+  the 409 payload live in `write/commit.ts`, because the MCP tool path needs
   exactly the same merge decision the browser path does. They previously sat in
   `http/`, so `write/commit.ts` had to import *outward* into transport.
 - **The MCP layer declares the canvas port it consumes.** `mcp/context.ts` used

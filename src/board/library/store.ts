@@ -15,7 +15,7 @@ import { externalizeImages, hydrateImages } from "../state/image-store.js";
 import { BoardValidationError } from "../errors.js";
 import { renameWithRetry } from "../../infra/atomic-write.js";
 import { touchBoard, type SimpleBoard } from "../types.js";
-import { makeId, now } from "../model/clock.js";
+import { makeId, now } from "../model/fingerprint.js";
 import {
   MAX_LIBRARY_BOARDS,
   entryFromBoard,

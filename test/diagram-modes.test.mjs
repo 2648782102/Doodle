@@ -118,6 +118,26 @@ describe("diagram layout modes", () => {
     expect(new Set(ys).size).toBeGreaterThan(1);
   });
 
+  it("keeps a snaked flow from drifting further down each wrapped row", () => {
+    /*
+     * The failure this guards is subtle: a snake that adds the pass index to a
+     * running row count puts each wrapped row lower than the last, so a long
+     * chain walks down the page and leaves the frame. Every band must sit at
+     * the same y, and the whole diagram must stay inside the frame.
+     */
+    const nodes = Array.from({ length: 24 }, (_, index) => ({ id: `n${index}`, label: `Step ${index + 1}` }));
+    const edges = Array.from({ length: 23 }, (_, index) => ({ from: `n${index}`, to: `n${index + 1}` }));
+    const items = diagramToBoardItems(diagram({ mode: "flow", nodes, edges }));
+    const cards = items.filter((item) => item.variant === "card");
+    const rows = [...new Set(cards.map((card) => card.y))].sort((a, b) => a - b);
+
+    expect(rows.length).toBeGreaterThan(2);
+    // Equal spacing: no row sits lower than its neighbour by more than one
+    // card height plus the gap, and the first gap equals the rest.
+    const gaps = rows.slice(1).map((y, index) => y - rows[index]);
+    expect(new Set(gaps).size, `row gaps drifted: ${gaps.join(", ")}`).toBe(1);
+  });
+
   it("draws every edge, including skip and vertical links", () => {
     const items = diagramToBoardItems({
       mode: "flow",

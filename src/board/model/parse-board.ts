@@ -14,7 +14,7 @@ import {
 import type {
   BoardItem, BoardItemType, BoardNote, BoardPoint, SimpleBoard,
 } from "./types.js";
-import { now } from "./clock.js";
+import { now } from "./fingerprint.js";
 import { resolveGeometry } from "./size.js";
 import { assertBoardHeader } from "./board-shape.js";
 import { BoardValidationError } from "../errors.js";

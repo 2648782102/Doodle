@@ -16,7 +16,7 @@ import { watchBoardState, type StateWatch } from "../state/state-watch.js";
 import { clearLiveEndpoint, isReusable, readLiveEndpoint, writeLiveEndpoint } from "../state/live-endpoint.js";
 
 
-import { isAllowedHost, isAllowedOrigin } from "./security.js";
+import { isAllowedHost, isAllowedOrigin } from "./assets.js";
 
 
 import { fillTemplate, readTemplate } from "./templates.js";

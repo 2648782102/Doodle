@@ -14,7 +14,7 @@ import {
   MAX_STROKE_POINTS, MAX_TEXT, MAX_TITLE, ROLES, VARIANTS,
 } from "./limits.js";
 import type { BoardItem, BoardItemInput, BoardLineShape } from "./types.js";
-import { makeId } from "./clock.js";
+import { makeId } from "./fingerprint.js";
 import { resolveGeometry } from "./size.js";
 import { BoardValidationError } from "../errors.js";
 import {

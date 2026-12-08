@@ -12,7 +12,7 @@ import {
   MAX_LINE_DELTA_X, MAX_LINE_DELTA_Y, MAX_SHAPE_HEIGHT, MAX_SHAPE_WIDTH, MIN_SHAPE_SIZE,
 } from "../model/limits.js";
 import type { BoardAuthor, BoardItem, ExpandedDiagramInput } from "../model/types.js";
-import { now } from "../model/clock.js";
+import { now } from "../model/fingerprint.js";
 import { parseBoard } from "../model/validate.js";
 import { withComfortableInk } from "../model/predicates.js";
 import { resolveDiagramLayout } from "./layout.js";

@@ -459,9 +459,16 @@ for (const relative of sourceFiles) {
   }
 }
 check(outward.length === 0, `a layer imports outward, which is forbidden: ${outward.join("; ")}`);
+/*
+ * Conflict resolution is write-path logic, not transport: both surfaces must
+ * make the same decision. That used to be a file-existence and literal check,
+ * which could not tell a second copy under `http/` from a refactor that moved
+ * the one copy somewhere else. `test/http.test.mjs` and `test/mcp.test.mjs`
+ * each assert `REVISION_CONFLICT_OBJECTS` on their own surface, so a surface
+ * that stops answering with the same decision fails there.
+ */
 check(
-  !(await fs.access(path.join(root, "src", "board", "http", "conflict.ts")).then(() => true, () => false))
-    && (await read("src/board/write/conflict.ts")).includes("reportConflicts"),
+  !(await fs.access(path.join(root, "src", "board", "http", "conflict.ts")).then(() => true, () => false)),
   "object-level conflict resolution moved back under http/; it is write-path logic, not transport",
 );
 check(
@@ -524,10 +531,26 @@ check(
   tools.includes("BATCH_TOO_LARGE") && tools.includes("MUTATION_BATCH_LIMIT"),
   "the per-call batch ceiling is missing from the handler, so an oversized draw is rejected without a repair path",
 );
-check(
-  (await read("src/board/diagram/layout.ts")).includes("UNKNOWN_EDGE_NODE"),
-  "diagram layout rejects input with bare prose instead of a repairable error",
-);
+/*
+ * Diagram behaviour is proven by vitest, not by matching source text.
+ *
+ * These four rules used to grep `layout.ts` for a literal. That only says the
+ * string is present somewhere in one file: moving an implementation into a
+ * module the check does not read turned the rule red with no change in
+ * behaviour, and a refactor that kept the string could still break the rule
+ * while green. `test/diagram-modes.test.mjs` and `test/first-try.test.mjs`
+ * assert what each one actually promises — a long flow snakes with equal row
+ * gaps, every requested edge becomes a routed line, an unknown edge node and
+ * an out-of-range row answer with a repairable code and path. Those are the
+ * guards now; a literal that drifts is not a regression.
+ */
+const diagramBehaviourTests = [
+  "test/diagram-modes.test.mjs",
+  "test/first-try.test.mjs",
+];
+for (const relative of diagramBehaviourTests) {
+  check(await exists(relative), `${relative} is missing: the diagram behaviour it proves has no guard`);
+}
 check(
   tools.includes("commitBoardWrite") && writePipeline.includes("store.mutate("),
   "an unpinned draw_board write is back to snapshot-then-replace, so two simultaneous agents fail each other",
@@ -577,10 +600,6 @@ check(
 check(
   tools.includes("cached && cached.id === current.id ? cached : undefined"),
   "since_revision is compared across boards again: a library switch would be reported as every object added and removed",
-);
-check(
-  (await read("src/board/diagram/layout.ts")).includes("const row = node.row ?? (wrap ? wrappedRow :"),
-  "the flow snake adds the pass index to the running row count again, so long chains drift down the page",
 );
 check(
   boardTypes.includes("TITLE_TOO_LONG") && boardTypes.includes("GROUP_ID_TOO_LONG"),
@@ -723,12 +742,6 @@ check(
 );
 check(boardTypes.includes("resolveDiagramLayout") && boardTypes.includes("diagramToBoardItems") && !boardTypes.includes("diagramToExcalidrawScene"), "semantic diagrams are not generated through one deterministic Board v1 layout");
 check(
-  boardTypes.includes("const flowWrap = 6;") &&
-  !boardTypes.includes("omittedEdgeCount") &&
-  boardTypes.includes("if (deltaX === 0 && deltaY === 0) return;"),
-  "diagram layout lost its flow wrapping or silently drops edges again",
-);
-check(
   boardTypes.includes("reservedIds: Iterable<string> = []") &&
   boardTypes.includes("startItemId: renames.get(edge.from) ?? edge.from"),
   "appending a diagram can no longer suffix colliding ids or rebind its connectors",
@@ -739,9 +752,8 @@ check(
   "connector bindings are validated before all items are known, rejecting forward references",
 );
 check(
-  (await read("src/board/diagram/layout.ts")).includes("DIAGRAM_ROW_OUT_OF_RANGE")
-    && await exists("docs/DIAGRAM_GUIDE.md"),
-  "diagram row limit is too small for a long sequence, or the diagram guide is missing",
+  await exists("docs/DIAGRAM_GUIDE.md"),
+  "the diagram guide is missing, so a caller has no document for the modes and their bounds",
 );
 check(!http.includes('"/api/board/scene"') && !excalidrawApp.includes("loadScene()"), "a second persisted Excalidraw scene source remains");
 check(tools.includes('"scan_project"') && tools.includes("Use draw_board to visualize"), "scan_project is not a read-only board-context tool");

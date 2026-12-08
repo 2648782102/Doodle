@@ -21,7 +21,7 @@ import { BoardRevisionConflictError, BoardValidationError } from "../../errors.j
 import { commitBoardWrite } from "../../write/commit.js";
 import { aiTouchedIds } from "../../model/diff.js";
 import { expandRecipe } from "../../diagram/recipe.js";
-import { changeReport, changeReportText } from "../change-report.js";
+import { changeReport, changeReportText } from "../../view/agent-view.js";
 import {
   addBoardItems,
   diagramToBoardItems,

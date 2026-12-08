@@ -15,7 +15,7 @@ import type {
   BoardAuthor, BoardEmphasis, BoardItemStyle, BoardLineShape, BoardPoint,
   BoardRole, BoardSceneMeta, BoardTextAlign, BoardVariant,
 } from "./types.js";
-import { now } from "./clock.js";
+import { now } from "./fingerprint.js";
 import { BoardValidationError } from "../errors.js";
 
 export function isFiniteNumber(value: unknown): value is number {
