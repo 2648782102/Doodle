@@ -161,9 +161,11 @@ export function aiUndoLabel(batch: {
   removedKinds?: readonly string[];
   editedNames?: readonly string[];
   editedKinds?: readonly string[];
+  addedNames?: readonly string[];
+  addedKinds?: readonly string[];
 }): string {
   const parts: string[] = [];
-  if (batch.added > 0) parts.push(`新增 ${batch.added}`);
+  if (batch.added > 0) parts.push(objectPhrase("新增", batch.added, batch.addedNames, batch.addedKinds));
   if (batch.edited > 0) parts.push(objectPhrase("改了", batch.edited, batch.editedNames, batch.editedKinds));
   if (batch.removed > 0) parts.push(objectPhrase("删了", batch.removed, batch.removedNames, batch.removedKinds));
   return parts.length ? `撤销 AI · ${parts.join(" · ")}` : "撤销 AI";
@@ -176,7 +178,7 @@ export function aiUndoLabel(batch: {
  * With neither, the kind is the only thing left: a blank rectangle and an
  * arrow are not the same undo. Two names, then a count.
  */
-function objectPhrase(verb: "改了" | "删了", count: number, names?: readonly string[], kinds?: readonly string[]): string {
+function objectPhrase(verb: "新增" | "改了" | "删了", count: number, names?: readonly string[], kinds?: readonly string[]): string {
   const shown = (names ?? [])
     .map((name) => name.replace(/\s+/g, " ").trim())
     .filter(Boolean)
@@ -197,7 +199,7 @@ const DELETED_KIND: Record<string, { one: string; many: string; noun: string }> 
   image: { one: "一张图片", many: "张图片", noun: "图片" },
 };
 
-function unnamedObjects(verb: "改了" | "删了", count: number, kinds: readonly string[] | undefined): string {
+function unnamedObjects(verb: "新增" | "改了" | "删了", count: number, kinds: readonly string[] | undefined): string {
   const words = [...new Set((kinds ?? []).map((kind) => DELETED_KIND[kind]).filter((word) => word !== undefined))];
   if (words.length === 1) return count === 1 ? `${verb}${words[0].one}` : `${verb} ${count} ${words[0].many}`;
   if (words.length > 1) {

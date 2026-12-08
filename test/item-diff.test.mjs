@@ -142,6 +142,8 @@ describe("board item diff", () => {
     })).toBe("撤销 AI · 删了「会删」");
     expect(aiUndoLabel({ added: 0, edited: 0, removed: 3, removedNames: ["甲", "乙", "丙"] })).toBe("撤销 AI · 删了「甲」、「乙」 等 3");
     expect(aiUndoLabel({ added: 2, edited: 1, removed: 0 })).toBe("撤销 AI · 新增 2 · 改了 1");
+    expect(aiUndoLabel({ added: 1, edited: 0, removed: 0, addedNames: ["刚写的"] })).toBe("撤销 AI · 新增「刚写的」");
+    expect(aiUndoLabel({ added: 1, edited: 0, removed: 0, addedNames: [""], addedKinds: ["note"] })).toBe("撤销 AI · 新增一张便签");
     expect(aiUndoLabel({ added: 0, edited: 1, removed: 0, editedNames: ["改过"] })).toBe("撤销 AI · 改了「改过」");
     expect(aiUndoLabel({ added: 0, edited: 3, removed: 0, editedNames: ["甲", "乙", "丙"] })).toBe("撤销 AI · 改了「甲」、「乙」 等 3");
     expect(aiUndoLabel({ added: 0, edited: 1, removed: 0, editedNames: [""], editedKinds: ["rect"] })).toBe("撤销 AI · 改了一块矩形");
