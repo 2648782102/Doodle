@@ -6,14 +6,14 @@
  * size floor is applied here instead of being rejected downstream.
  */
 
-import type { BoardItem, BoardItemType, SimpleBoard } from "../model/types.js";
+import type { BoardItem, BoardItemType, BoardLineShape, SimpleBoard } from "../model/types.js";
 import type {
   CanvasTheme,
   ExcalidrawFileData,
   ExcalidrawLikeElement,
 } from "./types.js";
 import { MIN_STORED_SIZE } from "./types.js";
-import { arrowTargetAt, finite, round, splitText } from "./primitives.js";
+import { arrowTargetAt, finite, lineWithinInset, normalizeLineGeometry, round, splitText } from "./primitives.js";
 import { boardItemsToExcalidrawSkeleton, boardToExcalidrawFiles } from "./to-excalidraw.js";
 import { stableItemFingerprint } from "../model/fingerprint.js";
 
@@ -163,6 +163,26 @@ function sameItemApartFromTimestamp(a: BoardItem, b: BoardItem): boolean {
   return stableItemFingerprint(a) === stableItemFingerprint(b);
 }
 
+/**
+ * The line shape the board already stores, read back from the live element.
+ *
+ * `normalizeItem` writes `shape: "straight"` onto every line it saves. The
+ * projection used to omit it, so the stored line and the live one never
+ * compared equal: every pan looked like an edit and saved the arrow again.
+ * An elbow the person actually drew still wins over that default.
+ */
+function projectedLineShape(
+  element: ExcalidrawLikeElement,
+  previous: BoardItem | undefined,
+): BoardLineShape | undefined {
+  if (element.elbowed === true) return "orthogonal";
+  if (element.elbowed === false && previous?.shape === "orthogonal") return "straight";
+  if (previous?.shape === "straight" || previous?.shape === "curve" || previous?.shape === "orthogonal") {
+    return previous.shape;
+  }
+  return undefined;
+}
+
 function isDegenerate(element: ExcalidrawLikeElement): boolean {  const type = elementType(element);
   if (type === "image") return false;
   if (type === "stroke") return (element.points?.length ?? 0) < 2;
@@ -235,15 +255,27 @@ export function excalidrawElementsToBoardItems(
     const height = Math.max(MIN_STORED_SIZE, finite(element.height, 1));
     const points = elementPoints(element);
     const file = element.fileId ? files[element.fileId] : undefined;
+    /*
+     * An arrow's live points are the stored route plus a half-pixel stroke
+     * inset. Folding the first point into the origin makes that inset visible
+     * as a sub-pixel move of both ends; `lineWithinInset` then keeps the
+     * stored geometry so a pan cannot walk the arrow. A real drag is larger
+     * than the inset and falls through to the normalized box.
+     */
+    const lineBox = type === "line" ? normalizeLineGeometry(element) : undefined;
+    const keepLine = lineBox && previous?.type === "line" && lineWithinInset(previous, lineBox)
+      ? previous
+      : undefined;
+    const lineShape = type === "line" ? projectedLineShape(element, previous) : undefined;
     const item: BoardItem = {
       id,
       type,
-      x: round(reportedX),
-      y: round(finite(element.y)),
+      x: round(keepLine ? keepLine.x : lineBox ? lineBox.x : reportedX),
+      y: round(keepLine ? keepLine.y : lineBox ? lineBox.y : finite(element.y)),
     // `round` can land back under the minimum (15.98 → 16 is fine, 15.9 → 15.9
     // is not), so clamp the rounded value instead of the raw one.
-    w: type === "line" ? round(points.at(-1)?.x ?? width) : Math.max(MIN_STORED_SIZE, round(width)),
-    h: type === "line" ? round(points.at(-1)?.y ?? height) : Math.max(MIN_STORED_SIZE, round(height)),
+    w: type === "line" ? round(keepLine ? keepLine.w : lineBox?.w ?? 0) : Math.max(MIN_STORED_SIZE, round(width)),
+    h: type === "line" ? round(keepLine ? keepLine.h : lineBox?.h ?? 0) : Math.max(MIN_STORED_SIZE, round(height)),
       text: labels.text,
       color: elementColor(element),
       author: previous?.author ?? (custom?.author === "ai" ? "ai" : "human"),
@@ -259,6 +291,7 @@ export function excalidrawElementsToBoardItems(
       ...(type === "stroke" && points.length > 1 ? { points } : {}),
       ...(type === "image" && file ? { src: file.dataURL, mime: file.mimeType as BoardItem["mime"] } : {}),
       ...(custom?.color && typeof custom.color === "string" ? { color: custom.color } : {}),
+      ...(lineShape ? { shape: lineShape } : {}),
       ...(type === "line" && element.startBinding?.elementId ? { startItemId: element.startBinding.elementId } : {}),
       ...(type === "line" && element.endBinding?.elementId ? { endItemId: element.endBinding.elementId } : {}),
       ...(custom?.variant && typeof custom.variant === "string" ? { variant: custom.variant as BoardItem["variant"] } : {}),
@@ -268,23 +301,30 @@ export function excalidrawElementsToBoardItems(
           ...(typeof custom?.textColor === "string" ? { textColor: custom.textColor } : {}),
         } }
         : {}),
-      scene: {
-        element: cloneElement(element),
-        /*
-         * `boundText` is deliberately not stored.
-         *
-         * It is a full Excalidraw text element — 475 B on a labelled card,
-         * roughly half the item's scene payload and a third of the whole saved
-         * board at 400 objects — and nothing reads it back:
-         * `boardItemsToExcalidrawSkeleton` rebuilds the label from `title`,
-         * `text`, `style`, and the theme. Storing it made every write, every
-         * read, and the delta projection carry a copy of data the board
-         * already had in `text`. A round trip through the skeleton reproduces
-         * it field for field (verified), so the canvas still renders identically.
-         */
-        ...(type === "image" && element.fileId ? { fileId: String(element.fileId) } : {}),
-        ...(type === "image" && file ? { fileMime: file.mimeType, fileCreated: file.created } : {}),
-      },
+      /*
+       * Keeping the stored arrow also keeps its scene. A fresh clone would
+       * carry the inset points, and the next render would treat those points
+       * as the route and inset them again.
+       */
+      ...(keepLine
+        ? (keepLine.scene ? { scene: keepLine.scene } : {})
+        : { scene: {
+          element: cloneElement(element),
+          /*
+           * `boundText` is deliberately not stored.
+           *
+           * It is a full Excalidraw text element — 475 B on a labelled card,
+           * roughly half the item's scene payload and a third of the whole saved
+           * board at 400 objects — and nothing reads it back:
+           * `boardItemsToExcalidrawSkeleton` rebuilds the label from `title`,
+           * `text`, `style`, and the theme. Storing it made every write, every
+           * read, and the delta projection carry a copy of data the board
+           * already had in `text`. A round trip through the skeleton reproduces
+           * it field for field (verified), so the canvas still renders identically.
+           */
+          ...(type === "image" && element.fileId ? { fileId: String(element.fileId) } : {}),
+          ...(type === "image" && file ? { fileMime: file.mimeType, fileCreated: file.created } : {}),
+        } }),
     };
     /*
      * Only a real change earns a new timestamp.

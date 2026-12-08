@@ -65,6 +65,83 @@ export function distanceToBox(
  * sits inside it would hide the card the person actually pointed at. When two
  * cards are equally close, the smaller one wins.
  */
+/**
+ * Half a pixel, which is what Excalidraw adds when it strokes an arrow.
+ *
+ * The live points come back inset: the origin shifts by about 0.5 and the
+ * last point is short by the same amount. Writing that measurement back as
+ * the board's geometry makes the next render start from the already-inset
+ * arrow and inset it again. A pan fires `onChange`, the inset looks like an
+ * edit, and every move walks both ends. A real drag is many times larger.
+ */
+export const LINE_INSET_PX = 0.5;
+
+export interface NormalizedLine {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  points: Array<{ x: number; y: number }>;
+}
+
+/** Arrow geometry with the first point folded into the origin. */
+export function normalizeLineGeometry(element: {
+  x?: unknown;
+  y?: unknown;
+  points?: Array<[number, number]> | Array<{ x: number; y: number }>;
+}): NormalizedLine {
+  const raw = (element.points ?? []).map((point) => Array.isArray(point)
+    ? { x: finite(point[0]), y: finite(point[1]) }
+    : { x: finite(point.x), y: finite(point.y) });
+  const first = raw[0] ?? { x: 0, y: 0 };
+  const points = raw.map((point) => ({ x: point.x - first.x, y: point.y - first.y }));
+  const last = points[points.length - 1] ?? { x: 0, y: 0 };
+  return {
+    x: finite(element.x) + first.x,
+    y: finite(element.y) + first.y,
+    w: last.x,
+    h: last.y,
+    points,
+  };
+}
+
+function storedLinePoints(previous: BoardItem): Array<{ x: number; y: number }> {
+  const raw = previous.scene?.element?.points;
+  if (Array.isArray(raw) && raw.length >= 2) {
+    return raw.map((point) => Array.isArray(point)
+      ? { x: finite(point[0]), y: finite(point[1]) }
+      : { x: finite((point as { x?: unknown }).x), y: finite((point as { y?: unknown }).y) });
+  }
+  return [{ x: 0, y: 0 }, { x: previous.w, y: previous.h }];
+}
+
+/**
+ * True when the live arrow is the stored one plus the stroke inset.
+ *
+ * Both endpoints and every bend must stay inside the inset. A translated
+ * arrow, a dragged tip, or a new bend falls outside and is a real edit.
+ */
+export function lineWithinInset(previous: BoardItem, next: NormalizedLine): boolean {
+  if (previous.type !== "line") return false;
+  const near = (left: number, right: number) => Math.abs(left - right) <= LINE_INSET_PX;
+  if (!near(next.x, previous.x) || !near(next.y, previous.y)) return false;
+  if (!near(next.x + next.w, previous.x + previous.w)) return false;
+  if (!near(next.y + next.h, previous.y + previous.h)) return false;
+  const stored = storedLinePoints(previous);
+  if (stored.length !== next.points.length) return false;
+  /*
+   * Compare where the points sit on the board, not the raw offsets.
+   *
+   * The inset form `x += 0.5, last -= 1` leaves the tip half a pixel from
+   * where it was, while the relative last point is a whole pixel shorter.
+   * Checking the relative point would treat that stroke as a real edit and
+   * the walk would continue.
+   */
+  return next.points.every((point, index) =>
+    near(next.x + point.x, previous.x + stored[index].x)
+    && near(next.y + point.y, previous.y + stored[index].y));
+}
+
 export function arrowTargetAt(
   point: { x: number; y: number },
   items: readonly BoardItem[],
