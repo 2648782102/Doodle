@@ -143,5 +143,9 @@ describe("board item diff", () => {
     expect(aiUndoLabel({ added: 0, edited: 0, removed: 3, removedNames: ["甲", "乙", "丙"] })).toBe("撤销 AI · 删了「甲」、「乙」 等 3");
     expect(aiUndoLabel({ added: 2, edited: 1, removed: 0 })).toBe("撤销 AI · 新增 2 · 改了 1");
     expect(aiUndoLabel({ added: 0, edited: 0, removed: 0 })).toBe("撤销 AI");
+    expect(aiUndoLabel({ added: 0, edited: 0, removed: 1, removedNames: [""], removedKinds: ["rect"] })).toBe("撤销 AI · 删了一块矩形");
+    expect(aiUndoLabel({ added: 0, edited: 0, removed: 3, removedKinds: ["line", "line", "line"] })).toBe("撤销 AI · 删了 3 条箭头");
+    expect(aiUndoLabel({ added: 0, edited: 0, removed: 2, removedKinds: ["rect", "stroke"] })).toBe("撤销 AI · 删了矩形、笔迹");
+    expect(aiUndoLabel({ added: 0, edited: 0, removed: 1, removedNames: ["会删"], removedKinds: ["rect"] })).toBe("撤销 AI · 删了「会删」");
   });
 });

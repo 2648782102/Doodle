@@ -311,7 +311,7 @@ function rememberAiBatch(ids: readonly string[], before: readonly unknown[], aft
     remove_ids: revert.removed,
     updates: revert.updated.map((entry) => ({ id: entry.id, patch: entry.patch as Record<string, unknown> })),
   };
-  aiUndoText = aiUndoLabel({ added: revert.removed.length, edited: revert.updated.length, removed: revert.added.length, removedNames: revert.added.map((item) => item.title || item.text || "") });
+  aiUndoText = aiUndoLabel({ added: revert.removed.length, edited: revert.updated.length, removed: revert.added.length, removedNames: revert.added.map((item) => item.title || item.text || ""), removedKinds: revert.added.map((item) => item.type) });
 }
 
 function clearAiBatch(): void {

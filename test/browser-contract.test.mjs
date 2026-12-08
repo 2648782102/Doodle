@@ -595,6 +595,35 @@ describe("human canvas contract", () => {
     expect(note?.author).toBe("ai");
   }, 60_000);
 
+  it("names a deleted shape that has no text", async () => {
+    await page.keyboard.press("Escape");
+    const made = await server.callTool({
+      name: "draw_board",
+      arguments: { author: "ai", items: [{ type: "rect", x: 80, y: 560, w: 120, h: 72 }] },
+    });
+    const id = made.structuredContent.items.find((item) => item.type === "rect" && item.x === 80 && item.y === 560)?.id;
+    expect(id).toBeTruthy();
+    await page.waitForFunction((noteId) => document.querySelector(`[data-ai-touch="${noteId}"]`) !== null, id, { timeout: 10_000 });
+    const removed = await server.callTool({
+      name: "draw_board",
+      arguments: { author: "ai", remove_ids: [id] },
+    });
+    const revision = String(removed.structuredContent.revision);
+    await page.waitForFunction((rev) => document.querySelector("#doodleUndoAi")?.dataset.revision === rev, revision, { timeout: 10_000 });
+    expect(await page.locator("#doodleUndoAi").innerText()).toContain("删了一块矩形");
+    await page.click("#doodleUndoAi");
+    await page.waitForFunction(() => {
+      const button = document.querySelector("#doodleUndoAi");
+      return button instanceof HTMLElement && button.hidden;
+    }, { timeout: 10_000 });
+    const shape = await page.evaluate(async (noteId) => {
+      const board = await (await fetch("/api/board")).json();
+      return board.items?.find((item) => item.id === noteId) ?? null;
+    }, id);
+    expect(shape?.type).toBe("rect");
+    expect(shape?.author).toBe("ai");
+  }, 60_000);
+
   it("shows who drew the selection in the top bar", async () => {
     await page.keyboard.press("Escape");
     await server.callTool({
