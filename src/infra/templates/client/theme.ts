@@ -3,6 +3,7 @@
  */
 
 import type { LiquidGlassController } from "../liquid-glass.js";
+import type { ExcalidrawAPI } from "./types.js";
 
 /**
  * Every appearance Doodle ships, in switcher order.
@@ -101,4 +102,92 @@ export function initThemeToggle(getGlass: () => LiquidGlassController | null): v
   window.addEventListener(THEME_CHANGE_EVENT, () => {
     requestAnimationFrame(() => getGlass()?.refresh());
   });
+}
+
+/** Same step the zoom buttons use. A notch up and the same notch down undo. */
+const WHEEL_ZOOM_STEP = 0.1;
+
+/**
+ * Ctrl+wheel without Excalidraw's log boost.
+ *
+ * That boost grows with the current zoom and points the same way as the
+ * gesture, so zooming in and then out by the same amount does not return.
+ */
+export function nextWheelZoom(current: number, deltaY: number): number {
+  const sign = Math.sign(deltaY);
+  if (!sign || !Number.isFinite(current)) return current;
+  const delta = Math.abs(deltaY) > WHEEL_ZOOM_STEP * 100 ? WHEEL_ZOOM_STEP * 100 * sign : deltaY;
+  const next = current - delta / 100;
+  return Math.min(30, Math.max(0.1, Math.round(next * 1e6) / 1e6));
+}
+
+export function zoomKeepingPoint(
+  state: { zoom?: { value?: number }; scrollX?: number; scrollY?: number; offsetLeft?: number; offsetTop?: number },
+  clientX: number,
+  clientY: number,
+  nextZoom: number,
+): { scrollX: number; scrollY: number; zoom: { value: number } } {
+  const current = state.zoom?.value && state.zoom.value > 0 ? state.zoom.value : 1;
+  const appLayerX = clientX - (state.offsetLeft ?? 0);
+  const appLayerY = clientY - (state.offsetTop ?? 0);
+  const scrollX = (state.scrollX ?? 0) + (appLayerX - appLayerX / current) - (appLayerX - appLayerX / nextZoom);
+  const scrollY = (state.scrollY ?? 0) + (appLayerY - appLayerY / current) - (appLayerY - appLayerY / nextZoom);
+  return { scrollX, scrollY, zoom: { value: nextZoom } };
+}
+
+/** Replace Excalidraw's ctrl+wheel zoom with a step that undoes itself. */
+export function initSymmetricWheelZoom(getApi: () => ExcalidrawAPI | null): void {
+  window.addEventListener("wheel", (event) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    if (!(event.target instanceof HTMLCanvasElement)) return;
+    if (!event.target.closest(".excalidraw")) return;
+    const api = getApi();
+    if (!api?.getAppState || !api.updateScene) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const state = api.getAppState() as { zoom?: { value?: number }; scrollX?: number; scrollY?: number; offsetLeft?: number; offsetTop?: number };
+    const next = nextWheelZoom(state.zoom?.value ?? 1, event.deltaY);
+    if (next === (state.zoom?.value ?? 1)) return;
+    api.updateScene({
+      appState: zoomKeepingPoint(state, event.clientX, event.clientY, next),
+      captureUpdate: "NEVER",
+    });
+  }, { capture: true, passive: false });
+}
+
+/** zh-CN is missing these keys, so the properties panel falls back to English. */
+export const UPSTREAM_LABELS: Readonly<Record<string, string>> = {
+  "Arrow type": "箭头类型",
+  "Sharp arrow": "直线箭头",
+  "Curved arrow": "曲线箭头",
+  "Elbow arrow": "折线箭头",
+};
+
+export function localizeUpstreamText(value: string | null | undefined): string | null | undefined {
+  if (value == null) return value;
+  return UPSTREAM_LABELS[value] ?? value;
+}
+
+function applyUpstreamLabels(root: ParentNode): void {
+  root.querySelectorAll("legend, [title], [aria-label]").forEach((node) => {
+    if (node instanceof HTMLElement) {
+      const title = localizeUpstreamText(node.getAttribute("title"));
+      if (title && title !== node.getAttribute("title")) node.setAttribute("title", title);
+      const label = localizeUpstreamText(node.getAttribute("aria-label"));
+      if (label && label !== node.getAttribute("aria-label")) node.setAttribute("aria-label", label);
+    }
+    if (node.childNodes.length === 1 && node.firstChild?.nodeType === Node.TEXT_NODE) {
+      const next = localizeUpstreamText(node.textContent);
+      if (next && next !== node.textContent) node.textContent = next;
+    }
+  });
+}
+
+/** The properties panel is created when an arrow is selected, so keep watching. */
+export function initUpstreamLabels(root: ParentNode = document): void {
+  applyUpstreamLabels(root);
+  const scope = root instanceof Document ? root.body : root;
+  if (!scope) return;
+  const observer = new MutationObserver(() => applyUpstreamLabels(scope));
+  observer.observe(scope, { subtree: true, childList: true, attributes: true, attributeFilter: ["title", "aria-label"] });
 }

@@ -11,6 +11,9 @@
 
 ### Fixed
 
+- Ctrl+wheel zoom uses the same step up and down. The previous curve grew with the current zoom, so zooming in and then out by the same gesture did not return.
+- The arrow properties that Excalidraw left in English now read 箭头类型, 直线箭头, 曲线箭头, and 折线箭头.
+
 - Dragging a card moves the arrow that leaves it, not only the arrow that arrives. A tip that lands on a card is bound even when the canvas snap missed, so the next drag has an end to follow.
 - Editing a card label back to one line clears the stored `title`. A wrapped first line no longer stays on the card after the person replaces it.
 - A very long library name stays on one line, so that row's rename, export, and delete buttons remain visible.
