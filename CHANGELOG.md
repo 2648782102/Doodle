@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- A new board, or a board opened from the library, leaves the keyboard on the canvas. Number keys switch tools without a click first. An open note editor or text field keeps the keyboard, and closing the library with Escape still returns to the button that opened it.
 - The arrow tool stays selected after you finish an arrow, and the line tool does the same. The next drag draws another connector instead of moving the note under the pointer. Choosing selection, the eraser, or another tool still switches. The binding is made before the tool would have jumped back.
 - Arrows that land on the same side of a card no longer share one point. Two or more tips piled on one edge are spaced along that edge, in the order of the shapes they come from. A single arrow stays in the middle, and bindings are unchanged.
 - A very short arrow stays an arrow. Below 36px the rough stroke and a head sized from the stroke width covered the shaft, so a 12px arrow read as a coloured dot. The head is now smaller than the shaft and the stroke is sharp; the stored endpoints, bindings, and merges are unchanged.

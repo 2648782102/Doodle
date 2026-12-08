@@ -250,6 +250,34 @@ export function noteDrawingTool(
   return restore;
 }
 
+/** Whether a board change may move keyboard focus onto the canvas. */
+export function shouldFocusCanvas(input: {
+  editing: boolean;
+  writing: boolean;
+  drawerOpen: boolean;
+  alreadyInside: boolean;
+}): boolean {
+  return !input.editing && !input.writing && !input.drawerOpen && !input.alreadyInside;
+}
+
+/** Put tool shortcuts on the canvas, unless a text field or the open library owns the keyboard. */
+export function focusCanvasForKeys(): void {
+  const active = document.activeElement as HTMLElement | null;
+  const canvas = document.querySelector<HTMLElement>(".excalidraw");
+  if (!canvas) return;
+  const writing = active instanceof HTMLInputElement
+    || active instanceof HTMLTextAreaElement
+    || active instanceof HTMLSelectElement
+    || Boolean(active?.isContentEditable);
+  if (!shouldFocusCanvas({
+    editing: Boolean(document.querySelector(".excalidraw-wysiwyg")),
+    writing,
+    drawerOpen: document.body.classList.contains("doodle-drawer-open"),
+    alreadyInside: active === canvas || Boolean(active && canvas.contains(active)),
+  })) return;
+  canvas.focus({ preventScroll: true });
+}
+
 /** The properties panel is created when an arrow is selected, so keep watching. */
 export function initUpstreamLabels(root: ParentNode = document): void {
   applyUpstreamLabels(root);

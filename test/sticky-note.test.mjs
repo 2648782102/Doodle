@@ -10,7 +10,7 @@ import {
   STICKY_HEIGHT,
   STICKY_WIDTH,
 } from "../dist/infra/templates/client/sticky-note.js";
-import { noteDrawingTool } from "../dist/infra/templates/client/theme.js";
+import { noteDrawingTool, shouldFocusCanvas } from "../dist/infra/templates/client/theme.js";
 
 const view = { offsetLeft: 0, offsetTop: 0, scrollX: 0, scrollY: 0, zoom: 1 };
 
@@ -46,6 +46,15 @@ describe("empty-canvas sticky note", () => {
     expect(elementAt([card, label], { x: 150, y: 145 })?.id).toBe("card");
     expect(shouldPlaceNote("selection", elementAt([card, label], { x: 150, y: 145 }), false)).toBe(false);
     expect(shouldPlaceNote("selection", elementAt([card, label], { x: 10, y: 10 }), false)).toBe(true);
+  });
+
+  it("focuses the canvas after a board change unless text or the library owns the keyboard", () => {
+    const open = { editing: false, writing: false, drawerOpen: false, alreadyInside: false };
+    expect(shouldFocusCanvas(open)).toBe(true);
+    expect(shouldFocusCanvas({ ...open, editing: true })).toBe(false);
+    expect(shouldFocusCanvas({ ...open, writing: true })).toBe(false);
+    expect(shouldFocusCanvas({ ...open, drawerOpen: true })).toBe(false);
+    expect(shouldFocusCanvas({ ...open, alreadyInside: true })).toBe(false);
   });
 
   it("keeps the arrow tool after a stroke and lets a real switch win", () => {
