@@ -626,13 +626,14 @@ describe("human canvas contract", () => {
 
   it("keeps a long undo label inside a phone screen", async () => {
     const phone = await browser.newPage({ viewport: { width: 390, height: 780 } });
+    const quiet = () => phone.waitForFunction(() => {
+      const label = document.querySelector("[data-sync-label]")?.textContent ?? "";
+      return label === "就绪" || label === "已保存" || label === "已同步";
+    }, { timeout: 15_000 });
     try {
       await phone.goto(panelUrl, { waitUntil: "domcontentloaded" });
       await phone.waitForSelector(".excalidraw", { timeout: 30_000 });
-      await phone.waitForFunction(() => {
-        const label = document.querySelector("[data-sync-label]")?.textContent ?? "";
-        return label === "就绪" || label === "已保存" || label === "已同步";
-      }, { timeout: 15_000 });
+      await quiet();
       const longA = "甲甲甲甲甲甲甲甲甲甲甲";
       const longB = "乙乙乙乙乙乙乙乙乙乙乙";
       const made = await server.callTool({
@@ -648,6 +649,12 @@ describe("human canvas contract", () => {
       const ids = made.structuredContent.items.filter((item) => item.text === longA || item.text === longB).map((item) => item.id);
       expect(ids).toHaveLength(2);
       await phone.waitForFunction((noteId) => document.querySelector(`[data-ai-touch="${noteId}"]`) !== null, ids[0], { timeout: 10_000 });
+      // The first remote paint can schedule a local save on the next frame.
+      // A delete that arrives during that save is dropped as "the person is
+      // editing", and the button never takes the deletion's revision. The
+      // debounce is 450ms, so wait past it before trusting the chip.
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await quiet();
       const removed = await server.callTool({
         name: "draw_board",
         arguments: { author: "ai", remove_ids: ids },
