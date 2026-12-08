@@ -16,6 +16,7 @@ import { MIN_STORED_SIZE } from "./types.js";
 import { arrowTargetAt, finite, lineWithinInset, normalizeLineGeometry, projectedVariant, round, splitText } from "./primitives.js";
 import { boardItemsToExcalidrawSkeleton, boardToExcalidrawFiles } from "./to-excalidraw.js";
 import { stableItemFingerprint } from "../model/fingerprint.js";
+import { borderSubstitutes, chosenColor, textSubstitutes } from "./theme.js";
 
 function elementType(element: ExcalidrawLikeElement): BoardItemType {
   /*
@@ -57,13 +58,12 @@ function itemStyle(element: ExcalidrawLikeElement): NonNullable<BoardItem["style
    */
   const recorded = element.customData?.doodle as Record<string, unknown> | undefined;
   const recordedBorder = typeof recorded?.borderColor === "string" ? recorded.borderColor : undefined;
+  const borderColor = chosenColor(element.strokeColor, recordedBorder, borderSubstitutes(recordedBorder));
   return {
     ...(typeof element.opacity === "number" ? { opacity: Math.max(0.1, Math.min(1, element.opacity / 100)) } : {}),
     ...(typeof element.strokeWidth === "number" ? { strokeWidth: element.strokeWidth } : {}),
     ...(typeof element.fontSize === "number" ? { fontSize: element.fontSize } : {}),
-    ...(recordedBorder
-      ? { borderColor: recordedBorder }
-      : typeof element.strokeColor === "string" ? { borderColor: element.strokeColor } : {}),
+    ...(borderColor ? { borderColor } : {}),
     ...(typeof element.textAlign === "string" && ["left", "center", "right"].includes(element.textAlign)
       ? { textAlign: element.textAlign as "left" | "center" | "right" } : {}),
   };
@@ -269,6 +269,8 @@ export function excalidrawElementsToBoardItems(
       : undefined;
     const lineShape = type === "line" ? projectedLineShape(element, previous) : undefined;
     const variant = projectedVariant(element, custom?.variant);
+    const fill = elementColor(element);
+    const textColor = chosenColor(bound?.strokeColor, custom?.textColor, textSubstitutes(fill, custom?.textColor));
     const item: BoardItem = {
       id,
       type,
@@ -279,7 +281,7 @@ export function excalidrawElementsToBoardItems(
     w: type === "line" ? round(keepLine ? keepLine.w : lineBox?.w ?? 0) : Math.max(MIN_STORED_SIZE, round(width)),
     h: type === "line" ? round(keepLine ? keepLine.h : lineBox?.h ?? 0) : Math.max(MIN_STORED_SIZE, round(height)),
       text: labels.text,
-      color: elementColor(element),
+      color: fill,
       author: previous?.author ?? (custom?.author === "ai" ? "ai" : "human"),
       createdAt: previous?.createdAt ?? timestamp,
       updatedAt: timestamp,
@@ -295,11 +297,8 @@ export function excalidrawElementsToBoardItems(
       ...(lineShape ? { shape: lineShape } : {}),
       ...(type === "line" && element.startBinding?.elementId ? { startItemId: element.startBinding.elementId } : {}),
       ...(type === "line" && element.endBinding?.elementId ? { endItemId: element.endBinding.elementId } : {}),
-      ...((Object.keys(itemStyle(element)).length || custom?.textColor)
-        ? { style: {
-          ...itemStyle(element),
-          ...(typeof custom?.textColor === "string" ? { textColor: custom.textColor } : {}),
-        } }
+      ...((Object.keys(itemStyle(element)).length || textColor)
+        ? { style: { ...itemStyle(element), ...(textColor ? { textColor } : {}) } }
         : {}),
       /*
        * Keeping the stored arrow also keeps its scene. A fresh clone would

@@ -725,7 +725,7 @@ exports[`board model golden contract > produces stable projections for a represe
   "agentView": "96bf9917937d0dcc8c50c099950c8d019a7075a5f9e007f913f4c3d69502a85d",
   "copyText": "1c918ed0129745903466e65fde42f09a43b28bfa0a65099400f9e6de69f88ac1",
   "digest": "eac531d5d17a650d48a2ca568d4daba29cec1f7a8fa05f434d3915d9dbc4405d",
-  "roundTrip": "779985b5b1f5db8725aa6329ccfaa2b18964572eda230770656441e6b54b6749",
+  "roundTrip": "d2cbe6992114e78469baa0bf9b59616dddace64b1a1498d344450fd0ae534bdd",
   "skeleton": "1ef5dbf32e353b2fe00a3a592cfe041118ca223ab8a8ff70dbf1008eddc186b5",
 }
 `;
