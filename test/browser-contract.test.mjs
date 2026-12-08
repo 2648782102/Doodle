@@ -499,7 +499,7 @@ describe("human canvas contract", () => {
     await page.waitForSelector("#doodleUndoAi", { state: "visible", timeout: 10_000 });
     const badge = await page.evaluate(() => document.querySelector("[data-ai-touch] span")?.textContent ?? "");
     expect(badge).toBe("新");
-    expect(await page.locator("#doodleUndoAi").innerText()).toContain("新增");
+    expect(await page.locator("#doodleUndoAi").innerText()).toContain("新增「刚写的」");
     await page.click("#doodleUndoAi");
     await page.waitForFunction(() => document.querySelector("[data-ai-touch]") === null, { timeout: 10_000 });
     const undone = await page.evaluate(async () => {

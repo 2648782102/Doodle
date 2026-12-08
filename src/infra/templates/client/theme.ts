@@ -283,7 +283,6 @@ export function focusCanvasForKeys(): void {
   canvas.focus({ preventScroll: true });
 }
 
-/** Page chrome for the latest AI batch. A canvas pointer clears it; space-pan does not. */
 type AiTouchItem = { id?: string; x?: number; y?: number; w?: number; h?: number };
 type AiBatchChange = {
   items: Array<Record<string, unknown>>;
@@ -312,7 +311,8 @@ function rememberAiBatch(ids: readonly string[], before: readonly unknown[], aft
     updates: revert.updated.map((entry) => ({ id: entry.id, patch: entry.patch as Record<string, unknown> })),
   };
   const editedNow = (after as BoardItem[]).filter((item) => revert.updated.some((entry) => entry.id === item.id));
-  aiUndoText = aiUndoLabel({ added: revert.removed.length, edited: revert.updated.length, removed: revert.added.length, removedNames: revert.added.map((item) => item.title || item.text || ""), removedKinds: revert.added.map((item) => item.type), editedNames: editedNow.map((item) => item.title || item.text || ""), editedKinds: editedNow.map((item) => item.type) });
+  const addedNow = (after as BoardItem[]).filter((item) => revert.removed.includes(item.id));
+  aiUndoText = aiUndoLabel({ added: revert.removed.length, edited: revert.updated.length, removed: revert.added.length, removedNames: revert.added.map((item) => item.title || item.text || ""), removedKinds: revert.added.map((item) => item.type), editedNames: editedNow.map((item) => item.title || item.text || ""), editedKinds: editedNow.map((item) => item.type), addedNames: addedNow.map((item) => item.title || item.text || ""), addedKinds: addedNow.map((item) => item.type) });
 }
 
 function clearAiBatch(): void {
