@@ -29,6 +29,7 @@ export type ExcalidrawAPI = {
   scrollToContent: (elements?: unknown[], options?: { fitToContent?: boolean; animate?: boolean }) => void;
   addFiles: (files: ExcalidrawFileData[]) => void;
   getAppState?: () => Record<string, unknown>;
+  setActiveTool?: (tool: { type: string }) => void;
   getFiles?: () => Record<string, ExcalidrawFileData>;
 };
 

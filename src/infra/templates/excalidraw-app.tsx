@@ -43,10 +43,12 @@ import {
   initSymmetricWheelZoom,
   initThemeToggle,
   initUpstreamLabels,
+  noteDrawingTool,
   isDoodleTheme,
   readTheme,
   THEME_CHANGE_EVENT,
   type DoodleTheme,
+  type DrawHold,
 } from "./client/theme.js";
 import { BoardWriteError, createBoardTransport } from "./client/transport.js";
 import {
@@ -90,12 +92,11 @@ const applyingRemote = { current: false };
 const currentFiles: { current: Record<string, ExcalidrawFileData> } = { current: {} };
 const currentAppState: { current: ExcalidrawAppState } = { current: {} };
 const pendingRemote: { current: BoardSnapshot | null } = { current: null };
-/** The live canvas' write queue, so a board switch can drop what it would have written. */
 const canvasSync: { current: CanvasSync | null } = { current: null };
-/** Which board the live scene currently shows, so a repaint can tell a switch from a rebase. */
 const paintedBoardId: { current: string | null } = { current: null };
 /** Ignore the empty scene Excalidraw emits before the board we passed in is applied. */
 const sceneReady = { current: false };
+const drawHold: DrawHold = { ids: new Set() };
 
 /** Paint the scene from `activeSnapshot`, and remember that this is its provenance. */
 function repaintFromActive(): void {
@@ -273,7 +274,8 @@ function CanvasApp({ initial }: { initial: BoardSnapshot }) {
   ) => {
     currentAppState.current = appState;
     Object.assign(currentFiles.current, files);
-    // Camera follows the board on screen. After a switch the scene is still the old one.
+    const restoreTool = noteDrawingTool(drawHold, (appState as { activeTool?: { type?: string } }).activeTool?.type, elements);
+    if (restoreTool) api?.setActiveTool?.({ type: restoreTool });
     rememberViewport(paintedBoardId.current ?? activeSnapshot?.id, appState);
     if (!api || applyingRemote.current || !activeSnapshot) return;
     if (!repairingScene) {

@@ -221,6 +221,35 @@ function applyUpstreamLabels(root: ParentNode): void {
   for (const replacement of replacements) replacement.node.nodeValue = replacement.next;
 }
 
+const KEEP_AFTER_STROKE = new Set(["arrow", "line"]);
+
+export type DrawHold = { tool?: string; ids: Set<string> };
+
+/**
+ * Excalidraw drops the arrow tool the moment the stroke ends.
+ *
+ * Binding has already been decided by then. Putting the tool back only stops
+ * the next drag from moving a note. A deliberate switch, with no new line,
+ * still wins. Selection and the eraser are not drawing tools, so they stay
+ * one-shot or momentary exactly as they were.
+ */
+export function noteDrawingTool(
+  hold: DrawHold,
+  tool: string | undefined,
+  elements: readonly { id: string; type?: string; isDeleted?: boolean }[],
+): string | null {
+  const added = elements.some((element) =>
+    !element.isDeleted
+    && (element.type === "arrow" || element.type === "line")
+    && !hold.ids.has(element.id));
+  const restore = hold.tool && KEEP_AFTER_STROKE.has(hold.tool) && tool === "selection" && added
+    ? hold.tool
+    : null;
+  hold.ids = new Set(elements.map((element) => element.id));
+  hold.tool = restore ?? tool;
+  return restore;
+}
+
 /** The properties panel is created when an arrow is selected, so keep watching. */
 export function initUpstreamLabels(root: ParentNode = document): void {
   applyUpstreamLabels(root);

@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- The arrow tool stays selected after you finish an arrow, and the line tool does the same. The next drag draws another connector instead of moving the note under the pointer. Choosing selection, the eraser, or another tool still switches. The binding is made before the tool would have jumped back.
 - Arrows that land on the same side of a card no longer share one point. Two or more tips piled on one edge are spaced along that edge, in the order of the shapes they come from. A single arrow stays in the middle, and bindings are unchanged.
 - A very short arrow stays an arrow. Below 36px the rough stroke and a head sized from the stroke width covered the shaft, so a 12px arrow read as a coloured dot. The head is now smaller than the shaft and the stroke is sharp; the stored endpoints, bindings, and merges are unchanged.
 - A second tab follows the latest revision and merges its unsaved edit. Saving the stale scene whole deleted the other tab's objects, and a 409 whose base had left the cache left the page on 未保存. An object both tabs changed still asks which copy to keep. A save that lands while the person is still editing becomes the base of the next edit, so the text they type updates that object.
