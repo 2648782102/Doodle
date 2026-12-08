@@ -182,7 +182,14 @@ export interface BoardRoutesContext {
         if (error instanceof ObjectConflictError) {
           return res.status(409).json(conflictPayload(error.baseRevision, error.currentRevision, error.conflicts));
         }
-        if (error instanceof BoardRevisionConflictError) return res.status(409).json({ error: message });
+        if (error instanceof BoardRevisionConflictError) {
+          return res.status(409).json({
+            error: message,
+            code: "REVISION_CONFLICT",
+            expectedRevision: error.actual,
+            fix: "Read the board again and send this change against expectedRevision.",
+          });
+        }
         if (message.toLowerCase().includes("timed out waiting")) return res.status(503).json({ error: message });
         /*
          * A validation error carries a `code` too, and it is not an errno.

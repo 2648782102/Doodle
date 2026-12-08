@@ -26,6 +26,20 @@ export interface WriteRecoveryDeps {
   retry(): Promise<unknown>;
 }
 
+/** A 409 that means "the revision moved", including one whose base is no longer cached. */
+export function isStaleRevision(error: unknown): boolean {
+  if (!(error instanceof BoardWriteError)) return false;
+  return error.code === "REVISION_CONFLICT_OBJECTS"
+    || error.code === "REVISION_CONFLICT"
+    || error.code === "REVISION_NOT_CACHED"
+    || error.message.includes("revision conflict");
+}
+
+/** The rejection the conflict bar already knows how to present. */
+export function objectConflictError(ids: string[]): BoardWriteError {
+  return new BoardWriteError(conflictMessage(ids), "REVISION_CONFLICT_OBJECTS", ids);
+}
+
 /** The object ids a rejection named, when it is specifically a conflict. */
 export function conflictIdsOf(error: unknown): string[] | null {
   if (!(error instanceof BoardWriteError)) return null;

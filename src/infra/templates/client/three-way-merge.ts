@@ -62,10 +62,25 @@ function patchOf(item: Record<string, unknown>): Record<string, unknown> {
   return patch;
 }
 
-/** Added items carry no id and no timestamps; the server mints them. */
-function inputOf(item: Record<string, unknown>): Record<string, unknown> {
-  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...input } = item;
-  return input;
+/**
+ * Added items carry no id and no timestamps; the server mints them.
+ * The live canvas passes `keepId` so a shape keeps the id its arrow already uses.
+ */
+function inputOf(item: Record<string, unknown>, keepId = false): Record<string, unknown> {
+  const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...input } = item;
+  return keepId && typeof id === "string" ? { id, ...input } : input;
+}
+
+function takeMine(
+  change: MergeResult["change"],
+  id: string,
+  mineItem: Record<string, unknown> | undefined,
+  theirsItem: Record<string, unknown> | undefined,
+  keepIds: boolean,
+): void {
+  if (!theirsItem && mineItem) change.items.push(inputOf(mineItem, keepIds));
+  else if (theirsItem && !mineItem) change.remove_ids.push(id);
+  else if (mineItem) change.updates.push({ id, patch: patchOf(mineItem) });
 }
 
 /**
@@ -76,7 +91,12 @@ function inputOf(item: Record<string, unknown>): Record<string, unknown> {
  * board would be a data migration, not a rebase. The caller treats that as a
  * conflict to resolve by choosing.
  */
-export function mergeBoardEdits(base: MergeBoard, mine: MergeBoard, theirs: MergeBoard): MergeResult {
+export function mergeBoardEdits(
+  base: MergeBoard,
+  mine: MergeBoard,
+  theirs: MergeBoard,
+  options?: { preferMine?: boolean; keepIds?: boolean },
+): MergeResult {
   const change: MergeResult["change"] = { items: [], updates: [], remove_ids: [] };
   const conflicts: string[] = [];
   let noop = 0;
@@ -105,22 +125,17 @@ export function mergeBoardEdits(base: MergeBoard, mine: MergeBoard, theirs: Merg
     if (!mineChanged) continue; // Nothing the person did to this object.
 
     if (!theirsChanged) {
-      // Only the person touched it: their version wins, in whatever shape the
-      // board needs — an add, an update, or a removal.
-      if (!theirsItem && mineItem) {
-        // It did not exist before and still does not; it is a new object.
-        change.items.push(inputOf(mineItem));
-      } else if (theirsItem && !mineItem) {
-        change.remove_ids.push(id);
-      } else if (mineItem) {
-        change.updates.push({ id, patch: patchOf(mineItem) });
-      }
+      takeMine(change, id, mineItem, theirsItem, Boolean(options?.keepIds));
       continue;
     }
 
     // Both sides changed it. Identical results are not a conflict.
     if (minePrint === theirsPrint) {
       noop += 1;
+      continue;
+    }
+    if (options?.preferMine) {
+      takeMine(change, id, mineItem, theirsItem, Boolean(options.keepIds));
       continue;
     }
     conflicts.push(id);
