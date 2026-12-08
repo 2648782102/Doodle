@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepNonStrokes, rebindArrowsToContainers } from "../dist/infra/templates/client/scene-repair.js";
+import { keepNonStrokes, rebindArrowsToContainers } from "../dist/infra/templates/client/canvas-sync.js";
 import { addBoardItems, createEmptyBoard, parseBoard } from "../dist/board/types.js";
 import { diffBoardItems } from "../dist/board/model/diff.js";
 
@@ -56,5 +56,15 @@ describe("live scene repair", () => {
     const parsed = parseBoard(JSON.parse(JSON.stringify(board)));
     expect(parsed.items[0].startItemId).toBeUndefined();
     expect(parsed.items[0].id).toBe("arrow");
+  });
+
+  it("keeps a connector that names a shape later in the same payload", () => {
+    const board = addBoardItems(createEmptyBoard(), [
+      { type: "line", id: "arrow", x: 0, y: 0, w: 80, h: 0, text: "", startItemId: "card", endItemId: "card", author: "human" },
+      { type: "rect", id: "card", x: 120, y: 0, w: 80, h: 40, text: "", color: "#f6d365", author: "human" },
+    ]);
+    const parsed = parseBoard(JSON.parse(JSON.stringify(board)));
+    expect(parsed.items.find((item) => item.id === "arrow").startItemId).toBe("card");
+    expect(parsed.items.find((item) => item.id === "arrow").endItemId).toBe("card");
   });
 });

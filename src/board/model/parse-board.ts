@@ -305,14 +305,11 @@ export function parseBoard(value: unknown): SimpleBoard {
    */
   const linked = items.map((item) => {
     if (item.type !== "line") return item;
-    const start = item.startItemId && allItemIds.has(item.startItemId) ? item.startItemId : undefined;
-    const end = item.endItemId && allItemIds.has(item.endItemId) ? item.endItemId : undefined;
-    if (start === item.startItemId && end === item.endItemId) return item;
     const next = { ...item };
-    if (start) next.startItemId = start;
-    else delete next.startItemId;
-    if (end) next.endItemId = end;
-    else delete next.endItemId;
+    // After every item is known, so a line may name a shape later in this payload.
+    // A target that is still missing is dropped; it must not reject the whole board.
+    if (item.startItemId && !allItemIds.has(item.startItemId)) delete next.startItemId;
+    if (item.endItemId && !allItemIds.has(item.endItemId)) delete next.endItemId;
     return next;
   });
   const itemIdSet = new Set(linked.map((item) => item.id));

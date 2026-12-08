@@ -23,10 +23,9 @@ import {
   showConflictNotice,
   showError,
 } from "./client/banner.js";
-import { createCanvasSync, type CanvasSync, type CanvasSyncOutcome, type SceneElement } from "./client/canvas-sync.js";
+import { applyCanvasRepair, createCanvasSync, type CanvasSync, type CanvasSyncOutcome, type SceneElement } from "./client/canvas-sync.js";
 import { commitSceneBeforeNotify } from "./client/notify-button.js";
 import { initPlaceNote } from "./client/place-note.js";
-import { applyCanvasRepair } from "./client/scene-repair.js";
 import { initShortcutPanel } from "./client/shortcuts.js";
 import { stableStringify } from "../../board/model/fingerprint.js";
 import { browserBoardSurfaces } from "./client/board-cache.js";
