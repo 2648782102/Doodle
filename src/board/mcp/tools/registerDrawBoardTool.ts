@@ -14,6 +14,7 @@ import { boardWriteSnapshot, errorResult, jsonLine } from "../presentation.js";
 import { diagramInput, itemInput, layoutInput, libraryAction, updateInput } from "../schemas.js";
 import {
   boardLibraryIndexText,
+  libraryWritesActiveBoard,
   type BoardLibraryAction,
 } from "../../library.js";
 import { BoardRevisionConflictError, BoardValidationError } from "../../errors.js";
@@ -23,6 +24,8 @@ import { changeReport, changeReportText } from "../change-report.js";
 import {
   addBoardItems,
   diagramToBoardItems,
+  diagramTruncations,
+  placeDiagramBeside,
   parseBoard,
   layoutBoardItems,
   removeBoardItems,
@@ -183,8 +186,10 @@ server.registerTool(
         assertRevision(current);
         // In append mode the existing ids are reserved so a second iteration
         // that reuses `n1` or `diagram_frame` does not collide.
+        const placed = placeDiagramBeside(expanded, diagram.replace ? [] : current.items);
+        const truncated = diagramTruncations(placed);
         const generated = diagramToBoardItems(
-          expanded,
+          placed,
           author ?? "ai",
           diagram.replace ? [] : current.items.map((item) => item.id),
         );
@@ -202,7 +207,7 @@ server.registerTool(
             type: "text" as const,
             text: [
               `✅ 图已生成 · ${expanded.nodes.length} 个节点 · ${expanded.edges.length} 条连接`,
-              `JSON: ${JSON.stringify({ revision: board.revision, created: generated.length })}`,
+              `JSON: ${JSON.stringify({ revision: board.revision, created: generated.length, ...(truncated.length ? { truncated } : {}) })}`,
               changeReportText(changeReport(current, board)),
             ].join("\n"),
           }],
@@ -213,9 +218,9 @@ server.registerTool(
         const current = await ctx.board.snapshot();
         assertRevision(current);
         const result = await ctx.library.apply(library as BoardLibraryAction, current);
+        const requested = result.board;
         let active = current;
-        if (result.previousRevision !== undefined || result.board.id !== current.id
-          || result.board.revision !== current.revision || result.board.title !== current.title) {
+        if (libraryWritesActiveBoard(library as BoardLibraryAction, current, result)) {
           active = await commit({ ...result.board, revision: current.revision + 1 }, current);
         }
         ctx.preview.broadcast({ type: "board_library_updated", activeId: result.index.activeId, revision: active.revision });
@@ -242,7 +247,7 @@ server.registerTool(
              * `exportBoard`, which the canvas uses for the download only.
              */
             ...boardWriteSnapshot(active, result.index),
-            ...(library.type === "export" || library.type === "get" ? { exportBoard: result.board } : {}),
+            ...(library.type === "export" || library.type === "get" ? { exportBoard: requested } : {}),
           },
         };
       }

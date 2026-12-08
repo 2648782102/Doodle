@@ -98,6 +98,6 @@ export { diagnoseBoard } from "./model/diagnose.js";
 
 export { layoutBoardItems } from "./layout/arrange.js";
 
-export { resolveDiagramLayout } from "./diagram/layout.js";
+export { placeDiagramBeside, resolveDiagramLayout } from "./diagram/layout.js";
 
-export { diagramToBoardItems } from "./diagram/generate.js";
+export { diagramToBoardItems, diagramTruncations } from "./diagram/generate.js";

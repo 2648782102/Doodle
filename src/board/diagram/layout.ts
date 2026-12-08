@@ -281,3 +281,31 @@ export function resolveDiagramLayout(diagram: ExpandedDiagramInput): DiagramLayo
   }
   return { origin, width, height, columnGap, rowGap, positions, rows };
 }
+
+/**
+ * Put a diagram that did not name an origin next to what is already drawn.
+ *
+ * The default origin is (40, 120). Appending a second diagram there stacks
+ * every card on the first one. An explicit origin is left alone; `replace`
+ * clears the board, so it has nothing to avoid.
+ */
+export function placeDiagramBeside<T extends { origin?: { x: number; y: number }; replace?: boolean }>(
+  diagram: T,
+  existing: Array<{ type?: string; x: number; y: number; w: number; h: number }>,
+): T {
+  if (diagram.origin || diagram.replace || existing.length === 0) return diagram;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  let top = Infinity;
+  for (const item of existing) {
+    const farX = item.type === "line" ? Math.max(item.x, item.x + item.w) : item.x + item.w;
+    const farY = item.type === "line" ? Math.max(item.y, item.y + item.h) : item.y + item.h;
+    const nearY = item.type === "line" ? Math.min(item.y, item.y + item.h) : item.y;
+    right = Math.max(right, farX);
+    bottom = Math.max(bottom, farY);
+    top = Math.min(top, nearY);
+  }
+  const x = Math.round(right + 80);
+  if (x <= 12_000) return { ...diagram, origin: { x, y: Math.round(Math.max(120, top)) } };
+  return { ...diagram, origin: { x: 40, y: Math.round(bottom + 160) } };
+}

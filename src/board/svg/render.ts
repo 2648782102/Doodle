@@ -12,6 +12,7 @@
  * hand-drawn roughness, no scene fidelity, no fonts beyond the system stack.
  */
 
+import { inkOn } from "../canvas/theme.js";
 import type { BoardItem, SimpleBoard } from "../model/types.js";
 
 export interface SvgRenderOptions {
@@ -90,7 +91,10 @@ function renderItem(item: BoardItem): string {
   const lines = label ? wrap(label, Math.max(6, Math.floor(item.w / 9)), 4) : [];
   const fontSize = style.fontSize ?? 14;
   const weight = style.fontWeight === "bold" ? 600 : 400;
-  const textColor = style.textColor ?? "#1e1e1e";
+  const surface = item.type === "rect" || item.type === "note" || item.type === "ellipse" || item.type === "image"
+    ? item.color
+    : "#ffffff";
+  const textColor = style.textColor ?? inkOn(surface, "light");
   const centreY = lines.length
     ? item.y + item.h / 2 - ((lines.length - 1) * fontSize * 1.25) / 2
     : item.y + item.h / 2;
