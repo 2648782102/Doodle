@@ -42,6 +42,7 @@ import {
   canvasColors,
   initSymmetricWheelZoom,
   initThemeToggle,
+  focusCanvasForKeys,
   initUpstreamLabels,
   noteDrawingTool,
   isDoodleTheme,
@@ -94,11 +95,9 @@ const currentAppState: { current: ExcalidrawAppState } = { current: {} };
 const pendingRemote: { current: BoardSnapshot | null } = { current: null };
 const canvasSync: { current: CanvasSync | null } = { current: null };
 const paintedBoardId: { current: string | null } = { current: null };
-/** Ignore the empty scene Excalidraw emits before the board we passed in is applied. */
 const sceneReady = { current: false };
 const drawHold: DrawHold = { ids: new Set() };
 
-/** Paint the scene from `activeSnapshot`, and remember that this is its provenance. */
 function repaintFromActive(): void {
   const snapshot = activeSnapshot;
   if (!snapshot || isEditing(currentAppState.current)) return;
@@ -362,6 +361,7 @@ function renderCanvas(initial: BoardSnapshot): void {
   sceneBase = initial;
   paintedBoardId.current = initial.id;
   rootInstance.render(React.createElement(CanvasApp, { initial }));
+  window.requestAnimationFrame(() => focusCanvasForKeys());
 }
 
 async function start(): Promise<void> {

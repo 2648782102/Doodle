@@ -6,7 +6,7 @@ import { exportToBlob, exportToSvg } from "@excalidraw/excalidraw";
 import type { ExcalidrawFileData } from "../../../board/excalidraw-adapter.js";
 import { showError } from "./banner.js";
 import { canFocus, orderLibrary, renderBoardRows, type LibraryEntry, type LibraryOrder } from "./library-list.js";
-import { canvasColors, readTheme } from "./theme.js";
+import { canvasColors, focusCanvasForKeys, readTheme } from "./theme.js";
 import type { BoardTransport } from "./transport.js";
 import type { BoardSnapshot, ExcalidrawAPI } from "./types.js";
 
@@ -215,7 +215,7 @@ export function initLibraryUi(deps: LibraryUiDeps): void {
      * library housekeeping, not navigation.
      */
     if (["switch", "create", "import"].includes(String(action.type)) && action.switchTo !== false) {
-      closePanel();
+      closePanel({ focusCanvas: true });
     }
   };
 
@@ -306,7 +306,7 @@ export function initLibraryUi(deps: LibraryUiDeps): void {
     panel.focus({ preventScroll: true });
     void refreshLibraryUi().catch(() => {});
   };
-  const closePanel = () => {
+  const closePanel = (options?: { focusCanvas?: boolean } | Event) => {
     if (closeTimer !== null) window.clearTimeout(closeTimer);
     document.removeEventListener("keydown", onPanelKeydown);
     panel.removeAttribute("aria-modal");
@@ -316,7 +316,8 @@ export function initLibraryUi(deps: LibraryUiDeps): void {
     const target = canFocus(returnFocus) ? returnFocus : toggle;
     returnFocus = null;
     // After the slide-out, so the focus ring is not drawn on a moving panel.
-    target.focus({ preventScroll: true });
+    if (options && "focusCanvas" in options && options.focusCanvas) focusCanvasForKeys();
+    else target.focus({ preventScroll: true });
     closeTimer = window.setTimeout(() => {
       panel.hidden = true;
       if (scrim) scrim.hidden = true;

@@ -409,6 +409,18 @@ describe("human canvas contract", () => {
     await page.waitForFunction(() => document.querySelector("#doodleLibraryPanel")?.hidden === true, { timeout: 10_000 });
     const restored = await page.evaluate(() => document.activeElement?.id);
     expect(restored, "closing must return focus to the control that opened it").toBe("doodleLibraryToggle");
+
+    await page.click("#doodleLibraryToggle");
+    await page.waitForSelector("#doodleLibraryPanel.is-open", { timeout: 10_000 });
+    await page.click("[data-library-action='create']");
+    await page.waitForFunction(() => document.querySelector("#doodleLibraryPanel")?.hidden === true, { timeout: 10_000 });
+    const canvasFocused = await page.evaluate(() => document.activeElement?.classList.contains("excalidraw") === true);
+    expect(canvasFocused, "a new board must leave the keyboard on the canvas").toBe(true);
+    await page.keyboard.press("2");
+    await page.waitForFunction(
+      () => document.querySelector("[data-testid='toolbar-rectangle']")?.checked === true,
+      { timeout: 5_000 },
+    );
   }, 60_000);
 
   it("hides page notices behind the open drawer", async () => {
