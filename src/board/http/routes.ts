@@ -257,7 +257,12 @@ export interface BoardRoutesContext {
       if (body.confirmedBy !== "human") return res.status(403).json({ error: "Human confirmation is required" });
       await commit(res, (current) => {
         let next = current;
-        if (body.items?.length) next = addBoardItems(next, body.items.map((item) => ({ ...item, author: "human" })));
+        if (body.items?.length) {
+          next = addBoardItems(next, body.items.map((item) => ({
+            ...item,
+            author: body.restoreAuthor === true && (item.author === "human" || item.author === "ai") ? item.author : "human",
+          })));
+        }
         if (body.updates?.length) {
           next = updateBoardItems(next, body.updates, "human", { authorFromPatch: body.restoreAuthor === true });
         }
