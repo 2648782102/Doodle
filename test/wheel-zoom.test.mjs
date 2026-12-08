@@ -35,6 +35,13 @@ describe("upstream property labels", () => {
     expect(localizeUpstreamText("Sharp arrow")).toBe("直线箭头");
     expect(localizeUpstreamText("Curved arrow")).toBe("曲线箭头");
     expect(localizeUpstreamText("Elbow arrow")).toBe("折线箭头");
+    expect(localizeUpstreamText("More options")).toBe("更多选项");
+    expect(localizeUpstreamText("Find on canvas")).toBe("在画布上查找");
+    expect(localizeUpstreamText("Find text on canvas...")).toBe("在画布上查找文字…");
+    expect(localizeUpstreamText("Crop image")).toBe("裁剪图片");
+    expect(localizeUpstreamText("Finish image cropping")).toBe("完成裁剪");
+    expect(localizeUpstreamText("2 results")).toBe("2 个结果");
+    expect(localizeUpstreamText("Crow's foot (many) — X")).toBe("鸦爪（多） — X");
     expect(localizeUpstreamText("描边")).toBe("描边");
   });
 });
