@@ -1,8 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { projectWorkspace } from "./project-workspace.js";
-import { resolveWorkspaceRoot } from "./workspace.js";
+import { projectWorkspace, resolveWorkspaceRoot } from "./project-workspace.js";
 
 const sourceDir = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.resolve(sourceDir, "../..");

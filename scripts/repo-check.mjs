@@ -978,10 +978,10 @@ check(
    * and the service worker. The human loop adds two more, and they stay split
    * because they fail differently: `view/notify-message.ts` is the text the
    * agent reads, `client/notify-button.ts` is the click that sends or copies it.
-   * The count includes the `.tsx` canvas entrypoint: 94 `.ts` + 1 `.tsx` = 95.
-   * 95 is the ceiling. The next module has to justify itself.
+   * The count includes the `.tsx` canvas entrypoint: 93 `.ts` + 1 `.tsx` = 94
+   * after workspace.ts merged into project-workspace.ts. 94 is the ceiling. The next module has to justify itself.
    */
-  totalSourceFiles.length >= 25 && totalSourceFiles.length <= 95,
+  totalSourceFiles.length >= 25 && totalSourceFiles.length <= 94,
   `src has ${totalSourceFiles.length} TypeScript modules; expected a modular but bounded tree`,
 );
 check(

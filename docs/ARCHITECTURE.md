@@ -73,8 +73,7 @@ src/
 ├── infra/
 │   ├── config.ts               PREVIEW_HOST / PREVIEW_PORT / OUTPUT_DIR / workspace
 │   ├── logger.ts               stderr-only logger
-│   ├── project-workspace.ts    plugin-safe workspace resolution
-│   ├── workspace.ts            DOODLE_WORKSPACE_ROOT resolution
+│   ├── project-workspace.ts    plugin-safe workspace + DOODLE_WORKSPACE_ROOT resolution
 │   ├── version.ts              package version read
 │   └── templates/
 │       ├── excalidraw.html     Excalidraw-only standalone and embedded canvas

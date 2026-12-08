@@ -24,3 +24,9 @@ export function projectWorkspace(): string {
   const cwd = process.cwd();
   return isPluginInternalPath(cwd) ? packageRoot : cwd;
 }
+
+/** `DOODLE_WORKSPACE_ROOT` points project scanning at the open project; `AI_DRAW_WORKSPACE_ROOT` remains a legacy alias. */
+export function resolveWorkspaceRoot(): string {
+  const configured = process.env.DOODLE_WORKSPACE_ROOT?.trim() || process.env.AI_DRAW_WORKSPACE_ROOT?.trim();
+  return configured ? path.resolve(configured) : projectWorkspace();
+}
