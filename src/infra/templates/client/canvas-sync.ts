@@ -216,7 +216,6 @@ function retarget(
   return binding;
 }
 
-/** Rebind arrows onto their cards, and undo eraser hits that are not ink. */
 export function applyCanvasRepair<T extends RepairElement>(
   elements: readonly T[],
   tool: string | undefined,
@@ -230,9 +229,10 @@ export function applyCanvasRepair<T extends RepairElement>(
   const moved = (followed ?? prepared) as T[] | null;
   const scene = (moved ?? elements) as T[];
   const erased = tool === "eraser" ? keepNonStrokes(baseline ?? scene, scene) : null;
+  const live = erased ?? moved ?? elements;
   return {
     elements: erased ?? moved ?? null,
-    baseline: tool === "eraser" ? baseline : (erased ?? moved ?? elements),
+    baseline: tool === "eraser" ? baseline : live.map((element) => ({ ...element })),
   };
 }
 
@@ -280,14 +280,14 @@ export function keepNonStrokes<T extends RepairElement>(before: readonly T[], af
     const prior = beforeById.get(element.id);
     if (prior && element.isDeleted && !prior.isDeleted) {
       changed = true;
-      return prior;
+      return { ...prior };
     }
     return element;
   });
   for (const element of before) {
     if (seen.has(element.id) || element.type === "freedraw" || element.isDeleted) continue;
     changed = true;
-    merged.push(element);
+    merged.push({ ...element });
   }
   return changed ? merged : null;
 }

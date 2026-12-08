@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- The eraser removes freehand ink and leaves shapes. Excalidraw marks deletion on the same object the canvas had saved as "before", so the restore saw the shape as already gone and saved the deletion.
 - Canvas search, image crop, and the property picker's 「更多选项」 now show Chinese. Those strings were missing from the Simplified Chinese catalogue, so the controls fell back to English.
 - A stroke colour or a label colour picked in the property panel stays after reload. The projection used to keep the colour it had recorded earlier, so the panel looked changed until the board was opened again.
 - Choosing sharp corners, or ungrouping, sticks. The canvas used to omit `variant` and `groupId` from the patch, and the stored value survived, so a reload put the rounded corners or the group back.

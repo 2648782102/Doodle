@@ -22,6 +22,24 @@ describe("live scene repair", () => {
     expect(rebindArrowsToContainers(repaired)).toBeNull();
   });
 
+  it("restores a shape after Excalidraw marks that same object deleted", () => {
+    const card = { id: "card", type: "rectangle", isDeleted: false };
+    const ink = { id: "ink", type: "freedraw", isDeleted: false };
+    const settled = applyCanvasRepair([card, ink], "selection", null);
+    card.isDeleted = true;
+    ink.isDeleted = true;
+    const repaired = applyCanvasRepair([card, ink], "eraser", settled.baseline);
+    expect(repaired.elements.find((element) => element.id === "card").isDeleted).toBe(false);
+    expect(repaired.elements.find((element) => element.id === "ink").isDeleted).toBe(true);
+    const restored = repaired.elements.find((element) => element.id === "card");
+    expect(restored).not.toBe(repaired.baseline.find((element) => element.id === "card"));
+    restored.isDeleted = true;
+    const again = applyCanvasRepair(repaired.elements, "eraser", repaired.baseline);
+    expect(again.elements.find((element) => element.id === "card").isDeleted).toBe(false);
+    expect(again.elements.find((element) => element.id === "ink").isDeleted).toBe(true);
+    expect(repaired.baseline.find((element) => element.id === "card").isDeleted).toBe(false);
+  });
+
   it("restores a shape the eraser deleted and keeps the ink it removed", () => {
     const before = [
       { id: "card", type: "rectangle" },
