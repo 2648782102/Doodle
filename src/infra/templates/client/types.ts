@@ -51,7 +51,7 @@ let viewportSaveTimer: number | null = null;
 let pendingViewport: { boardId: string; viewport: { scrollX: number; scrollY: number; zoom: number } } | null = null;
 
 /** Bounding box of the board's objects, used to judge a remembered camera. */
-export function boardBounds(items: unknown[]): { minX: number; minY: number; maxX: number; maxY: number } | undefined {
+export function boardBounds(items: readonly unknown[]): { minX: number; minY: number; maxX: number; maxY: number } | undefined {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -83,7 +83,7 @@ export function boardBounds(items: unknown[]): { minX: number; minY: number; max
  * so centring content at `centre` means `scroll = viewport / 2 - centre * zoom`.
  */
 export function fitCamera(
-  items: unknown[],
+  items: readonly unknown[],
   viewport: { width: number; height: number },
   padding = 48,
 ): { scrollX: number; scrollY: number; zoom: number } | undefined {
@@ -99,6 +99,44 @@ export function fitCamera(
     scrollX: viewport.width / 2 - centreX * zoom,
     scrollY: viewport.height / 2 - centreY * zoom,
     zoom,
+  };
+}
+
+/**
+ * Pan, without changing zoom, so these objects land in the viewport.
+ *
+ * Undo of a deletion puts the object back where it was. That place is often
+ * outside the canvas the person is looking at, so the button can name it and
+ * the card still never appears. Returns undefined when any part of the set
+ * is already visible, or when there is nothing to frame: an on-screen undo
+ * must not yank the camera, and zoom stays whatever the person chose.
+ *
+ * Screen position is Excalidraw's `(scene + scroll) * zoom + offset`.
+ */
+export function cameraToReveal(
+  items: readonly unknown[],
+  viewport: { width: number; height: number; offsetLeft?: number; offsetTop?: number },
+  camera: { scrollX: number; scrollY: number; zoom: number },
+): { scrollX: number; scrollY: number } | undefined {
+  if (!(viewport.width > 0) || !(viewport.height > 0)) return undefined;
+  if (!Number.isFinite(camera.scrollX) || !Number.isFinite(camera.scrollY)) return undefined;
+  const bounds = boardBounds(items);
+  if (!bounds) return undefined;
+  const zoom = camera.zoom > 0 && Number.isFinite(camera.zoom) ? camera.zoom : 1;
+  const offsetLeft = viewport.offsetLeft ?? 0;
+  const offsetTop = viewport.offsetTop ?? 0;
+  const left = (bounds.minX + camera.scrollX) * zoom + offsetLeft;
+  const top = (bounds.minY + camera.scrollY) * zoom + offsetTop;
+  const right = (bounds.maxX + camera.scrollX) * zoom + offsetLeft;
+  const bottom = (bounds.maxY + camera.scrollY) * zoom + offsetTop;
+  const visible = right > offsetLeft && left < offsetLeft + viewport.width
+    && bottom > offsetTop && top < offsetTop + viewport.height;
+  if (visible) return undefined;
+  const centreX = (bounds.minX + bounds.maxX) / 2;
+  const centreY = (bounds.minY + bounds.maxY) / 2;
+  return {
+    scrollX: viewport.width / (2 * zoom) - centreX,
+    scrollY: viewport.height / (2 * zoom) - centreY,
   };
 }
 

@@ -4,7 +4,7 @@ import {
   readStoredViewport,
   writeStoredViewport,
 } from "../dist/board/client/viewport-memory.js";
-import { fitCamera } from "../dist/infra/templates/client/types.js";
+import { cameraToReveal, fitCamera } from "../dist/infra/templates/client/types.js";
 
 function storage(initial = {}) {
   const data = new Map(Object.entries(initial));
@@ -95,6 +95,33 @@ describe("the first-paint camera", () => {
   it("refuses to produce a camera without content or a measured viewport", () => {
     expect(fitCamera([], { width: 900, height: 650 })).toBeUndefined();
     expect(fitCamera([{ x: 0, y: 0, w: 100, h: 100 }], { width: 0, height: 0 })).toBeUndefined();
+  });
+
+  it("pans an off-screen undo target into the middle and leaves a visible one put", () => {
+    const viewport = { width: 900, height: 650 };
+    const camera = { scrollX: 0, scrollY: 0, zoom: 1 };
+    expect(cameraToReveal([{ x: 100, y: 100, w: 200, h: 100 }], viewport, camera)).toBeUndefined();
+    const far = cameraToReveal([{ x: 4800, y: 3600, w: 180, h: 80 }], viewport, camera);
+    expect(far.scrollX + 4890).toBeCloseTo(450, 5);
+    expect(far.scrollY + 3640).toBeCloseTo(325, 5);
+    // A corner already on screen is enough. The rest of the set can sit outside.
+    expect(cameraToReveal(
+      [{ x: 100, y: 100, w: 40, h: 40 }, { x: 9000, y: 9000, w: 40, h: 40 }],
+      viewport,
+      camera,
+    )).toBeUndefined();
+    expect(cameraToReveal([], viewport, camera)).toBeUndefined();
+    expect(cameraToReveal([{ x: 10, y: 10, w: 10, h: 10 }], { width: 0, height: 0 }, camera)).toBeUndefined();
+  });
+
+  it("centres a zoomed canvas with Excalidraw's scroll formula", () => {
+    const next = cameraToReveal(
+      [{ x: 1000, y: 0, w: 10, h: 10 }],
+      { width: 100, height: 80, offsetLeft: 12, offsetTop: 20 },
+      { scrollX: 0, scrollY: 0, zoom: 2 },
+    );
+    expect((1005 + next.scrollX) * 2).toBeCloseTo(50, 5);
+    expect((5 + next.scrollY) * 2).toBeCloseTo(40, 5);
   });
 
   it("keeps every number finite for a board with negative coordinates", () => {

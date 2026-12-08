@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- Undoing an AI deletion pans to the restored objects when they are outside the viewport. An object already on screen does not move the camera, and the zoom stays as it was.
 - `撤销 AI` names a deleted object, not only the count. One deletion reads 删了「会删」; more than two names collapse to the first two and the count. Added and edited counts stay as they were.
 - The mark on an object from the latest AI batch says `新` when that batch added it and `改` when it edited an object that was already there. A deletion still has no mark.
 - `撤销 AI` names the batch it will reverse: how many objects were added, edited, or deleted. A deletion-only batch still reads as 删了, not a blank undo.

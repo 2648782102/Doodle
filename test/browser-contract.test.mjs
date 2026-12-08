@@ -562,6 +562,39 @@ describe("human canvas contract", () => {
     expect(note?.author).toBe("ai");
   }, 60_000);
 
+  it("pans to an AI deletion that comes back off screen", async () => {
+    await page.keyboard.press("Escape");
+    const made = await server.callTool({
+      name: "draw_board",
+      arguments: { author: "ai", items: [{ type: "note", x: 4800, y: 3600, w: 180, h: 80, text: "远处" }] },
+    });
+    const id = made.structuredContent.items.find((item) => item.text === "远处")?.id;
+    expect(id).toBeTruthy();
+    await page.waitForFunction((noteId) => document.querySelector(`[data-ai-touch="${noteId}"]`) !== null, id, { timeout: 10_000 });
+    const removed = await server.callTool({
+      name: "draw_board",
+      arguments: { author: "ai", remove_ids: [id] },
+    });
+    const revision = String(removed.structuredContent.revision);
+    await page.waitForFunction((rev) => document.querySelector("#doodleUndoAi")?.dataset.revision === rev, revision, { timeout: 10_000 });
+    expect(await page.locator("#doodleUndoAi").innerText()).toContain("删了「远处」");
+    await page.evaluate(() => {
+      const button = document.querySelector("#doodleUndoAi");
+      if (button) delete button.dataset.revealed;
+    });
+    await page.click("#doodleUndoAi");
+    await page.waitForFunction(() => {
+      const button = document.querySelector("#doodleUndoAi");
+      return button instanceof HTMLElement && button.hidden && button.dataset.revealed === "1";
+    }, { timeout: 10_000 });
+    const note = await page.evaluate(async (noteId) => {
+      const board = await (await fetch("/api/board")).json();
+      return board.items?.find((item) => item.id === noteId) ?? null;
+    }, id);
+    expect(note?.text).toBe("远处");
+    expect(note?.author).toBe("ai");
+  }, 60_000);
+
   it("shows who drew the selection in the top bar", async () => {
     await page.keyboard.press("Escape");
     await server.callTool({
