@@ -6,6 +6,7 @@ import {
   shouldPlaceNote,
   stickyNoteAt,
   STICKY_COLOR,
+  STICKY_INK,
   STICKY_HEIGHT,
   STICKY_WIDTH,
 } from "../dist/infra/templates/client/sticky-note.js";
@@ -28,6 +29,8 @@ describe("empty-canvas sticky note", () => {
     expect(note.type).toBe("note");
     expect(note.author).toBe("human");
     expect(note.color).toBe(STICKY_COLOR);
+    expect(note.style?.textColor).toBe(STICKY_INK);
+    expect(note.style?.textColor).not.toBe("#f08800");
     expect(note.x).toBe(900);
     expect(note.y).toBe(600);
     expect(note.w).toBe(STICKY_WIDTH);

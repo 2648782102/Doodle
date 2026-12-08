@@ -126,6 +126,18 @@ function skeletonTextX(item: BoardItem): number {
   return item.x;
 }
 
+/** Break a long label into lines the card can show. The source stays in `originalText`. */
+function wrapLabel(text: string, innerWidth: number, fontSize: number): string {
+  const perLine = Math.max(1, Math.floor(innerWidth / Math.max(8, fontSize * 0.95)));
+  return text.split("\n").flatMap((line) => {
+    const chars = [...line];
+    if (chars.length <= perLine) return [line];
+    const chunks: string[] = [];
+    for (let index = 0; index < chars.length; index += perLine) chunks.push(chars.slice(index, index + perLine).join(""));
+    return chunks;
+  }).join("\n");
+}
+
 function boundTextSkeleton(item: BoardItem, parent: ExcalidrawSkeleton, theme: CanvasTheme): ExcalidrawSkeleton {
   const raw = labelOf(item);
   const fontSize = item.style?.fontSize ?? 16;
@@ -143,7 +155,7 @@ function boundTextSkeleton(item: BoardItem, parent: ExcalidrawSkeleton, theme: C
     y: parent.y + parentHeight / 2,
     width: Math.max(1, parentWidth - padding * 2),
     height: Math.max(1, parentHeight - padding * 2),
-    text: raw,
+    text: wrapLabel(raw, Math.max(1, parentWidth - padding * 2), fontSize),
     originalText: raw,
     fontSize,
     fontFamily: 3,

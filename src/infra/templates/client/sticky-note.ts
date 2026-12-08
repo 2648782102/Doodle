@@ -5,6 +5,7 @@
  * pull the Excalidraw renderer into Node.
  */
 
+import { inkOn } from "../../../board/canvas/theme.js";
 import type { BoardItem } from "../../../board/model/types.js";
 import type { ExcalidrawLikeElement } from "../../../board/canvas/types.js";
 
@@ -12,6 +13,8 @@ export const STICKY_WIDTH = 210;
 export const STICKY_HEIGHT = 120;
 /** The same yellow as the human note on the old starter board. */
 export const STICKY_COLOR = "#f6d365";
+/** Dark ink on that yellow. The active stroke colour is not readable here. */
+export const STICKY_INK = inkOn(STICKY_COLOR, "light");
 
 export interface ScenePoint {
   x: number;
@@ -101,6 +104,7 @@ export function stickyNoteAt(point: ScenePoint, id: string): BoardItem {
     color: STICKY_COLOR,
     author: "human",
     variant: "card",
+    style: { textColor: STICKY_INK },
     createdAt: timestamp,
     updatedAt: timestamp,
   };

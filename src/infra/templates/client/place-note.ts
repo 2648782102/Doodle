@@ -21,6 +21,7 @@ import {
   shouldPlaceNote,
   stickyNoteAt,
   STICKY_HEIGHT,
+  STICKY_INK,
   STICKY_WIDTH,
   type SceneView,
 } from "./sticky-note.js";
@@ -99,9 +100,11 @@ function placeStickyNote(
     boardItemsToExcalidrawSkeleton([note], canvasThemeFor(theme)) as never[],
     { regenerateIds: false },
   );
+  const previous = (api.getAppState?.() as { currentItemStrokeColor?: string } | undefined)?.currentItemStrokeColor;
+  // The editor paints new text with the active stroke. Yellow needs the note's ink.
   api.updateScene({
     elements: [...api.getSceneElements(), ...created],
-    appState: { selectedElementIds: { [note.id]: true } },
+    appState: { selectedElementIds: { [note.id]: true }, currentItemStrokeColor: note.style?.textColor ?? STICKY_INK },
     captureUpdate: "IMMEDIATELY",
   });
   // The note exists even before the debounced save. The card must not cover it.
@@ -117,4 +120,7 @@ function placeStickyNote(
     clientY: center.y,
     view: window,
   }));
+  if (previous) {
+    api.updateScene({ appState: { currentItemStrokeColor: previous }, captureUpdate: "NEVER" });
+  }
 }

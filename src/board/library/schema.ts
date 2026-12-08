@@ -103,6 +103,25 @@ export function normalizeBoardSnapshot(value: unknown): SimpleBoard {
   return parseBoard({ ...raw, version: raw.version ?? 1, notes: raw.notes ?? [] });
 }
 
+/**
+ * Whether this library result should replace the active board.
+ *
+ * `get` and `export` return a saved snapshot. That snapshot's id and revision
+ * belong to the other board, so treating them as the next active write rejects
+ * the read with a revision conflict. Reads never activate.
+ */
+export function libraryWritesActiveBoard(
+  action: { type: string },
+  current: { id: string; revision: number; title: string },
+  result: { board: { id: string; revision: number; title: string }; previousRevision?: number },
+): boolean {
+  if (action.type === "list" || action.type === "get" || action.type === "export") return false;
+  return result.previousRevision !== undefined
+    || result.board.id !== current.id
+    || result.board.revision !== current.revision
+    || result.board.title !== current.title;
+}
+
 export function makeIndex(activeId: string, boards: BoardLibraryEntry[]): BoardLibraryIndex {
   return { version: 1, activeId, boards };
 }

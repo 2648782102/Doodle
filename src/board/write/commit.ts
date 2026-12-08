@@ -82,7 +82,13 @@ export async function commitBoardWrite(options: CommitBoardWriteOptions): Promis
     });
   } else {
     if (!Number.isInteger(expectedRevision) || expectedRevision < 0) {
-      throw new BoardRevisionConflictError(-1, expectedRevision);
+      throw new BoardValidationError(
+        "If-Match-Revision is not a non-negative integer",
+        "INVALID_REVISION",
+        "If-Match-Revision",
+        "a non-negative integer",
+        `Send the revision from the last board read, or omit If-Match-Revision. A word or a blank header is not a revision.`,
+      );
     }
     /*
      * Perform snapshot, conflict check, rebase, and persist inside a single

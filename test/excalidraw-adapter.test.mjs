@@ -451,6 +451,34 @@ describe("degenerate canvas elements", () => {
     expect(board.items[0].endItemId).toBeUndefined();
     expect(() => parseBoard(JSON.parse(JSON.stringify(board)))).not.toThrow();
   });
+
+  it("drops an arrow that was bound to a card the person deleted", () => {
+    const stored = addBoardItems(createEmptyBoard(), [
+      { type: "rect", id: "card", x: 40, y: 40, w: 120, h: 80, text: "卡", author: "human" },
+      { type: "line", id: "arrow", x: 160, y: 80, w: 40, h: 0, startItemId: "card", endItemId: "card", author: "human" },
+    ]);
+    const board = boardItemsFromExcalidrawBoard(stored, [
+      { id: "arrow", type: "arrow", x: 160, y: 80, width: 40, height: 0, points: [[0, 0], [40, 0]] },
+    ]);
+    expect(board.items.map((item) => item.id)).toEqual([]);
+  });
+
+  it("keeps a long card label as one text, wrapped only for display", () => {
+    const long = "超长混合 Long label 这是一段很长的中文说明用来测试换行与裁切 ABCDEFG";
+    const [card, label] = boardItemsToExcalidrawSkeleton([{
+      id: "card", type: "rect", x: 0, y: 0, w: 160, h: 70, text: long, color: "#ffffff", author: "human",
+    }], "light");
+    expect(label.originalText).toBe(long);
+    expect(label.text).not.toBe(long);
+    expect(label.text.split("\n").length).toBeGreaterThan(1);
+    expect(label.width).toBeLessThanOrEqual(card.width);
+    const roundTrip = boardItemsFromExcalidrawBoard(createEmptyBoard(), [
+      { ...card, width: card.width, height: card.height },
+      { ...label, width: label.width, height: label.height },
+    ]);
+    expect(roundTrip.items[0].text).toBe(long);
+    expect(roundTrip.items[0].title).toBeUndefined();
+  });
 });
 
 describe("freehand ink", () => {

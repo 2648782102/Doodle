@@ -16,6 +16,19 @@ import { parseBoard } from "../model/validate.js";
 import { withComfortableInk } from "../model/predicates.js";
 import { resolveDiagramLayout } from "./layout.js";
 
+export const DIAGRAM_LABEL_LIMIT = 24;
+export const DIAGRAM_DETAIL_LIMIT = 40;
+
+/** Labels the generator will cut. Callers should say so instead of pretending the full text was drawn. */
+export function diagramTruncations(diagram: { nodes: Array<{ id: string; label: string; detail?: string }> }): Array<{ id: string; field: "label" | "detail"; limit: number }> {
+  const notes: Array<{ id: string; field: "label" | "detail"; limit: number }> = [];
+  for (const node of diagram.nodes) {
+    if (node.label.length > DIAGRAM_LABEL_LIMIT) notes.push({ id: node.id, field: "label", limit: DIAGRAM_LABEL_LIMIT });
+    if ((node.detail?.length ?? 0) > DIAGRAM_DETAIL_LIMIT) notes.push({ id: node.id, field: "detail", limit: DIAGRAM_DETAIL_LIMIT });
+  }
+  return notes;
+}
+
 /**
  * @param reservedIds IDs already on the target board. When the diagram is added
  *   beside existing objects, fixed generated IDs such as `diagram_frame` or a
@@ -81,14 +94,14 @@ export function diagramToBoardItems(
     const position = positions.get(node.id)!;
     items.push({
       ...base(node.id), type: node.type ?? "rect", x: position.x, y: position.y, w: width, h: height,
-      text: node.label.slice(0, 24), color: node.color ?? "#f6d365", variant: "card", role: node.role ?? "step",
+      text: node.label.slice(0, DIAGRAM_LABEL_LIMIT), color: node.color ?? "#f6d365", variant: "card", role: node.role ?? "step",
       ...(node.emphasis ? { emphasis: node.emphasis } : {}),
       z: 2,
       style: { fontSize: 15, textAlign: "center" },
     });
     if (node.detail) items.push({
       ...base(`${node.id}_detail`), type: "text", x: position.x, y: position.y + height + 6, w: width, h: 24,
-      text: node.detail.slice(0, 40), color: "#ffffff", z: 3, style: { fontSize: 12, textAlign: "center" },
+      text: node.detail.slice(0, DIAGRAM_DETAIL_LIMIT), color: "#ffffff", z: 3, style: { fontSize: 12, textAlign: "center" },
     });
   }
   let edgeIndex = 0;

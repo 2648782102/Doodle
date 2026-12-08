@@ -23,7 +23,7 @@ import {
   showConflictNotice,
   showError,
 } from "./client/banner.js";
-import { createCanvasSync, type CanvasSync, type CanvasSyncOutcome, type SceneElement } from "./client/canvas-sync.js";
+import { applyCanvasRepair, createCanvasSync, type CanvasSync, type CanvasSyncOutcome, type SceneElement } from "./client/canvas-sync.js";
 import { commitSceneBeforeNotify } from "./client/notify-button.js";
 import { initPlaceNote } from "./client/place-note.js";
 import { initShortcutPanel } from "./client/shortcuts.js";
@@ -88,6 +88,8 @@ let sceneBase: BoardSnapshot | null = null;
 /** A remote board was adopted without repainting; converge after the next write. */
 const pendingRepaint = { current: false };
 const apiRef: { current: ExcalidrawAPI | null } = { current: null };
+let repairingScene = false;
+let eraserBaseline: ExcalidrawLikeElement[] | null = null;
 const applyingRemote = { current: false };
 const currentFiles: { current: Record<string, ExcalidrawFileData> } = { current: {} };
 const currentAppState: { current: ExcalidrawAppState } = { current: {} };
@@ -275,26 +277,26 @@ function CanvasApp({ initial }: { initial: BoardSnapshot }) {
   ) => {
     currentAppState.current = appState;
     Object.assign(currentFiles.current, files);
-    /*
-     * Key the camera by the board the scene is showing, not the active one.
-     *
-     * Right after a switch, `activeSnapshot` is already the new board while the
-     * scene still paints the old one until the repaint lands. Saving under the
-     * active id there writes the old board's camera into the new board's entry,
-     * and both boards then open in the wrong place.
-     */
+    // Camera follows the board on screen. After a switch the scene is still the old one.
     rememberViewport(paintedBoardId.current ?? activeSnapshot?.id, appState);
     if (!api || applyingRemote.current || !activeSnapshot) return;
+    if (!repairingScene) {
+      const tool = (appState as { activeTool?: { type?: string } }).activeTool?.type;
+      const repair = applyCanvasRepair(elements, tool, eraserBaseline);
+      eraserBaseline = repair.baseline as ExcalidrawLikeElement[] | null;
+      if (repair.elements) {
+        repairingScene = true;
+        try { api.updateScene({ elements: repair.elements, captureUpdate: "NEVER" }); }
+        finally { repairingScene = false; }
+        elements = repair.elements as ExcalidrawLikeElement[];
+      }
+    }
     if (!sceneReady.current) {
       if (elements.length === 0) return;
       sceneReady.current = true;
     }
     if (isEditing(appState)) return;
-    /*
-     * A write that landed mid-gesture becomes the new baseline without a
-     * repaint. The gesture the person just finished stays on screen and in the
-     * scene, and `schedule` writes it against the newer board.
-     */
+    // A write that landed mid-gesture is the new baseline. The gesture stays on screen.
     if (pendingRemote.current) {
       applyRemoteSnapshot(pendingRemote.current, { repaint: false });
       pendingRemote.current = null;

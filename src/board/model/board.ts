@@ -120,6 +120,81 @@ export function addBoardItem(board: SimpleBoard, input: BoardItemInput): SimpleB
   return touchBoard({ ...board, items: [...board.items, item] });
 }
 
+function rejectTypeChange(existing: BoardItem, patch: Partial<BoardItemInput>, path: string): void {
+  if (patch.type !== undefined && patch.type !== existing.type) {
+    throw new BoardValidationError(
+      `Cannot change ${JSON.stringify(existing.id)} from ${existing.type} to ${String(patch.type)}`,
+      "TYPE_CHANGE_FORBIDDEN",
+      path,
+      `type stays ${existing.type}`,
+      `Remove the item and add a new one of the other type. A patch must not turn a card into an arrow.`,
+    );
+  }
+}
+
+/** Keep a stored scene copy on the same coordinates the item just moved to. */
+function syncSceneGeometry(item: BoardItem): BoardItem {
+  const element = item.scene?.element;
+  if (!element) return item;
+  return {
+    ...item,
+    scene: {
+      ...item.scene,
+      element: {
+        ...element,
+        x: item.x,
+        y: item.y,
+        width: Math.abs(item.w),
+        height: Math.abs(item.h),
+        ...(item.type === "line" ? { points: [[0, 0], [item.w, item.h]] } : {}),
+      },
+    },
+  };
+}
+
+/**
+ * A bound arrow is part of the cards it joins.
+ *
+ * Moving a card through the API used to leave the arrow at the old coordinates,
+ * so the picture still claimed a connection that was no longer drawn. One moved
+ * end is enough to redraw the arrow; an unbound line is left where it was.
+ */
+function followBoundArrows(before: SimpleBoard, after: SimpleBoard, explicitIds: Set<string>): SimpleBoard {
+  const prior = new Map(before.items.map((item) => [item.id, item]));
+  const moved = new Set<string>();
+  for (const item of after.items) {
+    const old = prior.get(item.id);
+    if (!old || item.type === "line") continue;
+    if (old.x !== item.x || old.y !== item.y || old.w !== item.w || old.h !== item.h) moved.add(item.id);
+  }
+  if (!moved.size) return after;
+  const boxes = new Map(after.items.map((item) => [item.id, item]));
+  const items = after.items.map((item) => {
+    if (item.type !== "line" || !item.startItemId || !item.endItemId) {
+      return moved.has(item.id) ? syncSceneGeometry(item) : item;
+    }
+    if (explicitIds.has(item.id)) return item;
+    if (!moved.has(item.startItemId) && !moved.has(item.endItemId)) return item;
+    const source = boxes.get(item.startItemId);
+    const target = boxes.get(item.endItemId);
+    if (!source || !target || source.type === "line" || target.type === "line") return item;
+    const dx = (target.x + target.w / 2) - (source.x + source.w / 2);
+    const dy = (target.y + target.h / 2) - (source.y + source.h / 2);
+    const horizontal = Math.abs(dx) >= Math.abs(dy);
+    const startX = horizontal ? (dx >= 0 ? source.x + source.w : source.x) : source.x + source.w / 2;
+    const startY = horizontal ? source.y + source.h / 2 : (dy >= 0 ? source.y + source.h : source.y);
+    const endX = horizontal ? (dx >= 0 ? target.x : target.x + target.w) : target.x + target.w / 2;
+    const endY = horizontal ? target.y + target.h / 2 : (dy >= 0 ? target.y : target.y + target.h);
+    const w = Math.round(endX - startX);
+    const h = Math.round(endY - startY);
+    if (w === 0 && h === 0) return item;
+    const next = { ...item, x: Math.round(startX), y: Math.round(startY), w, h };
+    if (next.x === item.x && next.y === item.y && next.w === item.w && next.h === item.h && !item.scene) return item;
+    return syncSceneGeometry(next);
+  });
+  return { ...after, items };
+}
+
 export function updateBoardItem(
   board: SimpleBoard,
   id: string,
@@ -136,14 +211,16 @@ export function updateBoardItem(
       `Re-read the board with get_board and use one of its item ids; ids are not recreated between calls.`,
     );
   }
+  rejectTypeChange(existing, patch, "updates[].type");
   const normalized = normalizeItem({ ...existing, ...patch, id, author });
   const timestamp = now();
-  return touchBoard({
+  const next = touchBoard({
     ...board,
     items: board.items.map((item) => item.id === id
-      ? { ...normalized, createdAt: existing.createdAt, updatedAt: timestamp }
+      ? syncSceneGeometry({ ...normalized, createdAt: existing.createdAt, updatedAt: timestamp })
       : item),
   });
+  return followBoundArrows(board, next, new Set([id]));
 }
 
 export function addBoardItems(board: SimpleBoard, inputs: BoardItemInput[]): SimpleBoard {
@@ -219,15 +296,16 @@ export function updateBoardItems(
      * file. `touchBoard` is only reached when at least one patch differs, so a
      * batch of no-op patches leaves revision and `updatedAt` untouched.
      */
+    rejectTypeChange(item, patch, "updates[].type");
     const merged = { ...item, ...patch, id: item.id, author };
     if (stableItemFingerprint(merged) === stableItemFingerprint(item)) return item;
     const recolor = author === "ai" && (patch.color !== undefined || patch.style?.textColor !== undefined);
     const normalized = recolor ? withComfortableInk(normalizeItem(merged)) : normalizeItem(merged);
     changed = true;
-    return { ...normalized, createdAt: item.createdAt, updatedAt: timestamp };
+    return syncSceneGeometry({ ...normalized, createdAt: item.createdAt, updatedAt: timestamp });
   });
   if (!changed) return board;
-  return touchBoard({ ...board, items });
+  return followBoundArrows(board, touchBoard({ ...board, items }), new Set(updates.map((update) => update.id)));
 }
 
 export function removeBoardItems(board: SimpleBoard, ids: string[]): SimpleBoard {
@@ -250,18 +328,18 @@ export function removeBoardItems(board: SimpleBoard, ids: string[]): SimpleBoard
   const removeSet = new Set(ids);
   return touchBoard({
     ...board,
-    items: board.items
-      .filter((item) => !removeSet.has(item.id))
-      .map((item) => {
-        if (item.type !== "line") return item;
-        const dropStart = Boolean(item.startItemId && removeSet.has(item.startItemId));
-        const dropEnd = Boolean(item.endItemId && removeSet.has(item.endItemId));
-        if (!dropStart && !dropEnd) return item;
-        const next = { ...item };
-        if (dropStart) delete next.startItemId;
-        if (dropEnd) delete next.endItemId;
-        return next;
-      }),
+    items: board.items.filter((item) => {
+      if (removeSet.has(item.id)) return false;
+      /*
+       * An arrow that named a deleted object is a ghost: it still draws toward
+       * a card that is gone. Drop the arrow instead of clearing only the binding.
+       */
+      if (item.type === "line" && (
+        (item.startItemId && removeSet.has(item.startItemId))
+        || (item.endItemId && removeSet.has(item.endItemId))
+      )) return false;
+      return true;
+    }),
     notes: board.notes.map((note) => note.itemId && removeSet.has(note.itemId) ? { ...note, itemId: undefined } : note),
   });
 }
@@ -282,22 +360,7 @@ export function removeBoardItem(board: SimpleBoard, id: string): SimpleBoard {
       `Re-read the board with get_board and use one of its item ids. Nothing was removed.`,
     );
   }
-  return touchBoard({
-    ...board,
-    items: board.items
-      .filter((item) => item.id !== id)
-      .map((item) => {
-        if (item.type !== "line") return item;
-        const dropStart = item.startItemId === id;
-        const dropEnd = item.endItemId === id;
-        if (!dropStart && !dropEnd) return item;
-        const next = { ...item };
-        if (dropStart) delete next.startItemId;
-        if (dropEnd) delete next.endItemId;
-        return next;
-      }),
-    notes: board.notes.map((note) => note.itemId === id ? { ...note, itemId: undefined } : note),
-  });
+  return removeBoardItems(board, [id]);
 }
 
 export function addBoardNote(

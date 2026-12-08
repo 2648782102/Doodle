@@ -11,13 +11,13 @@ import type express from "express";
 import type { AppConfig } from "../../infra/config.js";
 import { logger } from "../../infra/logger.js";
 import {
-  addBoardItem, addBoardItems, diagramToBoardItems, layoutBoardItems,
+  addBoardItem, addBoardItems, diagramToBoardItems, diagramTruncations, layoutBoardItems, placeDiagramBeside,
   parseBoard, removeBoardItem, removeBoardItems, replaceBoardContent, touchBoard,
   updateBoardItem, updateBoardItems,
   type BoardItemInput, type BoardLayoutInput, type DiagramInput, type SimpleBoard,
 } from "../types.js";
 import { BoardRevisionConflictError, BoardValidationError, EmptyWriteRefusedError, ObjectConflictError } from "../errors.js";
-import { boardLibraryIndexText, type BoardLibrary, type BoardLibraryAction } from "../library.js";
+import { boardLibraryIndexText, libraryWritesActiveBoard, type BoardLibrary, type BoardLibraryAction } from "../library.js";
 import type { BoardRevisionCache } from "../state/revision-cache.js";
 import type { BoardStore } from "../state/store.js";
 import { conflictPayload } from "../write/conflict.js";
@@ -123,20 +123,20 @@ export interface BoardRoutesContext {
       try {
         const current = await ctx.board.snapshot();
         const result = await ctx.library.apply(body.action, current);
-        if (result.previousRevision !== undefined || result.board.id !== current.id
-          || result.board.revision !== current.revision || result.board.title !== current.title) {
-          const next = await ctx.board.replace(result.previousRevision === undefined
+        const requested = result.board;
+        let shown = current;
+        if (libraryWritesActiveBoard(body.action, current, result)) {
+          shown = await ctx.board.replace(result.previousRevision === undefined
             ? touchBoard(result.board)
             : { ...result.board, revision: current.revision + 1 }, current.revision);
-          result.board = next;
         }
-        ctx.revisions?.remember(result.board);
-        ctx.broadcast({ type: "board_library_updated", activeId: result.index.activeId, revision: result.board.revision });
+        ctx.revisions?.remember(shown);
+        ctx.broadcast({ type: "board_library_updated", activeId: result.index.activeId, revision: shown.revision });
         res.json({
           ok: true,
           index: result.index,
-          board: canvasSnapshot(result.board),
-          ...(body.action.type === "export" || body.action.type === "get" ? { exportBoard: result.board } : {}),
+          board: canvasSnapshot(shown),
+          ...(body.action.type === "export" || body.action.type === "get" ? { exportBoard: requested } : {}),
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -154,7 +154,7 @@ export interface BoardRoutesContext {
     const commit = async (
       res: express.Response,
       change: (board: Awaited<ReturnType<BoardStore["snapshot"]>>) => Awaited<ReturnType<BoardStore["snapshot"]>>,
-      options: { allowEmpty?: boolean; wholeBoard?: boolean; conflictScope?: unknown } = {},
+      options: { allowEmpty?: boolean; wholeBoard?: boolean; conflictScope?: unknown; extras?: Record<string, unknown> } = {},
     ) => {
       let board: Awaited<ReturnType<BoardStore["snapshot"]>>;
       let mergedFrom: number | undefined;
@@ -201,7 +201,12 @@ export interface BoardRoutesContext {
         return res.status(400).json({ error: message });
       }
       ctx.broadcast({ type: "board_updated", revision: board.revision });
-      return res.json({ ok: true, board: canvasSnapshot(board), ...(typeof mergedFrom === "number" ? { mergedFrom } : {}) });
+      return res.json({
+        ok: true,
+        board: canvasSnapshot(board),
+        ...(options.extras ?? {}),
+        ...(typeof mergedFrom === "number" ? { mergedFrom } : {}),
+      });
     };
 
     ctx.app.post("/api/board/items", async (req, res) => {
@@ -269,9 +274,11 @@ export interface BoardRoutesContext {
       } catch (error) {
         return res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
       }
+      const truncated = diagramTruncations(expanded!);
       await commit(res, (current) => {
+        const placed = placeDiagramBeside(expanded!, body.diagram!.replace ? [] : current.items);
         const generated = diagramToBoardItems(
-          expanded!,
+          placed,
           "human",
           body.diagram!.replace ? [] : current.items.map((item) => item.id),
         );
@@ -282,7 +289,10 @@ export interface BoardRoutesContext {
         });
         parseBoard(candidate);
         return candidate;
-      }, { wholeBoard: Boolean(body.diagram.replace) });
+      }, {
+        wholeBoard: Boolean(body.diagram.replace),
+        ...(truncated.length ? { extras: { truncated } } : {}),
+      });
     });
 
     ctx.app.get("/api/board/project", async (req, res) => {

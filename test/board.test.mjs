@@ -89,7 +89,7 @@ describe("simple shared board", () => {
     expect(board.items.some((item) => item.type === "stroke" || item.type === "image")).toBe(false);
   });
 
-  it("detaches line connector bindings when a bound node is removed", () => {
+  it("removes an arrow that was bound to a deleted node", () => {
     let board = addBoardItems(createEmptyBoard(), [
       { type: "rect", id: "n1", x: 0, y: 0, w: 120, h: 60, text: "A", author: "ai" },
       { type: "rect", id: "n2", x: 240, y: 0, w: 120, h: 60, text: "B", author: "ai" },
@@ -97,14 +97,12 @@ describe("simple shared board", () => {
     ]);
     const afterSingle = removeBoardItem(board, "n1");
     expect(() => parseBoard(JSON.parse(JSON.stringify(afterSingle)))).not.toThrow();
-    expect(afterSingle.items.find((item) => item.id === "e1")).toMatchObject({ endItemId: "n2" });
-    expect(afterSingle.items.find((item) => item.id === "e1").startItemId).toBeUndefined();
+    expect(afterSingle.items.find((item) => item.id === "e1")).toBeUndefined();
+    expect(afterSingle.items.map((item) => item.id).sort()).toEqual(["n2"]);
 
     const afterBatch = removeBoardItems(board, ["n1", "n2"]);
     expect(() => parseBoard(JSON.parse(JSON.stringify(afterBatch)))).not.toThrow();
-    expect(afterBatch.items).toHaveLength(1);
-    expect(afterBatch.items[0].startItemId).toBeUndefined();
-    expect(afterBatch.items[0].endItemId).toBeUndefined();
+    expect(afterBatch.items).toHaveLength(0);
   });
 
   it("does not raise the revision for an update that restates the stored values", () => {

@@ -16,6 +16,7 @@ export {
   normalizeName,
   parseIndex,
   safeId,
+  libraryWritesActiveBoard,
   MAX_BOARD_NAME,
   MAX_LIBRARY_BOARDS,
 } from "./library/schema.js";
