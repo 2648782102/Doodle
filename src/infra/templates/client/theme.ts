@@ -2,7 +2,10 @@
  * Appearance state, theme switcher wiring, and canvas ground palette.
  */
 
+import { aiBatchRevert, isEmptyDiff } from "../../../board/model/diff.js";
+import type { BoardItem } from "../../../board/model/types.js";
 import type { LiquidGlassController } from "../liquid-glass.js";
+import { showError } from "./banner.js";
 import { aiTouchRects } from "./sticky-note.js";
 import type { ExcalidrawAPI } from "./types.js";
 
@@ -288,10 +291,32 @@ export function focusCanvasForKeys(): void {
  * leaves it in place so looking around does not dismiss the mark.
  */
 type AiTouchItem = { id?: string; x?: number; y?: number; w?: number; h?: number };
-let aiTouchSource: { getItems(): readonly unknown[]; getApi(): ExcalidrawAPI | null } | null = null;
+type AiBatchChange = { remove_ids: string[]; updates: Array<{ id: string; patch: Record<string, unknown> }> };
+let aiTouchSource: {
+  getItems(): readonly unknown[];
+  getApi(): ExcalidrawAPI | null;
+  undo?(change: AiBatchChange): Promise<void>;
+} | null = null;
 let aiTouched: string[] = [];
+let aiRevert: AiBatchChange | null = null;
 let aiTouchListening = false;
 let aiTouchSpace = false;
+let aiUndoBusy = false;
+
+function rememberAiBatch(ids: readonly string[], before: readonly unknown[], after: readonly unknown[]): void {
+  aiTouched = [...new Set(ids.filter((id) => id))];
+  const revert = aiBatchRevert(before as BoardItem[], after as BoardItem[], aiTouched);
+  aiRevert = isEmptyDiff(revert) ? null : {
+    remove_ids: revert.removed,
+    updates: revert.updated.map((entry) => ({ id: entry.id, patch: entry.patch as Record<string, unknown> })),
+  };
+}
+
+function clearAiBatch(): void {
+  aiTouched = [];
+  aiRevert = null;
+  paintAiTouches();
+}
 
 function aiTouchLayer(): HTMLElement {
   const existing = document.querySelector<HTMLElement>("#doodleAiTouch");
@@ -317,6 +342,8 @@ function paintAiTouches(): void {
     zoom: typeof zoom === "number" ? zoom : Number(zoom?.value ?? 1),
   });
   layer.hidden = rects.length === 0;
+  const undo = undoAiButton();
+  undo.hidden = rects.length === 0 || !aiRevert;
   layer.replaceChildren(...rects.map((rect) => {
     const mark = document.createElement("div");
     mark.className = "doodle-ai-touch";
@@ -332,7 +359,39 @@ function paintAiTouches(): void {
   }));
 }
 
-export function bindAiTouchSource(source: { getItems(): readonly unknown[]; getApi(): ExcalidrawAPI | null }): void {
+function undoAiButton(): HTMLButtonElement {
+  const existing = document.querySelector<HTMLButtonElement>("#doodleUndoAi");
+  if (existing) return existing;
+  const button = document.createElement("button");
+  button.id = "doodleUndoAi";
+  button.type = "button";
+  button.className = "doodle-undo-ai";
+  button.textContent = "撤销 AI";
+  button.hidden = true;
+  button.addEventListener("click", () => {
+    const change = aiRevert;
+    const undo = aiTouchSource?.undo;
+    if (!change || !undo || aiUndoBusy) return;
+    aiUndoBusy = true;
+    button.disabled = true;
+    void undo(change).then(() => {
+      clearAiBatch();
+    }).catch((error: unknown) => {
+      showError(error);
+    }).finally(() => {
+      aiUndoBusy = false;
+      button.disabled = false;
+    });
+  });
+  document.body.append(button);
+  return button;
+}
+
+export function bindAiTouchSource(source: {
+  getItems(): readonly unknown[];
+  getApi(): ExcalidrawAPI | null;
+  undo?(change: AiBatchChange): Promise<void>;
+}): void {
   aiTouchSource = source;
   if (aiTouchListening) return;
   aiTouchListening = true;
@@ -342,14 +401,13 @@ export function bindAiTouchSource(source: { getItems(): readonly unknown[]; getA
     if (!aiTouched.length || aiTouchSpace || event.button === 1) return;
     const canvas = document.querySelector(".excalidraw");
     if (!canvas?.contains(event.target as Node)) return;
-    aiTouched = [];
-    paintAiTouches();
+    clearAiBatch();
   }, true);
 }
 
-/** Mark this batch. A later batch replaces the previous marks. */
-export function queueAiTouches(ids: readonly string[]): void {
-  aiTouched = [...new Set(ids.filter((id) => id))];
+/** Mark this batch. A later batch replaces the previous marks and its revert. */
+export function queueAiTouches(ids: readonly string[], before: readonly unknown[] = [], after: readonly unknown[] = []): void {
+  rememberAiBatch(ids, before, after);
   paintAiTouches();
 }
 
