@@ -155,32 +155,70 @@ export function initSymmetricWheelZoom(getApi: () => ExcalidrawAPI | null): void
   }, { capture: true, passive: false });
 }
 
-/** zh-CN is missing these keys, so the properties panel falls back to English. */
+/**
+ * zh-CN is missing these keys, so the panel falls back to the English string.
+ *
+ * Only the phrases a person actually meets: arrow type, the extra swatches
+ * behind 「更多选项」, canvas search, and image crop. Everything else stays.
+ */
 export const UPSTREAM_LABELS: Readonly<Record<string, string>> = {
   "Arrow type": "箭头类型",
   "Sharp arrow": "直线箭头",
   "Curved arrow": "曲线箭头",
   "Elbow arrow": "折线箭头",
+  "More options": "更多选项",
+  "Crow's foot (one)": "鸦爪（一）",
+  "Crow's foot (many)": "鸦爪（多）",
+  "Crow's foot (one or many)": "鸦爪（一或多）",
+  "Find on canvas": "在画布上查找",
+  "Find text on canvas...": "在画布上查找文字…",
+  "No matches found...": "没有找到匹配",
+  "Escape to dismiss search": "按 Esc 关闭查找",
+  "Crop image": "裁剪图片",
+  "Finish image cropping": "完成裁剪",
+  "Image cropping": "正在裁剪",
+  "Uncropped dimension": "未裁剪尺寸",
+  "Double click the image or press ENTER to crop the image": "双击图片，或按 Enter 开始裁剪",
+  "Click outside the image or press ENTER or ESCAPE to finish cropping": "点击图片外部，或按 Enter / Esc 完成裁剪",
 };
 
 export function localizeUpstreamText(value: string | null | undefined): string | null | undefined {
   if (value == null) return value;
-  return UPSTREAM_LABELS[value] ?? value;
+  const exact = UPSTREAM_LABELS[value];
+  if (exact) return exact;
+  const counted = value.match(/^(\d+) results?$/);
+  if (counted) return `${counted[1]} 个结果`;
+  const shortcut = value.split(" — ");
+  if (shortcut.length === 2 && UPSTREAM_LABELS[shortcut[0]]) {
+    return `${UPSTREAM_LABELS[shortcut[0]]} — ${shortcut[1]}`;
+  }
+  return value;
+}
+
+function writeIfChanged(current: string | null, next: string | null | undefined): string | null {
+  if (next == null || next === current) return null;
+  return next;
 }
 
 function applyUpstreamLabels(root: ParentNode): void {
-  root.querySelectorAll("legend, [title], [aria-label]").forEach((node) => {
-    if (node instanceof HTMLElement) {
-      const title = localizeUpstreamText(node.getAttribute("title"));
-      if (title && title !== node.getAttribute("title")) node.setAttribute("title", title);
-      const label = localizeUpstreamText(node.getAttribute("aria-label"));
-      if (label && label !== node.getAttribute("aria-label")) node.setAttribute("aria-label", label);
-    }
-    if (node.childNodes.length === 1 && node.firstChild?.nodeType === Node.TEXT_NODE) {
-      const next = localizeUpstreamText(node.textContent);
-      if (next && next !== node.textContent) node.textContent = next;
+  const scope = root instanceof Document ? root.body : root;
+  if (!scope) return;
+  scope.querySelectorAll<HTMLElement>("[title], [aria-label], [placeholder]").forEach((node) => {
+    for (const name of ["title", "aria-label", "placeholder"] as const) {
+      const next = writeIfChanged(node.getAttribute(name), localizeUpstreamText(node.getAttribute(name)));
+      if (next) node.setAttribute(name, next);
     }
   });
+  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+  const replacements: Array<{ node: Text; next: string }> = [];
+  let current = walker.nextNode();
+  while (current) {
+    const text = current.nodeValue ?? "";
+    const next = localizeUpstreamText(text.trim());
+    if (next && next !== text.trim()) replacements.push({ node: current as Text, next });
+    current = walker.nextNode();
+  }
+  for (const replacement of replacements) replacement.node.nodeValue = replacement.next;
 }
 
 /** The properties panel is created when an arrow is selected, so keep watching. */
