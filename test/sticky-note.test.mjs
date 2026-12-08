@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  aiTouchRects,
   clientPointFromScene,
   elementAt,
   scenePointFromClient,
@@ -13,6 +14,21 @@ import {
 import { noteDrawingTool, shouldFocusCanvas } from "../dist/infra/templates/client/theme.js";
 
 const view = { offsetLeft: 0, offsetTop: 0, scrollX: 0, scrollY: 0, zoom: 1 };
+
+describe("AI touch marks", () => {
+  it("boxes the objects the write just changed, including a backward arrow", () => {
+    const view = { offsetLeft: 0, offsetTop: 0, scrollX: 0, scrollY: 0, zoom: 1 };
+    const rects = aiTouchRects([
+      { id: "card", x: 10, y: 20, w: 100, h: 40 },
+      { id: "arrow", x: 80, y: 30, w: -60, h: 0 },
+      { id: "old", x: 0, y: 0, w: 40, h: 40 },
+    ], ["card", "arrow"], view);
+    expect(rects.map((rect) => rect.id)).toEqual(["card", "arrow"]);
+    expect(rects[0]).toMatchObject({ x: 6, y: 16, width: 108, height: 48 });
+    expect(rects[1].x).toBe(16);
+    expect(rects[1].width).toBeGreaterThanOrEqual(24);
+  });
+});
 
 describe("empty-canvas sticky note", () => {
   it("maps a click through the camera", () => {

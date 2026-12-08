@@ -479,4 +479,21 @@ describe("human canvas contract", () => {
     expect(notice).not.toContain("\"items\"");
     if (!notice.includes("不必发给 Agent")) expect(notice).toContain("这个页面连不到当前对话");
   }, 60_000);
+
+  it("marks the objects an AI write just changed, then clears on a canvas click", async () => {
+    await page.keyboard.press("Escape");
+    await server.callTool({
+      name: "draw_board",
+      arguments: { author: "ai", items: [{ type: "note", x: 640, y: 280, w: 160, h: 80, text: "刚写的" }] },
+    });
+    await page.waitForSelector("[data-ai-touch]", { timeout: 10_000 });
+    const badge = await page.evaluate(() => document.querySelector("[data-ai-touch] span")?.textContent ?? "");
+    expect(badge).toBe("AI");
+    await page.evaluate(() => {
+      document.querySelector(".excalidraw")?.dispatchEvent(new PointerEvent("pointerdown", {
+        bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: "mouse",
+      }));
+    });
+    await page.waitForFunction(() => document.querySelector("[data-ai-touch]") === null, { timeout: 5_000 });
+  }, 60_000);
 });

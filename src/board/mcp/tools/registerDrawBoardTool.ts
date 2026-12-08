@@ -19,6 +19,7 @@ import {
 } from "../../library.js";
 import { BoardRevisionConflictError, BoardValidationError } from "../../errors.js";
 import { commitBoardWrite } from "../../write/commit.js";
+import { aiTouchedIds } from "../../model/diff.js";
 import { expandRecipe } from "../../diagram/recipe.js";
 import { changeReport, changeReportText } from "../change-report.js";
 import {
@@ -118,6 +119,14 @@ server.registerTool(
         }
       };
       const writeAuthor = (author ?? "ai") as "human" | "ai";
+      const announce = (before: SimpleBoard, board: SimpleBoard): void => {
+        const ids = board.revision === before.revision ? [] : aiTouchedIds(writeAuthor, before.items, board.items);
+        ctx.preview.broadcast({
+          type: "board_updated",
+          revision: board.revision,
+          ...(ids.length ? { aiTouchedIds: ids } : {}),
+        });
+      };
       const commit = async (candidate: SimpleBoard, from: SimpleBoard): Promise<SimpleBoard> => {
         const board = await ctx.board.replaceIfRevision(candidate, from.revision);
         ctx.revisions?.remember(board, writeAuthor);
@@ -200,7 +209,7 @@ server.registerTool(
         });
         parseBoard(candidate);
         const board = await commit(candidate, current);
-        ctx.preview.broadcast({ type: "board_updated", revision: board.revision });
+        announce(current, board);
         const libraryIndex = (await ctx.library.apply({ type: "list" }, board)).index;
         return {
           content: [{
@@ -286,7 +295,7 @@ server.registerTool(
         uncachedMode: "validation-error",
         change,
       });
-      ctx.preview.broadcast({ type: "board_updated", revision: board.revision });
+      announce(initial, board);
       const libraryIndex = (await ctx.library.apply({ type: "list" }, board)).index;
       return {
         content: [{

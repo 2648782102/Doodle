@@ -3,6 +3,7 @@
  */
 
 import type { LiquidGlassController } from "../liquid-glass.js";
+import { aiTouchRects } from "./sticky-note.js";
 import type { ExcalidrawAPI } from "./types.js";
 
 /**
@@ -276,6 +277,85 @@ export function focusCanvasForKeys(): void {
     alreadyInside: active === canvas || Boolean(active && canvas.contains(active)),
   })) return;
   canvas.focus({ preventScroll: true });
+}
+
+/**
+ * A transient "AI just touched these" badge.
+ *
+ * The ids arrive on the existing board-updated frame. Nothing is written back
+ * onto the board: the layer is page chrome, and a canvas pointer (a click or
+ * the start of a stroke) removes it. Panning with space or the middle button
+ * leaves it in place so looking around does not dismiss the mark.
+ */
+type AiTouchItem = { id?: string; x?: number; y?: number; w?: number; h?: number };
+let aiTouchSource: { getItems(): readonly unknown[]; getApi(): ExcalidrawAPI | null } | null = null;
+let aiTouched: string[] = [];
+let aiTouchListening = false;
+let aiTouchSpace = false;
+
+function aiTouchLayer(): HTMLElement {
+  const existing = document.querySelector<HTMLElement>("#doodleAiTouch");
+  if (existing) return existing;
+  const layer = document.createElement("div");
+  layer.id = "doodleAiTouch";
+  layer.className = "doodle-ai-touch-layer";
+  layer.hidden = true;
+  document.body.append(layer);
+  return layer;
+}
+
+function paintAiTouches(): void {
+  const layer = aiTouchLayer();
+  const api = aiTouchSource?.getApi() ?? null;
+  const state = api?.getAppState?.() ?? {};
+  const zoom = state.zoom as { value?: number } | number | undefined;
+  const rects = aiTouchRects((aiTouchSource?.getItems() ?? []) as AiTouchItem[], aiTouched, {
+    offsetLeft: Number(state.offsetLeft ?? 0),
+    offsetTop: Number(state.offsetTop ?? 0),
+    scrollX: Number(state.scrollX ?? 0),
+    scrollY: Number(state.scrollY ?? 0),
+    zoom: typeof zoom === "number" ? zoom : Number(zoom?.value ?? 1),
+  });
+  layer.hidden = rects.length === 0;
+  layer.replaceChildren(...rects.map((rect) => {
+    const mark = document.createElement("div");
+    mark.className = "doodle-ai-touch";
+    mark.dataset.aiTouch = rect.id;
+    mark.style.left = `${rect.x}px`;
+    mark.style.top = `${rect.y}px`;
+    mark.style.width = `${rect.width}px`;
+    mark.style.height = `${rect.height}px`;
+    const badge = document.createElement("span");
+    badge.textContent = "AI";
+    mark.append(badge);
+    return mark;
+  }));
+}
+
+export function bindAiTouchSource(source: { getItems(): readonly unknown[]; getApi(): ExcalidrawAPI | null }): void {
+  aiTouchSource = source;
+  if (aiTouchListening) return;
+  aiTouchListening = true;
+  window.addEventListener("keydown", (event) => { if (event.code === "Space") aiTouchSpace = true; });
+  window.addEventListener("keyup", (event) => { if (event.code === "Space") aiTouchSpace = false; });
+  window.addEventListener("pointerdown", (event) => {
+    if (!aiTouched.length || aiTouchSpace || event.button === 1) return;
+    const canvas = document.querySelector(".excalidraw");
+    if (!canvas?.contains(event.target as Node)) return;
+    aiTouched = [];
+    paintAiTouches();
+  }, true);
+}
+
+/** Mark this batch. A later batch replaces the previous marks. */
+export function queueAiTouches(ids: readonly string[]): void {
+  aiTouched = [...new Set(ids.filter((id) => id))];
+  paintAiTouches();
+}
+
+/** Keep the badges on the objects while the camera moves. */
+export function placeAiTouches(): void {
+  if (aiTouched.length) paintAiTouches();
 }
 
 /** The properties panel is created when an arrow is selected, so keep watching. */

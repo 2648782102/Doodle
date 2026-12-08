@@ -24,7 +24,7 @@ export interface ReconnectOptions {
   /** Absolute ws:// or wss:// URL for the board's update channel. */
   url: string;
   /** Called with each board-changed message the server may send. */
-  onChanged(type: string): void;
+  onChanged(type: string, detail?: { aiTouchedIds?: string[] }): void;
   /** Connectivity for the sync chip. */
   onOfflineChange(offline: boolean): void;
   /** Called once the fast ladder is exhausted; the chip says "已断开". */
@@ -65,6 +65,27 @@ export const RECONNECT_COPY = {
   detachedOnBoot: "画板服务暂时连不上，且本机还没有这个画板的副本；重新打开画板即可重试。",
 } as const;
 
+/**
+ * The ids an AI write wants the canvas to mark, if this frame carries any.
+ *
+ * A human save and a library switch send the same `board_updated` type with
+ * no list. Those must not be read as "the AI just touched every object".
+ */
+export function aiTouchedIdsFromFrame(data: string): string[] {
+  let message: { aiTouchedIds?: unknown };
+  try {
+    message = JSON.parse(data) as { aiTouchedIds?: unknown };
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(message.aiTouchedIds)) return [];
+  const ids: string[] = [];
+  for (const id of message.aiTouchedIds) {
+    if (typeof id === "string" && id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
 export function connectBoardUpdates(options: ReconnectOptions): void {
   const createSocket = options.createSocket ?? ((url: string) => new WebSocket(url));
   const setTimer = options.setTimer ?? ((run: () => void, ms: number) => window.setTimeout(run, ms));
@@ -90,13 +111,16 @@ export function connectBoardUpdates(options: ReconnectOptions): void {
     }
 
     socket.addEventListener("message", (event: MessageEvent) => {
+      const data = String(event.data);
       let type: unknown;
       try {
-        type = (JSON.parse(String(event.data)) as { type?: unknown })?.type;
+        type = (JSON.parse(data) as { type?: unknown })?.type;
       } catch {
         return;
       }
-      if (typeof type === "string" && BOARD_MESSAGE_TYPES.includes(type)) options.onChanged(type);
+      if (typeof type !== "string" || !BOARD_MESSAGE_TYPES.includes(type)) return;
+      const aiTouchedIds = aiTouchedIdsFromFrame(data);
+      options.onChanged(type, aiTouchedIds.length ? { aiTouchedIds } : undefined);
     });
 
     socket.addEventListener("close", () => {

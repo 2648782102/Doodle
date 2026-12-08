@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- An AI write badges the objects it just added or changed. The badge is page chrome, not board data: the next AI batch replaces it, and a click or stroke on the canvas clears it. A person's own save is not badged.
 - `复制给 Agent` shows the one-line delta on the page, and copies that delta rather than the whole board. If nothing changed since the anchor and objects are selected, the message names those ids. The page still cannot push into the host chat, and copying does not move the anchor.
 - A new board, or a board opened from the library, leaves the keyboard on the canvas. Number keys switch tools without a click first. An open note editor or text field keeps the keyboard, and closing the library with Escape still returns to the button that opened it.
 - The arrow tool stays selected after you finish an arrow, and the line tool does the same. The next drag draws another connector instead of moving the note under the pointer. Choosing selection, the eraser, or another tool still switches. The binding is made before the tool would have jumped back.

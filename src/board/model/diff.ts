@@ -97,6 +97,24 @@ export function touchedIds(diff: BoardItemsDiff): Set<string> {
  * the canvas id, which `touchedIds` does not report because a new object cannot
  * overlap a concurrent edit. Here both sides are already persisted boards.
  */
+/**
+ * Objects still on the board that an AI write just added or changed.
+ *
+ * Removals are not here: there is nothing left to mark. A human-authored
+ * call marks nothing, so a person's own save is not announced as the AI's.
+ * `updatedAt` is not a change; see `stableItemFingerprint`.
+ */
+export function aiTouchedIds(author: string | undefined, before: BoardItem[], after: BoardItem[]): string[] {
+  if (author === "human") return [];
+  const previous = new Map(before.map((item) => [item.id, comparable(item)]));
+  const ids: string[] = [];
+  for (const item of after) {
+    const old = previous.get(item.id);
+    if (old === undefined || old !== comparable(item)) ids.push(item.id);
+  }
+  return ids;
+}
+
 export function changedIds(before: BoardItem[], after: BoardItem[]): Set<string> {
   const previous = new Map(before.map((item) => [item.id, item]));
   const next = new Map(after.map((item) => [item.id, item]));
