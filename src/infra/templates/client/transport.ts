@@ -103,7 +103,7 @@ export interface BoardTransport {
    * was not built from.
    */
   applyMergedChange(
-    change: { items: Array<Record<string, unknown>>; updates: Array<{ id: string; patch: Record<string, unknown> }>; remove_ids: string[] },
+    change: { items: Array<Record<string, unknown>>; updates: Array<{ id: string; patch: Record<string, unknown> }>; remove_ids: string[]; restoreAuthor?: boolean },
     expectedRevision: number,
   ): Promise<BoardSnapshot>;
   libraryRequest(action: Record<string, unknown>, expectedRevision: number): Promise<Record<string, unknown>>;
@@ -206,7 +206,7 @@ export function createBoardTransport(options: {
    * duplicated between them, and the second copy is the one that drifts.
    */
   const sendRequest = async (
-    change: { items?: unknown[]; updates?: Array<{ id: string; patch: unknown }>; remove_ids?: string[] },
+    change: { items?: unknown[]; updates?: Array<{ id: string; patch: unknown }>; remove_ids?: string[]; restoreAuthor?: boolean },
     expectedRevision: number,
   ): Promise<BoardSnapshot> => {
     const response = await fetch("/api/board/batch", {
@@ -221,7 +221,7 @@ export function createBoardTransport(options: {
     return updated;
   };
   const applyMergedChange = (
-    change: { items: Array<Record<string, unknown>>; updates: Array<{ id: string; patch: Record<string, unknown> }>; remove_ids: string[] },
+    change: { items: Array<Record<string, unknown>>; updates: Array<{ id: string; patch: Record<string, unknown> }>; remove_ids: string[]; restoreAuthor?: boolean },
     expectedRevision: number,
   ): Promise<BoardSnapshot> => sendRequest(change, expectedRevision);
 

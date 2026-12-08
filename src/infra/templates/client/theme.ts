@@ -303,6 +303,7 @@ let aiRevert: AiBatchChange | null = null;
 let aiTouchListening = false;
 let aiTouchSpace = false;
 let aiUndoBusy = false;
+let aiTouchRevision = "";
 
 function rememberAiBatch(ids: readonly string[], before: readonly unknown[], after: readonly unknown[]): void {
   aiTouched = [...new Set(ids.filter((id) => id))];
@@ -345,6 +346,7 @@ function paintAiTouches(): void {
   layer.hidden = rects.length === 0;
   const undo = undoAiButton();
   undo.hidden = rects.length === 0 || !aiRevert;
+  undo.dataset.revision = aiTouchRevision;
   layer.replaceChildren(...rects.map((rect) => {
     const mark = document.createElement("div");
     mark.className = "doodle-ai-touch";
@@ -407,8 +409,14 @@ export function bindAiTouchSource(source: {
 }
 
 /** Mark this batch. A later batch replaces the previous marks and its revert. */
-export function queueAiTouches(ids: readonly string[], before: readonly unknown[] = [], after: readonly unknown[] = []): void {
+export function queueAiTouches(
+  ids: readonly string[],
+  before: readonly unknown[] = [],
+  after: readonly unknown[] = [],
+  revision?: number,
+): void {
   rememberAiBatch(ids, before, after);
+  aiTouchRevision = revision === undefined ? "" : String(revision);
   paintAiTouches();
 }
 
