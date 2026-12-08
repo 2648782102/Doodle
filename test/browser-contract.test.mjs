@@ -51,6 +51,15 @@ let page;
 let server;
 let panelUrl;
 
+/** The canvas save debounce is 450ms. A second AI write inside it is dropped. */
+async function letCanvasSettle(target = page) {
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await target.waitForFunction(() => {
+    const label = document.querySelector("[data-sync-label]")?.textContent ?? "";
+    return label === "就绪" || label === "已保存" || label === "已同步";
+  }, { timeout: 15_000 });
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const probe = net.createServer();
@@ -514,6 +523,7 @@ describe("human canvas contract", () => {
     const id = made.structuredContent.items.find((item) => item.text === "原句")?.id;
     expect(id).toBeTruthy();
     await page.waitForFunction((noteId) => document.querySelector(`[data-ai-touch="${noteId}"]`) !== null, id, { timeout: 10_000 });
+    await letCanvasSettle();
     const edited = await server.callTool({
       name: "draw_board",
       arguments: { author: "ai", updates: [{ id, patch: { text: "改过" } }] },
@@ -542,6 +552,7 @@ describe("human canvas contract", () => {
     const id = made.structuredContent.items.find((item) => item.text === "会删")?.id;
     expect(id).toBeTruthy();
     await page.waitForFunction((noteId) => document.querySelector(`[data-ai-touch="${noteId}"]`) !== null, id, { timeout: 10_000 });
+    await letCanvasSettle();
     const removed = await server.callTool({
       name: "draw_board",
       arguments: { author: "ai", remove_ids: [id] },
@@ -571,6 +582,7 @@ describe("human canvas contract", () => {
     const id = made.structuredContent.items.find((item) => item.text === "远处")?.id;
     expect(id).toBeTruthy();
     await page.waitForFunction((noteId) => document.querySelector(`[data-ai-touch="${noteId}"]`) !== null, id, { timeout: 10_000 });
+    await letCanvasSettle();
     const removed = await server.callTool({
       name: "draw_board",
       arguments: { author: "ai", remove_ids: [id] },
@@ -604,6 +616,7 @@ describe("human canvas contract", () => {
     const id = made.structuredContent.items.find((item) => item.type === "rect" && item.x === 80 && item.y === 560)?.id;
     expect(id).toBeTruthy();
     await page.waitForFunction((noteId) => document.querySelector(`[data-ai-touch="${noteId}"]`) !== null, id, { timeout: 10_000 });
+    await letCanvasSettle();
     const removed = await server.callTool({
       name: "draw_board",
       arguments: { author: "ai", remove_ids: [id] },
@@ -626,14 +639,10 @@ describe("human canvas contract", () => {
 
   it("keeps a long undo label inside a phone screen", async () => {
     const phone = await browser.newPage({ viewport: { width: 390, height: 780 } });
-    const quiet = () => phone.waitForFunction(() => {
-      const label = document.querySelector("[data-sync-label]")?.textContent ?? "";
-      return label === "就绪" || label === "已保存" || label === "已同步";
-    }, { timeout: 15_000 });
     try {
       await phone.goto(panelUrl, { waitUntil: "domcontentloaded" });
       await phone.waitForSelector(".excalidraw", { timeout: 30_000 });
-      await quiet();
+      await letCanvasSettle(phone);
       const longA = "甲甲甲甲甲甲甲甲甲甲甲";
       const longB = "乙乙乙乙乙乙乙乙乙乙乙";
       const made = await server.callTool({
@@ -649,12 +658,7 @@ describe("human canvas contract", () => {
       const ids = made.structuredContent.items.filter((item) => item.text === longA || item.text === longB).map((item) => item.id);
       expect(ids).toHaveLength(2);
       await phone.waitForFunction((noteId) => document.querySelector(`[data-ai-touch="${noteId}"]`) !== null, ids[0], { timeout: 10_000 });
-      // The first remote paint can schedule a local save on the next frame.
-      // A delete that arrives during that save is dropped as "the person is
-      // editing", and the button never takes the deletion's revision. The
-      // debounce is 450ms, so wait past it before trusting the chip.
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      await quiet();
+      await letCanvasSettle(phone);
       const removed = await server.callTool({
         name: "draw_board",
         arguments: { author: "ai", remove_ids: ids },
