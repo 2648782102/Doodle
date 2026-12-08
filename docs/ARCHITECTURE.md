@@ -74,8 +74,7 @@ src/
 │   ├── config.ts               PREVIEW_HOST / PREVIEW_PORT / OUTPUT_DIR / workspace
 │   ├── logger.ts               stderr-only logger
 │   ├── project-workspace.ts    plugin-safe workspace resolution
-│   ├── workspace.ts            DOODLE_WORKSPACE_ROOT resolution
-│   ├── version.ts              package version read
+│   ├── runtime.ts              package version read and DOODLE_WORKSPACE_ROOT resolution
 │   └── templates/
 │       ├── excalidraw.html     Excalidraw-only standalone and embedded canvas
 │       ├── excalidraw-app.tsx  canvas entrypoint wiring the React canvas
