@@ -175,8 +175,3 @@ export function clearConflictNotice(): void {
   const bar = document.querySelector<HTMLElement>("#doodleConflictNotice");
   if (bar) bar.hidden = true;
 }
-
-export function conflictNoticeVisible(): boolean {
-  const bar = document.querySelector<HTMLElement>("#doodleConflictNotice");
-  return Boolean(bar && !bar.hidden);
-}

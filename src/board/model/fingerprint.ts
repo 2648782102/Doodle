@@ -10,6 +10,10 @@
  * That was not cosmetic. A pan changes no board object, yet the projection's
  * key order differed from the stored one, so every gesture looked like an edit:
  * the canvas saved, the store rewrote the whole board, and the revision moved.
+ *
+ * The timestamp and id helpers live here too: both are "a value every writer
+ * needs", and a single source for them keeps timestamps consistent across
+ * construction, validation, and diagram generation.
  * Measuring values is what the callers actually mean.
  *
  * This lives in `model/` because the mutation path needs it and `model/` may not
@@ -49,4 +53,14 @@ export function sameBoardContent(left: unknown, right: unknown): boolean {
     return rest;
   };
   return stableStringify(strip(left)) === stableStringify(strip(right));
+}
+
+/** One clock for every writer, so timestamps agree across construction and validation. */
+export function now(): string {
+  return new Date().toISOString();
+}
+
+/** Mint a board or library id. */
+export function makeId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }

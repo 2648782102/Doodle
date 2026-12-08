@@ -73,7 +73,7 @@ export {
   VARIANTS,
 } from "./model/limits.js";
 
-export { makeId, now } from "./model/clock.js";
+export { makeId, now } from "./model/fingerprint.js";
 
 export { normalizeItem, parseBoard } from "./model/validate.js";
 

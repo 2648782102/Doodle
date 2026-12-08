@@ -40,10 +40,6 @@ export class BoardValidationError extends Error {
   }
 }
 
-export function validationErrorFrom(error: unknown): BoardValidationError | undefined {
-  return error instanceof BoardValidationError ? error : undefined;
-}
-
 /**
  * A write lost the race for an object it also meant to change.
  *

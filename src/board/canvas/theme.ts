@@ -182,6 +182,14 @@ export function styleFor(item: BoardItem, theme: CanvasTheme): Partial<Excalidra
       emphasis: item.emphasis, textAlign: style.textAlign, lineHeight: 1.25, color: item.color,
       textColor: style.textColor, borderColor: style.borderColor,
       /*
+       * Record the caption size on the element.
+       *
+       * Excalidraw keeps `fontSize` on text elements but drops it on arrows, so a
+       * connector's own size had no field to survive the round trip: the canvas
+       * saved the arrow without it, and the next projection fell back to 12px.
+       */
+      fontSize: style.fontSize,
+      /*
        * A note and a rectangle are the same Excalidraw shape. Without this, the
        * first sticky a person places comes back as `rect` and the board forgets
        * that it was a note.

@@ -50,7 +50,7 @@ const toolsSource = (await Promise.all([
   read("src/board/mcp/tools/registerScanProjectTool.ts"),
 ])).join("\n");
 const configSource = await read("src/infra/config.ts");
-const versionSource = await read("src/infra/version.ts");
+const versionSource = await read("src/infra/runtime.ts");
 const indexSource = await read("src/index.ts");
 const instructions = await read("src/board/mcp/instructions.ts");
 const ci = await read(".github/workflows/ci.yml");

@@ -1,14 +1,11 @@
 /**
- * The two-way half of the benchmark: can the AI understand what a person changed?
+ * Grader for `npm run eval:board-loop`: does a model's own words agree with
+ * the HANDOFF the server computed for a scripted human edit?
  *
- * Every other case grades a one-shot drawing. This one grades the loop the
- * product is actually about — AI draws, a person edits the same board, AI reads
- * back and reports what it understood. Nothing tested that before, and it is the
- * claim that distinguishes Doodle from a one-way diagram generator.
- *
- * The "person" is scripted so the loop is repeatable and costs one model call
- * per case. `HANDOFF` (computed by the server, not by the model) is the ground
- * truth: the test asks whether the model's own words agree with it.
+ * `HANDOFF` is the ground truth; the grade checks recall (the changed object's
+ * label appears), kind (move vs relabel vs delete), and no-invention (no quoted
+ * label that never existed). Its unit tests live in `test/eval-grader.test.mjs`
+ * and run in `npm test`; only the live model call needs a key.
  */
 
 /**

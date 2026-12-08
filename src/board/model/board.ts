@@ -11,7 +11,7 @@ import { MAX_ITEMS, MAX_NOTES, MAX_TEXT } from "./limits.js";
 import type {
   BoardAuthor, BoardItem, BoardItemInput, BoardItemPatch, BoardNote, SimpleBoard,
 } from "./types.js";
-import { makeId, now } from "./clock.js";
+import { makeId, now } from "./fingerprint.js";
 import { isAuthor, normalizeItem, parseBoard } from "./validate.js";
 import { BoardValidationError } from "../errors.js";
 import { stableItemFingerprint } from "./fingerprint.js";

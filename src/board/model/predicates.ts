@@ -8,14 +8,14 @@
  */
 
 import {
-  EMPHASES, IMAGE_MIMES, LINE_SHAPES, MAX_FILE_ID, MAX_IMAGE_SRC,
+  EMPHASES, IMAGE_MIMES, LINE_SHAPES, MAX_COORDINATE, MAX_FILE_ID, MAX_IMAGE_SRC,
   MAX_SCENE_JSON, MAX_TITLE, ROLES, TEXT_ALIGNS, VARIANTS,
 } from "./limits.js";
 import type {
   BoardAuthor, BoardEmphasis, BoardItemStyle, BoardLineShape, BoardPoint,
   BoardRole, BoardSceneMeta, BoardTextAlign, BoardVariant,
 } from "./types.js";
-import { now } from "./clock.js";
+import { now } from "./fingerprint.js";
 import { BoardValidationError } from "../errors.js";
 
 export function isFiniteNumber(value: unknown): value is number {
@@ -151,6 +151,19 @@ export function isPoint(value: unknown): value is BoardPoint {
   return Boolean(value) && typeof value === "object"
     && isFiniteNumber((value as BoardPoint).x)
     && isFiniteNumber((value as BoardPoint).y);
+}
+
+/**
+ * A waypoint must also sit inside the canvas.
+ *
+ * `isPoint` only proves "finite". A route point at 1e9 would persist a
+ * connector whose bounds dwarf the board, and every camera fit would zoom to
+ * the minimum trying to include a coordinate nobody drew.
+ */
+export function isRoutePoint(value: unknown): value is BoardPoint {
+  return isPoint(value)
+    && Math.abs((value as BoardPoint).x) <= MAX_COORDINATE
+    && Math.abs((value as BoardPoint).y) <= MAX_COORDINATE;
 }
 
 export function isImageSource(value: unknown): value is string {

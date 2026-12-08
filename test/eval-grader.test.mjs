@@ -5,12 +5,12 @@
  *
  * These tests inject a handoff implementation instead of importing the built
  * one. The real entry point does the same thing with the server's own module
- * (see `run-human-loop.mjs`); here a stand-in with the same contract keeps the
+ * (see `scripts/eval-board-loop.mjs`); here a stand-in with the same contract keeps the
  * suite independent of build output and of the runner's module rewriting,
  * which is what broke three CI rounds.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import { applyHumanEdit, expectedHandoff, gradeHumanReport, setHandoffImplementation } from "./human-loop.mjs";
+import { applyHumanEdit, expectedHandoff, gradeHumanReport, setHandoffImplementation } from "../scripts/eval-grader.mjs";
 
 /* ---------------------------------------------------------------- fixtures */
 

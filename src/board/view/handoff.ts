@@ -247,7 +247,22 @@ function readEdit(before: BoardItem, after: BoardItem, byId: Map<string, BoardIt
       reading: `调整了「${label(after)}」的层级，它现在更靠${(after.z ?? 0) > (before.z ?? 0) ? "上" : "下"}层`,
     };
   }
-  return undefined;
+
+  /*
+   * A field this reader has no sentence for is still a change a person made.
+   *
+   * The copied text ends by telling the agent to answer with the ids it was
+   * given, so an edit with no reading handed over a count and no id: the
+   * person grouped a card, gave it a role, or bent a connector, and the agent
+   * was told "1 change" with nothing to point at. Naming the object and the
+   * fields keeps the handoff answerable without a second full read.
+   */
+  return {
+    id: after.id,
+    kind: "edit",
+    reading: `改了「${label(after)}」的 ${changedFields(before, after).join("、")}`,
+    suggestion: "这一处没有更具体的读法；先读当前画板确认它现在是什么，再回应。",
+  };
 }
 
 /**

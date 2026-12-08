@@ -87,14 +87,6 @@ export async function recoverAll(
  * the decisions they serve. The entrypoint only calls it and reacts to the
  * summary.
  */
-export interface RecoverIntoCanvasOptions {
-  pending: PendingEditsSource;
-  /** The board currently painted, or a fresh read when it is another board. */
-  currentBoard(boardId: string): Promise<MergeBoard | null>;
-  send(change: MergeResult["change"], expectedRevision: number): Promise<MergeBoard>;
-  onMerged(): void;
-}
-
 /** The narrow read/drop surface `recoverAll` needs from the pending store. */
 export interface PendingEditsSource {
   all(): Promise<PendingEdit[]>;
@@ -107,101 +99,13 @@ export interface RecoverIntoCanvasSummary {
   failed: number;
 }
 
-export async function recoverIntoCanvas(options: RecoverIntoCanvasOptions): Promise<RecoverIntoCanvasSummary> {
-  const edits = await options.pending.all().catch(() => [] as PendingEdit[]);
-  if (edits.length === 0) return { merged: 0, conflicts: [], failed: 0 };
-  const outcomes = await recoverAll(edits, {
-    load: (boardId) => options.currentBoard(boardId),
-    send: (_boardId, change, expectedRevision) => options.send(change, expectedRevision),
-    drop: (boardId) => options.pending.drop(boardId),
-  });
-  const summary: RecoverIntoCanvasSummary = { merged: 0, conflicts: [], failed: 0 };
-  for (const outcome of outcomes) {
-    if (outcome.kind === "merged") summary.merged += 1;
-    if (outcome.kind === "failed") summary.failed += 1;
-    if (outcome.kind === "conflict") summary.conflicts.push(...outcome.conflicts);
-  }
-  if (summary.merged > 0) options.onMerged();
-  return summary;
-}
-
-/**
- * Recover, then tell the person only what they need to act on.
- *
- * The entrypoint calls this and nothing else. Announcing a decision here rather
- * than returning a summary keeps the recovery contract in one place: a clean
- * merge is silent, a genuine overlap becomes the same conflict surface the live
- * path uses, and a failure says nothing because the copy is still on disk and
- * the next boot retries it.
- */
-export interface RecoverOnBootDeps {
-  pending: PendingEditsSource;
-  /** Read the current board, or reuse the one already painted. */
-  currentBoard(boardId: string): Promise<MergeBoard | null>;
-  /** Send a merged request through whichever channel this canvas is on. */
-  send(change: MergeResult["change"], expectedRevision: number): Promise<MergeBoard>;
-  /** Repaint from the board as it is now, after a merge landed. */
-  refresh(): void;
-  /** Report a conflict to the person, naming what collided. */
-  onConflict(conflicts: string[]): void;
-}
-
-export async function recoverOnBoot(deps: RecoverOnBootDeps): Promise<RecoverIntoCanvasSummary> {
-  return recoverIntoCanvas({
-    pending: deps.pending,
-    currentBoard: deps.currentBoard,
-    send: deps.send,
-    onMerged: deps.refresh,
-  }).then((summary) => {
-    if (summary.conflicts.length > 0) deps.onConflict(summary.conflicts);
-    return summary;
-  });
-}
-
-/**
- * Recover with the canvas' own surfaces already filled in.
- *
- * The entrypoint knows how to read the active board, send through whichever
- * channel it is on, repaint, and report a conflict. Everything else about
- * recovery is policy, and lives above. Separating the two is what keeps the
- * entrypoint from holding a second copy of the recovery rules.
- */
-export interface RecoverFromCanvasDeps {
-  pending: PendingEditsSource;
-  /** The board already painted, if it is the one being recovered. */
-  activeBoard: { id: string; revision: number; items: Array<Record<string, unknown>> } | null;
-  /** Read the board when the pending edit belongs to another one. */
-  readBoard(): Promise<{ id: string; revision: number; items: Array<Record<string, unknown>> } | null>;
-  applyMerged(
-    change: MergeResult["change"],
-    expectedRevision: number,
-  ): Promise<{ id: string; revision: number; items: Array<Record<string, unknown>> }>;
-  refresh(): void;
-  onConflict(conflicts: string[]): void;
-}
-
-export async function recoverFromCanvas(deps: RecoverFromCanvasDeps): Promise<RecoverIntoCanvasSummary> {
-  return recoverOnBoot({
-    pending: deps.pending,
-    currentBoard: async (boardId) => {
-      if (deps.activeBoard?.id === boardId) return deps.activeBoard;
-      const board = await deps.readBoard().catch(() => null);
-      return board?.id === boardId ? board : null;
-    },
-    send: (change, expectedRevision) => deps.applyMerged(change, expectedRevision),
-    refresh: deps.refresh,
-    onConflict: deps.onConflict,
-  });
-}
-
 /**
  * The shape recovery needs from a board, and nothing else.
  *
  * The canvas holds `BoardSnapshot`s whose `items` are `unknown[]`; recovery only
- * ever reads ids and revisions. Projecting in one place keeps the three call
- * sites from each inventing a slightly different cast.
+ * ever reads ids and revisions.
  */
-export function mergeBoardView(snapshot: {
+function mergeBoardView(snapshot: {
   id: string;
   revision: number;
   items: unknown[];
@@ -218,9 +122,10 @@ export function mergeBoardView(snapshot: {
  * Everything one canvas needs to hand over for recovery.
  *
  * The entrypoint owns module-level state (the active board, the transport, the
- * status chip) that cannot move into this module. Taking those as a bundle keeps
- * the call site one expression instead of a nine-line literal that changes every
- * time the recovery contract does.
+ * status chip) that cannot move into this module; recovery policy lives here.
+ * A clean merge is silent, a genuine overlap becomes the same conflict surface
+ * the live path uses, and a failure says nothing because the copy is still on
+ * disk and the next boot retries it.
  */
 export interface CanvasRecoveryWiring {
   pending: PendingEditsSource;
@@ -237,14 +142,27 @@ export interface CanvasRecoveryWiring {
   onConflict(conflicts: string[]): void;
 }
 
-export function recoverCanvasEdits(wiring: CanvasRecoveryWiring): Promise<RecoverIntoCanvasSummary> {
-  return recoverFromCanvas({
-    pending: wiring.pending,
-    activeBoard: mergeBoardView(wiring.activeBoard),
-    readBoard: async () => mergeBoardView(await wiring.loadBoard().catch(() => null)),
-    applyMerged: async (change, expectedRevision) =>
+export async function recoverCanvasEdits(wiring: CanvasRecoveryWiring): Promise<RecoverIntoCanvasSummary> {
+  const activeBoard = mergeBoardView(wiring.activeBoard);
+  const edits = await wiring.pending.all().catch(() => [] as PendingEdit[]);
+  if (edits.length === 0) return { merged: 0, conflicts: [], failed: 0 };
+  const outcomes = await recoverAll(edits, {
+    load: async (boardId) => {
+      if (activeBoard?.id === boardId) return activeBoard;
+      const board = mergeBoardView(await wiring.loadBoard().catch(() => null));
+      return board?.id === boardId ? board : null;
+    },
+    send: async (_boardId, change, expectedRevision) =>
       mergeBoardView(await wiring.applyMerged(change, expectedRevision))!,
-    refresh: wiring.refresh,
-    onConflict: wiring.onConflict,
+    drop: (boardId) => wiring.pending.drop(boardId),
   });
+  const summary: RecoverIntoCanvasSummary = { merged: 0, conflicts: [], failed: 0 };
+  for (const outcome of outcomes) {
+    if (outcome.kind === "merged") summary.merged += 1;
+    if (outcome.kind === "failed") summary.failed += 1;
+    if (outcome.kind === "conflict") summary.conflicts.push(...outcome.conflicts);
+  }
+  if (summary.merged > 0) wiring.refresh();
+  if (summary.conflicts.length > 0) wiring.onConflict(summary.conflicts);
+  return summary;
 }
