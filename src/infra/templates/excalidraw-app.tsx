@@ -6,7 +6,7 @@ import {
   type ExcalidrawFileData,
   type ExcalidrawLikeElement,
 } from "../../board/excalidraw-adapter.js";
-import { buildInitialScene, firstPaint, frameFirstPaint, frameNewBoard, remeasureTextAfterFonts, toElements, toFiles, usableViewport } from "./client/canvas-view.js";
+import { buildInitialScene, firstPaint, frameFirstPaint, frameNewBoard, remeasureTextAfterFonts, revealRestored, toElements, toFiles, usableViewport } from "./client/canvas-view.js";
 import { initLiquidGlass, type LiquidGlassController } from "./liquid-glass.js";
 import {
   clearConflictNotice,
@@ -432,7 +432,7 @@ if (document.querySelector("#excalidrawRoot")) {
         items: (change.items ?? []) as never,
         updates: change.updates as never,
         remove_ids: change.remove_ids, restoreAuthor: true,
-      }, base.revision).then((board) => { applyRemoteSnapshot(board); });
+      }, base.revision).then((board) => { applyRemoteSnapshot(board); revealRestored(apiRef.current, change.items ?? []); });
     },
   });
   void transport.startLiveUpdates({

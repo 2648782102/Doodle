@@ -20,7 +20,7 @@ import {
   readStoredViewport,
 } from "../../../board/client/viewport-memory.js";
 import { canvasColors, canvasThemeFor, type DoodleTheme } from "./theme.js";
-import { boardBounds, fitCamera, type BoardSnapshot, type ExcalidrawAPI } from "./types.js";
+import { boardBounds, cameraToReveal, fitCamera, type BoardSnapshot, type ExcalidrawAPI } from "./types.js";
 
 export function toElements(snapshot: BoardSnapshot, theme: DoodleTheme) {
   const skeletons = boardItemsToExcalidrawSkeleton(snapshot.items as never[], canvasThemeFor(theme));
@@ -239,6 +239,42 @@ export function remeasureTextAfterFonts(
  * same projection the live canvas uses. Keeping it here means a change to how a
  * board becomes a scene lands next to the code that owns that projection.
  */
+/**
+ * Bring restored objects into view after an undo, and leave a visible one put.
+ * Zoom is not touched: fitting the content is what wrote NaN into the camera.
+ */
+export function revealRestored(api: ExcalidrawAPI | null, items: readonly unknown[]): void {
+  const state = api?.getAppState?.() as {
+    width?: number;
+    height?: number;
+    offsetLeft?: number;
+    offsetTop?: number;
+    scrollX?: number;
+    scrollY?: number;
+    zoom?: { value?: number } | number;
+  } | undefined;
+  if (!state || !api) return;
+  const zoomRaw = state.zoom;
+  const zoom = typeof zoomRaw === "number" ? zoomRaw : Number(zoomRaw?.value ?? 1);
+  const next = cameraToReveal(items, {
+    width: Number(state.width ?? 0),
+    height: Number(state.height ?? 0),
+    offsetLeft: Number(state.offsetLeft ?? 0),
+    offsetTop: Number(state.offsetTop ?? 0),
+  }, {
+    scrollX: Number(state.scrollX ?? 0),
+    scrollY: Number(state.scrollY ?? 0),
+    zoom,
+  });
+  if (!next) return;
+  api.updateScene({
+    appState: { scrollX: next.scrollX, scrollY: next.scrollY },
+    captureUpdate: "NEVER",
+  });
+  const button = document.querySelector<HTMLButtonElement>("#doodleUndoAi");
+  if (button) button.dataset.revealed = "1";
+}
+
 export function buildInitialScene(snapshot: BoardSnapshot, theme: DoodleTheme) {
   const files = toFiles(snapshot);
   const fileMap = Object.fromEntries(files.map((file) => [file.id, file]));
