@@ -16,6 +16,8 @@
 - Moving a card through the API moves the arrows bound to it, and the stored scene copy stays on those coordinates. Deleting a card also deletes arrows that were bound to it, instead of leaving them pointing at empty space.
 - A patch can no longer change an item's type. Turning a card into a line used the card's width and height as arrow offsets.
 - SVG text uses the same contrast rule as the canvas, so a dark card does not get dark ink. A non-numeric `If-Match-Revision` is a 400, not a conflict that mentions NaN. A diagram label or detail that is cut short is named in `truncated`.
+- A shape drawn on the canvas keeps its id, so an arrow drawn in the same gesture can name it. A connector that points at a missing id is dropped instead of rejecting the whole board. An arrow released on a label is attached to the card, and deleting a card also deletes arrows that were bound to it.
+- The eraser removes freehand ink only. A double-click sticky uses dark ink on yellow. A long card label wraps inside the card; the stored text stays the original line.
 
 ### Changed
 

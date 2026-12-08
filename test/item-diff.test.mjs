@@ -46,7 +46,7 @@ describe("board item diff", () => {
     const diff = diffBoardItems([item("a"), item("b")], [item("a"), item("c")]);
     expect(diff.removed).toEqual(["b"]);
     expect(diff.added).toHaveLength(1);
-    expect(diff.added[0]).not.toHaveProperty("id");
+    expect(diff.added[0].id).toBe("c");
     expect(diff.added[0]).not.toHaveProperty("createdAt");
     expect(diff.added[0].type).toBe("rect");
   });
@@ -54,8 +54,8 @@ describe("board item diff", () => {
   it("names the ids a diff touches, and nothing else", () => {
     const previous = [item("a"), item("b"), item("c")];
     const next = [item("a"), item("b", { x: 9 }), item("d")];
-    // An added item has no id yet, so a client diff can only name edits and
-    // removals; `changedIds` compares two persisted boards and knows all three.
+    // A new object's id is kept for connectors, but a conflict check only names
+    // edits and removals. `changedIds` compares two persisted boards.
     expect([...touchedIds(diffBoardItems(previous, next))].sort()).toEqual(["b", "c"]);
     expect([...changedIds(previous, next)].sort()).toEqual(["b", "c", "d"]);
   });

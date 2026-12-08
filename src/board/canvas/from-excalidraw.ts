@@ -39,7 +39,8 @@ function elementPoints(element: ExcalidrawLikeElement): Array<{ x: number; y: nu
 }
 
 function itemText(element: ExcalidrawLikeElement): { title?: string; text: string } {
-  return splitText(element.text ?? element.originalText ?? "");
+  // `text` is the wrapped rendering. `originalText` is what the person wrote.
+  return splitText(element.originalText ?? element.text ?? "");
 }
 
 function itemStyle(element: ExcalidrawLikeElement): NonNullable<BoardItem["style"]> {
@@ -408,7 +409,13 @@ export function excalidrawElementsToBoardItems(
       if (target) item.endItemId = target;
     }
   }
-  return items;
+  const present = new Set(items.map((item) => item.id));
+  return items.filter((item) => {
+    if (item.type !== "line") return true;
+    const previous = byId.get(item.id);
+    const endpoints = [item.startItemId, item.endItemId, previous?.startItemId, previous?.endItemId];
+    return !endpoints.some((id) => id !== undefined && !present.has(id) && byId.has(id));
+  });
 }
 
 export function boardToExcalidrawInitialData(board: SimpleBoard, theme: CanvasTheme = "light"): Record<string, unknown> {

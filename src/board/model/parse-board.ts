@@ -296,32 +296,26 @@ export function parseBoard(value: unknown): SimpleBoard {
     };
   });
   const allItemIds = new Set(items.map((item) => item.id));
-  for (const [index, item] of items.entries()) {
-    /*
-     * Existence is checked here, after every item is known, because a connector
-     * may legitimately point at a shape declared later in the array. The error
-     * still names the index and the missing id so a caller can find it.
-     */
-    if (item.startItemId && !allItemIds.has(item.startItemId)) {
-      throw new BoardValidationError(
-        `Item ${index} is a line starting at ${JSON.stringify(item.startItemId)}, which no item declares`,
-        "UNKNOWN_CONNECTOR_ITEM",
-        `items[${index}].startItemId`,
-        "the id of an item in this board",
-        `Declare the shape first or correct the id. A connector may point at a later item, but that item must exist.`,
-      );
-    }
-    if (item.endItemId && !allItemIds.has(item.endItemId)) {
-      throw new BoardValidationError(
-        `Item ${index} is a line ending at ${JSON.stringify(item.endItemId)}, which no item declares`,
-        "UNKNOWN_CONNECTOR_ITEM",
-        `items[${index}].endItemId`,
-        "the id of an item in this board",
-        `Declare the shape first or correct the id. A connector may point at a later item, but that item must exist.`,
-      );
-    }
-  }
-  const itemIdSet = new Set(items.map((item) => item.id));
+  /*
+   * A connector that names a missing shape is dropped, not fatal.
+   *
+   * The check still runs after every item is known, so a line may point at a
+   * shape later in the array. Rejecting the whole board here is what made one
+   * human-drawn arrow refuse every later save until it was undone.
+   */
+  const linked = items.map((item) => {
+    if (item.type !== "line") return item;
+    const start = item.startItemId && allItemIds.has(item.startItemId) ? item.startItemId : undefined;
+    const end = item.endItemId && allItemIds.has(item.endItemId) ? item.endItemId : undefined;
+    if (start === item.startItemId && end === item.endItemId) return item;
+    const next = { ...item };
+    if (start) next.startItemId = start;
+    else delete next.startItemId;
+    if (end) next.endItemId = end;
+    else delete next.endItemId;
+    return next;
+  });
+  const itemIdSet = new Set(linked.map((item) => item.id));
   const noteIds = new Set<string>();
   /*
    * `notes` travels in a `replace_board` payload, so its rejections reach a
@@ -383,7 +377,7 @@ export function parseBoard(value: unknown): SimpleBoard {
     title: raw.title,
     revision: raw.revision as number,
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : now(),
-    items,
+    items: linked,
     notes,
   };
 }

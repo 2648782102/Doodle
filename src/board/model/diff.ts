@@ -41,7 +41,14 @@ export function diffBoardItems(previous: BoardItem[], next: BoardItem[]): BoardI
   for (const item of next) {
     const old = before.get(item.id);
     if (!old) {
-      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...input } = item;
+      /*
+       * Keep the id the canvas already used.
+       *
+       * Dropping it made the server mint a new one, while the arrow drawn in
+       * the same gesture still named the canvas id. The write then failed
+       * with "no item declares", and every later edit resent the same line.
+       */
+      const { createdAt: _createdAt, updatedAt: _updatedAt, ...input } = item;
       added.push(input as BoardItemInput);
       continue;
     }
@@ -75,9 +82,9 @@ export function touchedIds(diff: BoardItemsDiff): Set<string> {
 /**
  * Ids that differ between two boards, used to detect a concurrent edit.
  *
- * Computed directly rather than through `diffBoardItems`: that diff drops the id
- * of an added item (`addBoardItems` mints one), and here both sides are already
- * persisted boards where the id is known and matters.
+ * Computed directly rather than through `diffBoardItems`: an added item's id is
+ * the canvas id, which `touchedIds` does not report because a new object cannot
+ * overlap a concurrent edit. Here both sides are already persisted boards.
  */
 export function changedIds(before: BoardItem[], after: BoardItem[]): Set<string> {
   const previous = new Map(before.map((item) => [item.id, item]));
