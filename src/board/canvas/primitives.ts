@@ -34,6 +34,25 @@ export function isTextContainer(item: BoardItem): boolean {
   return item.type === "note" || item.type === "rect" || item.type === "ellipse";
 }
 
+const SHAPE_VARIANTS = new Set(["card", "pill", "frame", "diamond", "plain"]);
+
+/**
+ * The corners and stroke the person sees win over the variant last saved.
+ *
+ * `customData` still says `card` after they pick sharp corners, and writing
+ * that back made the property change look saved until the next reload.
+ */
+export function projectedVariant(
+  element: { type?: string; roundness?: unknown; strokeStyle?: string },
+  stored: unknown,
+): BoardItem["variant"] | undefined {
+  if (element.strokeStyle === "dashed") return "frame";
+  if (element.type === "diamond") return "diamond";
+  if (element.roundness) return stored === "pill" ? "pill" : "card";
+  if (typeof stored === "string" && !SHAPE_VARIANTS.has(stored)) return stored as BoardItem["variant"];
+  return undefined;
+}
+
 /**
  * How far an arrow tip can miss a card and still belong to it.
  *

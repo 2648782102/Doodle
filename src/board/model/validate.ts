@@ -125,7 +125,8 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
   }
   const style = normalizeStyle(input.style);
   const scene = normalizeScene(input.scene);
-  if (input.variant !== undefined && !isVariant(input.variant)) {
+  const rawVariant = input.variant as string | undefined;
+  if (rawVariant && !isVariant(rawVariant)) {
     throw new BoardValidationError(
       "Invalid item variant",
       "INVALID_VARIANT",

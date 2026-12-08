@@ -343,6 +343,32 @@ describe("degenerate canvas elements", () => {
     expect(board.items[0].text).toBe("随手");
   });
 
+  it("drops a stored card variant when the person chose sharp corners", () => {
+    const board = boardItemsFromExcalidrawBoard(createEmptyBoard(), [
+      {
+        id: "card", type: "rectangle", x: 0, y: 0, width: 160, height: 80,
+        roundness: null, strokeStyle: "solid",
+        customData: { doodle: { variant: "card", author: "human" } },
+      },
+    ]);
+    expect(board.items[0].variant).toBeUndefined();
+    const rounded = boardItemsFromExcalidrawBoard(createEmptyBoard(), [
+      {
+        id: "card", type: "rectangle", x: 0, y: 0, width: 160, height: 80,
+        roundness: { type: 3 }, strokeStyle: "solid",
+        customData: { doodle: { variant: "card" } },
+      },
+    ]);
+    expect(rounded.items[0].variant).toBe("card");
+    const heading = boardItemsFromExcalidrawBoard(createEmptyBoard(), [
+      {
+        id: "title", type: "text", x: 0, y: 0, width: 200, height: 40, text: "标题",
+        customData: { doodle: { variant: "heading" } },
+      },
+    ]);
+    expect(heading.items[0].variant).toBe("heading");
+  });
+
   it("keeps an arrow attached when it was released on the card's label", () => {
     // The middle of a labelled card is the text element. Excalidraw binds the
     // arrow there, and that id is not a board object — dropping it left the
