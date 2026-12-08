@@ -92,6 +92,7 @@ describe("post-cleanup repository shape", () => {
       "scripts/build.mjs",
       "scripts/doctor.mjs",
       "scripts/eval-board-loop.mjs",
+      "scripts/eval-grader.mjs",
       "scripts/open-board.mjs",
       "scripts/plugin-check.mjs",
       "scripts/preview-board.mjs",

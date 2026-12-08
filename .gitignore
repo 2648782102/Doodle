@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 dist/
 .doodle-plugin/
 .doodle-data/
@@ -21,5 +21,3 @@ output/*.html
 # Scratch probes: never part of the project.
 .probe/
 
-# Benchmark traces and measurements are per-run artifacts, not source.
-bench/runs/
