@@ -3,7 +3,7 @@
  */
 
 import { aiBadgeLabel, aiBatchRevert, aiUndoLabel, isEmptyDiff } from "../../../board/model/diff.js";
-import { selectedBoardIds, selectionAuthorLabel, selectionAuthorship } from "../../../board/view/notify-message.js";
+import { forgetPersonUndo, selectedBoardIds, selectionAuthorLabel, selectionAuthorship } from "../../../board/view/notify-message.js";
 import type { BoardItem } from "../../../board/model/types.js";
 import type { LiquidGlassController } from "../liquid-glass.js";
 import { showError } from "./banner.js";
@@ -410,14 +410,13 @@ export function bindAiTouchSource(source: {
   }, true);
 }
 
-/** Mark this batch. A later batch replaces the previous marks and its revert. */
 export function queueAiTouches(
   ids: readonly string[],
   before: readonly unknown[] = [],
   after: readonly unknown[] = [],
   revision?: number,
 ): void {
-  rememberAiBatch(ids, before, after);
+  forgetPersonUndo(ids); rememberAiBatch(ids, before, after);
   aiTouchRevision = revision === undefined ? "" : String(revision);
   paintAiTouches();
 }
