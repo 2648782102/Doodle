@@ -159,7 +159,7 @@ const hoverGeometry = [...excalidrawTemplate.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
  * version would let a tag ship with a package whose manifests disagree, and
  * the registry reads all three.
  */
-const RELEASE_VERSION = "0.9.2";
+const RELEASE_VERSION = "0.10.0";
 check(packageJson.version === RELEASE_VERSION, `package.json is not version ${RELEASE_VERSION}`);
 check(serverJson.version === RELEASE_VERSION, `server.json is not version ${RELEASE_VERSION}`);
 check(
@@ -357,8 +357,8 @@ check(publishWorkflow.includes('git tag -a "$tag"') && publishWorkflow.includes(
 check(releasing.includes("publish workflow") && !releasing.includes("does not create a Release automatically"), "releasing guide does not describe release automation");
 check(releasing.includes("npm stage approve") && releasing.includes("npm view doodle-mcp@<version> version"), "releasing guide does not describe the npm 2FA and version verification gates");
 check(!readme.includes("尚未更新") && !readmeEn.includes("until `npm view doodle-mcp version`"), "READMEs still warn about a resolved npm version gap");
-check(readme.includes("`latest` 指向 `0.9.2`") && readmeEn.includes("`latest` points at `0.9.2`"), "READMEs no longer state that npm is current");
-check(readme.includes(`\`0.9.2\` 已发布到 npm`) && readmeEn.includes("`0.9.2` is published to npm"), "README npm status no longer names the current release");
+check(readme.includes(`截至 \`${RELEASE_VERSION}\``) && readmeEn.includes(`As of \`${RELEASE_VERSION}\``), "README npm-gap note names a different release than package.json");
+check(readme.includes("npm 的 `latest` 仍是 `0.9.2`") && readmeEn.includes("npm's `latest` is still `0.9.2`"), "READMEs no longer disclose that npm latest is still 0.9.2");
 check(gitignore.includes(".doodle-plugin/") && gitignore.includes(".doodle-data/") && gitignore.includes("doodle-plugin-submission/"), "generated plugin output, data, or submission ZIP is not ignored");
 check(index.indexOf("await mcp.connect(transport);") < index.indexOf("await preview.start();"), "MCP stdio is not connected before optional preview startup");
 check(index.includes("Preview unavailable"), "preview failure does not keep the MCP server alive");
