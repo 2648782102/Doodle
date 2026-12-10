@@ -1,7 +1,15 @@
 ## 0.10.0 — 2026-12-09
 
+### Added
+
+- 2D spatial hit-testing for freehand `stroke` marks (`model/spatial.ts`): `HANDOFF`, `复制给 Agent`, and `visualDigest.freehandAnnotations` now report whether a stroke circled, crossed, pointed at, or landed near specific board objects with their IDs and labels.
+- Native multimodal visual channel (`svg/raster.ts`): `get_board(include_image: true)` attaches a zero-dependency rendered `image/png` board snapshot (with `#id` tags) and pasted raster images as MCP `ImageContent` blocks; `GET /api/board.png` serves the raster preview; `agent-view.ts` withholds raw `data:image` base64 bloat from JSON (`hasImage: true`, `imageBytes`).
+- Persistent 32-revision ring-buffer journal (`.doodle/revisions.json`) in `BoardRevisionCache`, dual authorship tracking (`createdBy` preserved alongside latest `author`), lossless nested Excalidraw `groupIds` round-tripping, multi-dimensional compound `HANDOFF` readings (`kinds`), and board-scoped `personUndo`.
+- Upgraded `draw_board.diagram` & `architecture` layout: nested `groups` / `node.group` subgraph containers, DFS feedback-arc cycle breaking, Sugiyama barycenter crossing reduction, obstacle-avoiding curved/orthogonal connectors that retain edge labels on cross-column links, and 48/80 character limits.
+
 ### Changed
 
+- Slimmed the MCP surface from four tools to three board-only tools (`get_board`, `show_board`, `draw_board`), removing the redundant `scan_project` MCP tool, adding Zod 4 `.meta({ enum })` JSON Schema enum constraints, and deduplicating `updates[].patch` descriptions — reducing the combined MCP tool + instruction startup payload by >53% while keeping full `ERROR_JSON` repair paths.
 - Documentation now describes only the current contract. Removed `docs/GOALS.md`, `docs/EXPERIENCE_AUDIT.md`, `docs/BENCHMARK_DESIGN.md`, `docs/COMPETITIVE_RESEARCH.md`, `docs/EXCALIDRAW_COMPARISON.md`, `docs/LAUNCH_KIT.md`, `docs/GOVERNANCE.md`, `docs/DEPENDENCY_MAINTENANCE.md`, `ROADMAP.md`, and `docs/archive/adr-legacy/` — second records that drift from the source; Git and this changelog carry the history. Still-binding content moved: product red lines into `AGENTS.md`, audit/publication duties into `DECISIONS.md` 21–22, the engine-comparison numbers into decision 47, and the canonical GitHub description/topics stay guarded through `package.json`. `test/cleanup.test.mjs` fails if any of them returns.
 - `AGENTS.md` is ~26 KB, down from 61 KB. Past Codex's 32 KB project-instruction budget the handbook is silently truncated, so the rules at the end did not exist for the model. Cut: appearance rules already asserted by `test/glass-material.test.mjs`, the source tree already guarded in `docs/ARCHITECTURE.md`, and discovery narratives that belong here. `scripts/repo-check.mjs` fails above 32,000 bytes.
 - READMEs, FAQ, troubleshooting, submission notes, and product direction now describe the shipped local-page flow (`PANEL_URL` + `复制给 Agent`) instead of the removed embedded-canvas/context-sync path.

@@ -86,6 +86,15 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
       `Set author once at the draw_board top level; do not put custom names inside items.`,
     );
   }
+  if (input.createdBy !== undefined && !isAuthor(input.createdBy)) {
+    throw new BoardValidationError(
+      "Item createdBy must be human or ai",
+      "INVALID_AUTHOR",
+      "items[].createdBy",
+      `"human" or "ai"`,
+      `Keep createdBy as "human" or "ai", or omit it so the board derives it from initial creation.`,
+    );
+  }
   const author = input.author ?? "human";
   if (input.type === "line" && signedWidth === 0 && signedHeight === 0) {
     throw new BoardValidationError(
@@ -224,6 +233,9 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
   }
   const title = input.title?.trim().slice(0, MAX_TITLE) || undefined;
   const groupId = input.groupId?.trim().slice(0, MAX_GROUP_ID) || undefined;
+  const groupIds = Array.isArray(input.groupIds)
+    ? input.groupIds.map((g) => String(g).trim()).filter((g) => g.length > 0 && g.length <= MAX_GROUP_ID).slice(0, 8)
+    : undefined;
   return {
     id: input.id?.trim() || makeId("item"),
     type: input.type,
@@ -235,6 +247,7 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
     text,
     color,
     author,
+    ...(input.createdBy && input.createdBy !== author ? { createdBy: input.createdBy } : {}),
     ...(title ? { title } : {}),
     ...(input.type === "line" ? { shape: isLineShape(input.shape) ? input.shape : "straight" as BoardLineShape } : {}),
     ...(points ? { points } : {}),
@@ -242,6 +255,7 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
     // Validated above, so the value is kept verbatim.
     ...(input.mime ? { mime: input.mime } : {}),
     ...(groupId ? { groupId } : {}),
+    ...(groupIds && groupIds.length > 1 ? { groupIds } : {}),
     ...(isEmphasis(input.emphasis) ? { emphasis: input.emphasis } : {}),
     ...(isVariant(input.variant) ? { variant: input.variant } : {}),
     ...(isRole(input.role) ? { role: input.role } : {}),

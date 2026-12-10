@@ -168,7 +168,7 @@ function boundTextSkeleton(item: BoardItem, parent: ExcalidrawSkeleton, theme: C
     autoResize: false,
     lineHeight: 1.25,
     opacity: boardOpacityToExcalidraw(item.style?.opacity),
-    groupIds: item.groupId ? [item.groupId] : [],
+    groupIds: item.groupIds?.length ? item.groupIds : (item.groupId ? [item.groupId] : []),
     customData: { doodle: { id: `${item.id}_text`, author: item.author, role: "label", z: item.z, color: item.color } },
   };
 }

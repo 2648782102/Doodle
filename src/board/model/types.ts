@@ -50,6 +50,7 @@ export interface BoardItem {
   text: string;
   color: string;
   author: BoardAuthor;
+  createdBy?: BoardAuthor;
   createdAt: string;
   updatedAt: string;
   title?: string;
@@ -58,6 +59,7 @@ export interface BoardItem {
   src?: string;
   mime?: string;
   groupId?: string;
+  groupIds?: string[];
   emphasis?: BoardEmphasis;
   variant?: BoardVariant;
   role?: BoardRole;
@@ -96,12 +98,14 @@ export interface BoardItemInput {
   text?: string;
   color?: string;
   author?: BoardAuthor;
+  createdBy?: BoardAuthor;
   title?: string;
   shape?: BoardLineShape;
   points?: BoardPoint[];
   src?: string;
   mime?: string;
   groupId?: string;
+  groupIds?: string[];
   emphasis?: BoardEmphasis;
   variant?: BoardVariant;
   role?: BoardRole;
@@ -125,6 +129,12 @@ export interface BoardLayoutInput {
   mode?: BoardLayoutMode;
 }
 
+export interface DiagramGroupInput {
+  id: string;
+  label: string;
+  color?: string;
+}
+
 export interface DiagramNodeInput {
   id: string;
   label: string;
@@ -133,6 +143,7 @@ export interface DiagramNodeInput {
   color?: string;
   role?: BoardRole;
   emphasis?: BoardEmphasis;
+  group?: string;
   column?: number;
   row?: number;
 }
@@ -151,6 +162,7 @@ export interface DiagramInput {
   steps?: string[];
   options?: string[];
   mode?: DiagramMode;
+  groups?: DiagramGroupInput[];
   nodes?: DiagramNodeInput[];
   edges?: DiagramEdgeInput[];
   origin?: BoardPoint;

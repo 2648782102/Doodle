@@ -192,7 +192,8 @@ export function updateBoardItem(
     );
   }
   rejectTypeChange(existing, patch, "updates[].type");
-  const normalized = normalizeItem({ ...existing, ...patch, id, author });
+  const creator = existing.createdBy ?? existing.author;
+  const normalized = normalizeItem({ ...existing, ...patch, id, author, createdBy: creator });
   const timestamp = now();
   const next = touchBoard({
     ...board,
@@ -279,7 +280,14 @@ export function updateBoardItems(
      */
     rejectTypeChange(item, patch, "updates[].type");
     const patchAuthor = options?.authorFromPatch && isAuthor(patch.author) ? patch.author : author;
-    const merged = { ...item, ...patch, id: item.id, author: patchAuthor };
+    const creator = item.createdBy ?? item.author;
+    const merged = {
+      ...item,
+      ...patch,
+      id: item.id,
+      author: patchAuthor,
+      ...(creator !== patchAuthor ? { createdBy: creator } : { createdBy: undefined }),
+    };
     if (stableItemFingerprint(merged) === stableItemFingerprint(item)) return item;
     const recolor = patchAuthor === "ai" && !options?.authorFromPatch && (patch.color !== undefined || patch.style?.textColor !== undefined);
     const normalized = recolor ? withComfortableInk(normalizeItem(merged)) : normalizeItem(merged);
@@ -327,7 +335,22 @@ export function removeBoardItems(board: SimpleBoard, ids: string[]): SimpleBoard
 }
 
 export function replaceBoardContent(current: SimpleBoard, incoming: unknown): SimpleBoard {
-  const parsed = parseBoard(incoming);
+  let hydrated = incoming;
+  if (incoming && typeof incoming === "object" && Array.isArray((incoming as { items?: unknown[] }).items)) {
+    const srcById = new Map(current.items.filter((i) => i.type === "image" && i.src).map((i) => [i.id, i.src!]));
+    if (srcById.size > 0) {
+      hydrated = {
+        ...(incoming as Record<string, unknown>),
+        items: (incoming as { items: Array<Record<string, unknown>> }).items.map((raw) => {
+          if (raw && typeof raw === "object" && raw.type === "image" && !raw.src && typeof raw.id === "string" && srcById.has(raw.id)) {
+            return { ...raw, src: srcById.get(raw.id) };
+          }
+          return raw;
+        }),
+      };
+    }
+  }
+  const parsed = parseBoard(hydrated);
   return touchBoard({ ...parsed, id: current.id, title: current.title, revision: current.revision });
 }
 

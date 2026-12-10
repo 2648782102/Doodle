@@ -14,6 +14,7 @@ import { assetCandidates, findExisting } from "./templates.js";
 import type { BoardLibrary } from "../library.js";
 import type { BoardStore } from "../state/store.js";
 import { boardToSvg } from "../svg/render.js";
+import { boardToPng } from "../svg/raster.js";
 import { assetContentType, isPathWithinRoot } from "./security.js";
 
 /**
@@ -92,6 +93,17 @@ export function registerActiveBoardSvg(app: express.Express, deps: SvgRouteDeps)
     // beyond the response like the content-hashed client assets are.
     res.setHeader("Cache-Control", "no-cache");
     res.send(svg);
+  });
+
+  app.get("/api/board.png", async (req, res) => {
+    const current = await deps.board.snapshot();
+    const maxSize = Number(req.query.max);
+    const png = boardToPng(current, {
+      maxSize: Number.isFinite(maxSize) && maxSize > 0 ? maxSize : undefined,
+    });
+    res.type("image/png");
+    res.setHeader("Cache-Control", "no-cache");
+    res.send(png.bytes);
   });
 }
 

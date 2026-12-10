@@ -176,7 +176,7 @@ export function styleFor(item: BoardItem, theme: CanvasTheme): Partial<Excalidra
     fontSize: style.fontSize ?? (item.variant === "heading" ? 28 : item.type === "text" ? 20 : 16),
     fontFamily: 3,
     textAlign: style.textAlign ?? (item.type === "text" ? "left" : "center"),
-    groupIds: item.groupId ? [item.groupId] : [],
+    groupIds: item.groupIds?.length ? item.groupIds : (item.groupId ? [item.groupId] : []),
     customData: { doodle: {
       id: item.id, author: item.author, role: item.role, variant: item.variant, z: item.z,
       emphasis: item.emphasis, textAlign: style.textAlign, lineHeight: 1.25, color: item.color,

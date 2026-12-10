@@ -285,10 +285,36 @@ function layoutArchitectureBoard(
   const maxWidth = Math.max(...nodes.map((item) => item.w), 160);
   const maxHeight = Math.max(...nodes.map((item) => item.h), 80);
   const byId = new Map(nodes.map((item) => [item.id, item]));
+  const rawAdj = new Map(nodes.map((item) => [item.id, [] as Array<{ to: string; lineId: string }>]));
+  const rawIndeg = new Map(nodes.map((item) => [item.id, 0]));
+  for (const line of connections) {
+    if (line.startItemId && line.endItemId && line.startItemId !== line.endItemId
+      && byId.has(line.startItemId) && byId.has(line.endItemId)) {
+      rawAdj.get(line.startItemId)!.push({ to: line.endItemId, lineId: line.id });
+      rawIndeg.set(line.endItemId, (rawIndeg.get(line.endItemId) ?? 0) + 1);
+    }
+  }
+  // Break feedback cycles via DFS so cyclic service graphs still derive distinct layers.
+  const backLines = new Set<string>();
+  const dfsState = new Map<string, 0 | 1 | 2>();
+  const visit = (id: string): void => {
+    dfsState.set(id, 1);
+    for (const edge of rawAdj.get(id) ?? []) {
+      const st = dfsState.get(edge.to) ?? 0;
+      if (st === 1) backLines.add(edge.lineId);
+      else if (st === 0) visit(edge.to);
+    }
+    dfsState.set(id, 2);
+  };
+  for (const node of [...nodes.filter((n) => (rawIndeg.get(n.id) ?? 0) === 0), ...nodes]) {
+    if ((dfsState.get(node.id) ?? 0) === 0) visit(node.id);
+  }
   const indegree = new Map(nodes.map((item) => [item.id, 0]));
   const outgoing = new Map(nodes.map((item) => [item.id, [] as string[]]));
   for (const line of connections) {
-    if (line.startItemId && line.endItemId && byId.has(line.startItemId) && byId.has(line.endItemId)) {
+    if (backLines.has(line.id)) continue;
+    if (line.startItemId && line.endItemId && line.startItemId !== line.endItemId
+      && byId.has(line.startItemId) && byId.has(line.endItemId)) {
       outgoing.get(line.startItemId)!.push(line.endItemId);
       indegree.set(line.endItemId, (indegree.get(line.endItemId) ?? 0) + 1);
     }

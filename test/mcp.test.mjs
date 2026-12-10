@@ -8,7 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { loadConfig, loadRuntimeConfig } from "../dist/infra/config.js";
 import { projectWorkspace } from "../dist/infra/project-workspace.js";
 
-const EXPECTED_TOOLS = ["get_board", "show_board", "draw_board", "scan_project"];
+const EXPECTED_TOOLS = ["get_board", "show_board", "draw_board"];
 const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-mcp-test-"));
 
 afterAll(async () => {
@@ -133,21 +133,22 @@ describe("MCP board server", () => {
     }
   });
 
-  it("registers four agent-first tools and no embedded board app", async () => {
+  it("registers three focused board tools with enum schemas and no embedded board app", async () => {
     await withClient(async (client) => {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([...EXPECTED_TOOLS].sort());
-      for (const name of ["get_board", "show_board", "draw_board", "scan_project"]) {
+      for (const name of EXPECTED_TOOLS) {
         expect(tools.find((tool) => tool.name === name)._meta?.ui?.resourceUri).toBeUndefined();
       }
       const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
       expect(tools.find((tool) => tool.name === "get_board").annotations).toEqual(readOnly);
       expect(tools.find((tool) => tool.name === "show_board").annotations).toEqual(readOnly);
-      expect(tools.find((tool) => tool.name === "draw_board").annotations).toEqual({ readOnlyHint: false, destructiveHint: true, openWorldHint: false });
-      expect(tools.find((tool) => tool.name === "scan_project").annotations).toEqual(readOnly);
-      expect(client.getInstructions()).toContain("Use get_board");
+      const drawTool = tools.find((tool) => tool.name === "draw_board");
+      expect(drawTool.annotations).toEqual({ readOnlyHint: false, destructiveHint: true, openWorldHint: false });
+      expect(drawTool.inputSchema.properties.items.items.properties.type.enum).toContain("stroke");
+      expect(drawTool.inputSchema.properties.author.enum).toEqual(["human", "ai"]);
+      expect(client.getInstructions()).toContain("get_board");
       expect(client.getInstructions()).toContain("show_board");
-      expect(client.getInstructions()).toContain("scan_project is optional");
       expect(client.getInstructions()).toContain("First use");
     });
   }, 30_000);
@@ -1094,25 +1095,34 @@ describe("MCP board server", () => {
     });
   }, 30_000);
 
-  it("scans the project read-only as optional board context", async () => {
+  it("attaches native multimodal PNG ImageContent when get_board sets include_image: true", async () => {
     await withClient(async (client) => {
-      const text = textOf(await client.callTool({
-        name: "scan_project",
-        arguments: { max_depth: 1, max_files: 12, include_evidence: false },
-      }));
-      expect(text).toContain("PROJECT_JSON:");
-      const snapshot = jsonAfter(text, "PROJECT_JSON:");
-      expect(snapshot).toMatchObject({ version: 1, readOnly: true, writes: "none" });
-      expect(snapshot.files.length).toBeGreaterThan(0);
-      expect(snapshot).not.toHaveProperty("workspaceRoot");
-      expect(JSON.stringify(snapshot)).not.toContain(process.cwd());
-      // Hidden entries (including .env) are private by construction: a scan
-      // must return relative source paths, never a secret-bearing config.
-      expect(snapshot.files.some((file) => String(file.path ?? file).split("/").some((segment) => segment.startsWith(".")))).toBe(false);
-      expect(JSON.stringify(snapshot)).not.toContain(".env");
-      expect(text).not.toContain("Use draw_board to visualize this read-only context");
-      expect(text).not.toContain("PROJECT_TEXT:");
-      expect(text.length).toBeLessThan(14_000);
+      const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+      await client.callTool({
+        name: "draw_board",
+        arguments: {
+          author: "ai",
+          items: [
+            { type: "note", x: 20, y: 20, w: 160, h: 90, text: "网关" },
+            { type: "image", x: 220, y: 20, w: 120, h: 90, src: tinyPng, mime: "image/png", text: "截图" },
+          ],
+        },
+      });
+      const plain = await client.callTool({ name: "get_board", arguments: {} });
+      expect(plain.content.some((block) => block.type === "image")).toBe(false);
+      // Inline base64 bloat is withheld from JSON while preserving metadata.
+      const imgItem = plain.structuredContent.items.find((item) => item.type === "image");
+      expect(imgItem.hasImage).toBe(true);
+      expect(imgItem.src).toBeUndefined();
+
+      const visual = await client.callTool({ name: "get_board", arguments: { include_image: true } });
+      const images = visual.content.filter((block) => block.type === "image");
+      expect(images.length).toBe(2);
+      expect(images[0].mimeType).toBe("image/png");
+      expect(Buffer.from(images[0].data, "base64").subarray(0, 8)).toEqual(
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      );
+      expect(images[1].mimeType).toBe("image/png");
     });
   }, 30_000);
 });

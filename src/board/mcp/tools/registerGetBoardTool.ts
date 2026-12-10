@@ -19,6 +19,7 @@ import {
   viewPayload,
 } from "../presentation.js";
 import { boardAgentDelta, summarizeAgentBoard } from "../../view/agent-view.js";
+import { boardToPng, extractBoardImageContents } from "../../svg/raster.js";
 import { BoardValidationError } from "../../errors.js";
 import { describeHandoff, handoffNextStep } from "../../view/handoff.js";
 
@@ -30,20 +31,22 @@ export function registerGetBoardTool(
 server.registerTool(
   "get_board",
   {
-    description: "读取人和 AI 共享画布的数据：revision、对象 ID、坐标、作者、BOARD_JSON 和画图规范。用于回答画布内容或给 Agent 提供视觉上下文；只读，不打开浏览器，也不写项目文件。重复读取同一画板时传 since_revision，只返回变化的对象。画布保真元数据不会出现在返回里。想显示可编辑画布时调用 show_board。",
+    description: "读取共享画布（BOARD_JSON、revision、对象与作者、PANEL_URL）。传 since_revision 只读增量与 HANDOFF（含手绘圈选命中对象与复合编辑）；传 include_image: true 附带 PNG 快照与贴图的原生多模态 ImageContent。只读。",
     inputSchema: z.object({
       since_revision: z.number().int().optional()
-        .describe("Optional revision you already read. Returns only objects added, updated, or removed since it, or a compact unchanged summary."),
+        .describe("Base revision for delta + HANDOFF"),
       include_guide: z.boolean().optional()
-        .describe("Include the full capabilities, recipes, and drawing guide. Defaults to true on a first or empty read and false on later reads, where the initialization instructions already cover them."),
+        .describe("Include full capabilities & guide (default true once)"),
       include_canvas_fidelity: z.boolean().optional()
-        .describe("Return Excalidraw scene fidelity with each item. Use only to rebuild a canvas; it is large and not useful for reading or drawing."),
-      view: z.string().optional()
-        .describe("Token level. `full` (default) returns the complete board in both text and structuredContent. `summary` returns digest/diagnosis only, `structure` adds ids/coordinates/roles without text blobs, `detail` is the agent payload without capabilities/guide. Graded views put the data in structuredContent only and omit the duplicate BOARD_JSON text copy, so they cost roughly a third of `full`."),
+        .describe("Include Excalidraw scene metadata for canvas rebuilds"),
+      include_image: z.boolean().optional()
+        .describe("Attach rendered board PNG + pasted raster images as MCP ImageContent"),
+      view: z.string().meta({ enum: ["summary", "structure", "detail", "full"] }).optional()
+        .describe("Token level: summary, structure, detail, or full"),
     }),
     annotations: READ_ONLY_LOCAL_ANNOTATIONS,
   },
-  async ({ since_revision, include_guide, include_canvas_fidelity, view: rawView }: { since_revision?: number; include_guide?: boolean; include_canvas_fidelity?: boolean; view?: string }) => {
+  async ({ since_revision, include_guide, include_canvas_fidelity, include_image, view: rawView }: { since_revision?: number; include_guide?: boolean; include_canvas_fidelity?: boolean; include_image?: boolean; view?: string }) => {
     try {
       /*
        * Both arguments are validated here rather than by `z.enum` / `.min(0)`
@@ -72,6 +75,12 @@ server.registerTool(
       }
       const view = rawView as typeof VIEWS[number] | undefined;
       const current = await ctx.board.snapshot();
+      const imageBlocks = include_image
+        ? [
+          { type: "image" as const, data: boardToPng(current, { maxSize: 960 }).base64, mimeType: "image/png" },
+          ...extractBoardImageContents(current, 4),
+        ]
+        : [];
       const revisions = ctx.revisions;
       /*
        * A revision only means something relative to the board it came from.
@@ -154,7 +163,7 @@ server.registerTool(
           `PANEL_URL: ${ctx.preview.panelUrl ?? "unavailable (standalone preview not started)"}`,
         ].join("\n");
         return {
-          content: [{ type: "text" as const, text: deltaText }],
+          content: [{ type: "text" as const, text: deltaText }, ...imageBlocks],
           structuredContent: {
             version: 1,
             readOnly: true,
@@ -225,7 +234,7 @@ server.registerTool(
             ``,
             `PANEL_URL: ${ctx.preview.panelUrl ?? "unavailable (standalone preview not started)"}`,
           ].join("\n"),
-        }],
+        }, ...imageBlocks],
         structuredContent: visiblePayload,
       };
     } catch (error) {

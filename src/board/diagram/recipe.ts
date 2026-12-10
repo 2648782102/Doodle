@@ -61,7 +61,10 @@ function normalizeMode(mode: string | undefined): DiagramMode | undefined {
  * This still rejects rather than guesses: "blue" has no single meaning in a
  * palette, and silently picking one would persist a colour nobody asked for.
  */
-function assertNodeColors(nodes: readonly { id: string; color?: string }[]): void {
+function assertNodeColors(
+  nodes: readonly { id: string; color?: string }[],
+  groups: readonly { id: string; color?: string }[] = [],
+): void {
   for (const node of nodes) {
     if (node.color === undefined) continue;
     if (/^#[0-9a-f]{6}$/i.test(node.color) || node.color === "transparent") continue;
@@ -71,6 +74,17 @@ function assertNodeColors(nodes: readonly { id: string; color?: string }[]): voi
       `diagram.nodes[${JSON.stringify(node.id)}].color`,
       "#rrggbb or transparent",
       `Use a six-digit hex value such as #f6d365, or transparent for no fill.`,
+    );
+  }
+  for (const group of groups) {
+    if (group.color === undefined) continue;
+    if (/^#[0-9a-f]{6}$/i.test(group.color) || group.color === "transparent") continue;
+    throw new BoardValidationError(
+      `Group ${JSON.stringify(group.id)} has color ${JSON.stringify(group.color)}; expected a six-digit hex value`,
+      "INVALID_COLOR",
+      `diagram.groups[${JSON.stringify(group.id)}].color`,
+      "#rrggbb or transparent",
+      `Use a soft six-digit hex tint such as #f1f5f9, or transparent.`,
     );
   }
 }
@@ -92,7 +106,7 @@ export function expandRecipe(diagram: DiagramInput): ExpandedDiagramInput {
     // "Cannot read properties of undefined (reading 'length')", which told the
     // agent nothing about the fix. Normalise the field here so every downstream
     // reader can rely on an array.
-    assertNodeColors(diagram.nodes ?? []);
+    assertNodeColors(diagram.nodes ?? [], diagram.groups ?? []);
     return {
       ...diagram,
       mode: normalizeMode(diagram.mode),
@@ -124,7 +138,7 @@ export function expandRecipe(diagram: DiagramInput): ExpandedDiagramInput {
    * ignored: a caller who wants only the recipe omits it.
    */
   if (diagram.nodes?.length) {
-    assertNodeColors(diagram.nodes);
+    assertNodeColors(diagram.nodes, diagram.groups ?? []);
     return {
       ...diagram,
       mode: normalizeMode(diagram.mode),

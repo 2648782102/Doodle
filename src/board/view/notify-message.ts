@@ -18,15 +18,43 @@ const MESSAGE_LIMIT = 1800;
  * own write. A later AI write of the same id drops it: that difference is
  * the agent's again.
  */
-const personUndo = new Set<string>();
+const DEFAULT_UNDO_SCOPE = "__default__";
+const personUndoByBoard = new Map<string, Set<string>>();
 
-export function notePersonUndo(change: { items?: readonly { id?: string }[]; updates?: readonly { id?: string }[] }): void {
-  for (const item of change.items ?? []) if (item?.id) personUndo.add(item.id);
-  for (const update of change.updates ?? []) if (update?.id) personUndo.add(update.id);
+function undoBucket(boardId?: string): Set<string> {
+  const key = boardId || DEFAULT_UNDO_SCOPE;
+  let set = personUndoByBoard.get(key);
+  if (!set) {
+    set = new Set<string>();
+    personUndoByBoard.set(key, set);
+  }
+  return set;
 }
 
-export function forgetPersonUndo(ids: readonly string[]): void {
-  for (const id of ids) personUndo.delete(id);
+function undoSetFor(boardId?: string): ReadonlySet<string> {
+  const globalSet = personUndoByBoard.get(DEFAULT_UNDO_SCOPE);
+  const scopedSet = boardId ? personUndoByBoard.get(boardId) : undefined;
+  if (!globalSet && !scopedSet) return new Set<string>();
+  return new Set([...(globalSet ?? []), ...(scopedSet ?? [])]);
+}
+
+export function notePersonUndo(
+  change: { items?: readonly { id?: string }[]; updates?: readonly { id?: string }[] },
+  boardId?: string,
+): void {
+  const bucket = undoBucket(boardId);
+  for (const item of change.items ?? []) if (item?.id) bucket.add(item.id);
+  for (const update of change.updates ?? []) if (update?.id) bucket.add(update.id);
+}
+
+export function forgetPersonUndo(ids: readonly string[], boardId?: string): void {
+  if (boardId) {
+    const scoped = personUndoByBoard.get(boardId);
+    if (scoped) for (const id of ids) scoped.delete(id);
+  }
+  for (const set of personUndoByBoard.values()) {
+    for (const id of ids) set.delete(id);
+  }
 }
 
 export interface HumanDeltaBoard {
@@ -173,7 +201,7 @@ export function humanDeltaMessage(
   selectedIds: readonly string[] = [],
 ): HumanDeltaMessage {
   const handoff = describeHandoff(asBoard(current), baseline ? asBoard(baseline) : null, {
-    personTouchedIds: personUndo,
+    personTouchedIds: undoSetFor(current.id),
   });
   if (!handoff.needsAttention) {
     return selectionMessage(current, selectedIds) ?? {
