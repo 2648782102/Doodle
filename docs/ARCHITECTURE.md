@@ -7,7 +7,7 @@ Doodle is a local-first shared infinite canvas. The repository builds two distri
 ```text
 src/
 ├── index.ts                    MCP stdio and HTTP lifecycle
-├── server.ts                   composition root; four tools
+├── server.ts                   composition root; three tools
 ├── board/
 │   ├── model/                  ring 0 — Board v1, no I/O and no transport
 │   │   ├── types.ts            persisted shapes and tool inputs (types only)
@@ -16,6 +16,7 @@ src/
 │   │   ├── validate.ts         parseBoard, normalizeItem, strict predicates
 │   │   ├── board.ts            construction and item-level mutation
 │   │   ├── digest.ts           deterministic visual summary for agents
+│   │   ├── spatial.ts          2D stroke-to-object hit-testing (circle/cross/point/nearby)
 │   │   ├── fingerprint.ts      value-ordered, key-ordered stable serialisation
 │   │   ├── diff.ts             object-level diff between two boards
 │   │   ├── diagnose.ts         isolated/overlapping object diagnosis
@@ -33,7 +34,9 @@ src/
 │   │   ├── engine.ts           CanvasEngine seam; insurance, not a plan
 │   │   ├── to-excalidraw.ts    Board v1 → scene
 │   │   └── from-excalidraw.ts  scene → Board v1
-│   ├── svg/render.ts           ring 1 — board → standalone SVG snapshot
+│   ├── svg/                    ring 1 — board → standalone vector & raster snapshots
+│   │   ├── render.ts           standalone SVG snapshot
+│   │   └── raster.ts           zero-dependency PNG rasterizer & multimodal ImageContent
 │   ├── view/                   ring 1 — pure agent-facing projections
 │   │   ├── agent-view.ts       agent payload without canvas fidelity
 │   │   ├── app-context.ts      final-state delta and bounded model context
@@ -174,16 +177,15 @@ raises the conflict surface instead of a toast: it names the objects and offers
 
 ## MCP surface
 
-Both runtime paths register exactly four tools:
+Both runtime paths register exactly three tools:
 
 | Tool | Effect | Output |
 |---|---|---|
-| `get_board` | Reads one shared version 1 board | progressive `FIRST_USE` / `NEXT_STEPS` or `NEXT`, `BOARD_JSON`, `PANEL_URL`, structured board snapshot; drawing guide on an empty board |
+| `get_board` | Reads one shared version 1 board | progressive `FIRST_USE` / `NEXT_STEPS` or `NEXT`, `BOARD_JSON`, `PANEL_URL`, structured board snapshot; `since_revision` delta + `HANDOFF`; optional `include_image: true` native `ImageContent` |
 | `show_board` | Names the local canvas for the person | structured board snapshot and `PANEL_URL`; no embedded UI |
-| `draw_board` | Adds items, applies precise updates/removals, arranges objects, generates one complete semantic diagram, and can reject stale app edits by expected revision | revision, counts, authoritative structured snapshot |
-| `scan_project` | Reads bounded project paths and evidence | `PROJECT_JSON` and `PROJECT_TEXT` |
+| `draw_board` | Adds items, applies precise updates/removals, arranges objects, generates semantic diagrams (with nested `groups` subgraphs, cyclic flow layering, and obstacle routing), and manages the saved-board library | revision, counts, authoritative structured snapshot |
 
-All tools are registered through the MCP SDK config API with explicit annotations: `get_board`, `show_board`, and `scan_project` are read-only, non-destructive, and local-scope; `draw_board` is destructive because it can remove or overwrite visual objects. These values are integration-tested and guarded by the offline repository checks.
+All tools are registered through the MCP SDK config API with explicit annotations: `get_board` and `show_board` are read-only, non-destructive, and local-scope; `draw_board` is destructive because it can remove or overwrite visual objects. These values are integration-tested and guarded by the offline repository checks.
 
 `show_board` and `draw_board` do not register an MCP App resource and do not set `_meta.ui.resourceUri`. A person opens `PANEL_URL`. The page talks to `/api/board` and `/ws` with the page's write token. `复制给 Agent` copies `humanDeltaMessage` — the human-attributed readings since the browser's notify anchor, each line prefixed with the object id — and says the page cannot push into the host chat. The click first commits an open text edit and any gesture still waiting out the save debounce. Copy does not move the anchor. `get_board` remains the authoritative reread. `test/board-loop.test.mjs` is the deterministic loop; `npm run eval:board-loop` is the optional live model reading and is outside `npm run check`.
 

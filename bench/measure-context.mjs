@@ -85,16 +85,16 @@ const byName = new Map(tools.map((tool) => [tool.name, tool]));
  */
 const rows = [];
 rows.push(await measure("(no tools)", []));
-for (const name of ["get_board", "show_board", "scan_project", "draw_board"]) {
+for (const name of ["get_board", "show_board", "draw_board"]) {
   if (byName.has(name)) rows.push(await measure(name, [byName.get(name)]));
 }
-rows.push(await measure("all four", tools));
+rows.push(await measure("all three", tools));
 
 const floor = rows[0].input;
 console.log(`model: ${model}\n`);
 console.log("tool set                        input   delta   bytes");
 for (const row of rows) {
-  const list = row.label === "(no tools)" ? [] : row.label === "all four" ? tools : [byName.get(row.label)];
+  const list = row.label === "(no tools)" ? [] : row.label === "all three" ? tools : [byName.get(row.label)];
   console.log(`${row.label.padEnd(30)} ${String(row.input).padStart(6)} ${String(row.input - floor).padStart(7)}   ${(Buffer.byteLength(JSON.stringify(list)) / 1024).toFixed(1)} KB`);
 }
 const total = rows[rows.length - 1].input - floor;

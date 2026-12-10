@@ -149,16 +149,15 @@ npm run doodle
 
 启动本地画板并打开浏览器，终端里印出地址和几个基本手势；关掉终端就停止。空画板首次打开有可关闭的引导卡。
 
-## 四个 MCP 工具
+## 三个 MCP 工具
 
 | 工具 | 权限标注 | 用途 |
 |---|---|---|
-| `get_board` | 只读 | 读取共享画布。首次返回完整画图规范，之后自动精简；传 `since_revision` 只返回变化对象并附 `HANDOFF`（人改了什么，不含 AI 自己的改动）。只读，默认第一步 |
-| `show_board` | 只读 | 在对话旁打开可交互画布，回复中也直接给出 `PANEL_URL`（文本宿主据此打开本地画板）。用户要看或要改时使用 |
-| `draw_board` | 写入（可覆写） | 写入面：新增、精确更新、删除、确定性布局、连接线、变体/角色/样式/层级，以及 `library` 图库操作。`diagram` 用语义节点/边追加一张图，`replace: true` 才整张重画 |
-| `scan_project` | 只读 | 可选只读扫描项目结构，返回有界相对路径与 `file:line` 证据。不写文件、不自动画图 |
+| `get_board` | 只读 | 读取共享画布。首次返回完整画图规范，之后自动精简；传 `since_revision` 返回变化对象并附 `HANDOFF`（含多维复合修改与手绘笔迹空间命中目标）；传 `include_image: true` 附带原生多模态 `ImageContent`（PNG 画板快照与贴图） |
+| `show_board` | 只读 | 给出本地可交互画布地址 `PANEL_URL`。用户要看或要改画板时使用 |
+| `draw_board` | 写入（可覆写） | 写入面：新增、精确更新、删除、确定性布局、连接线、变体/角色/样式/层级，以及 `library` 图库操作。`diagram` 支持嵌套子图泳道（`groups`）、有环流程分层、重心法减交叉与避障带标签连线，`replace: true` 才整张重画 |
 
-`show_board` 与 `scan_project` 都不创建图库、不改会话、不授权代码变更。
+`show_board` 不创建图库、不改会话、不授权代码变更。
 
 ## 安装与配置
 
@@ -189,7 +188,7 @@ npm run doctor
 npm run preview:board
 ```
 
-新增或移除 MCP 工具、协议字段、插件打包或安全边界时，必须同步 `AGENTS.md`、架构、决策、测试、示例、CI 与两个离线守卫。四个工具都带显式 MCP annotations：`get_board` / `show_board` / `scan_project` 只读、非破坏、封闭本地，`draw_board` 是可删除或覆盖对象的破坏性写入。
+新增或移除 MCP 工具、协议字段、插件打包或安全边界时，必须同步 `AGENTS.md`、架构、决策、测试、示例、CI 与两个离线守卫。三个工具都带显式 MCP annotations：`get_board` / `show_board` 只读、非破坏、封闭本地，`draw_board` 是可删除或覆盖对象的破坏性写入。
 
 ## 文档
 

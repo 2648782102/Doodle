@@ -4,11 +4,11 @@ Operating manual for AI coding agents. Humans start at `README.md`; architecture
 
 ## Product
 
-`doodle-mcp` is a local-first **two-way shared infinite board**: a person and an AI both place notes, text, shapes, directed arrows, strokes, and images on one canvas and each can read and continue what the other drew. MCP stdio is the AI's channel; the repo also builds a desktop-only Codex plugin around the same four tools. A person sees and edits the board at `PANEL_URL`, the local HTTP canvas; tools neither embed a canvas beside the chat nor open a browser. Conversation stays in the host.
+`doodle-mcp` is a local-first **two-way shared infinite board**: a person and an AI both place notes, text, shapes, directed arrows, strokes, and images on one canvas and each can read and continue what the other drew. MCP stdio is the AI's channel; the repo also builds a desktop-only Codex plugin around the same three tools (`get_board`, `show_board`, `draw_board`). A person sees and edits the board at `PANEL_URL`, the local HTTP canvas; tools neither embed a canvas beside the chat nor open a browser. Conversation stays in the host.
 
-The board is the product; project structure is only one optional subject that can be drawn. The local board library stores editable named version 1 snapshots (save/switch), not PNG export, an asset catalogue, or a second session model. There is no proposal workflow, approval grant, code-write authority, or workbench.
+The board is the product; project structure is only one optional subject that can be drawn using the host agent's own code tools. The local board library stores editable named version 1 snapshots (save/switch), not PNG export, an asset catalogue, or a second session model. There is no proposal workflow, approval grant, code-write authority, or workbench.
 
-Product red lines, all load-bearing: never a fifth MCP tool, a second session model, a second persisted state, or a second canvas engine; board objects are visual context, never project-write authority or approval evidence; no tool call opens a browser, IDE, or external app as a side effect; no hosting, multi-user, accounts, CDN assets, or telemetry; never force push, rewrite history, move a tag, or delete someone's board data. Canvas rendering is a regression surface: a change that makes the canvas worse is a failure even if it saves tokens.
+Product red lines, all load-bearing: keep the MCP surface to the three board tools (`get_board`, `show_board`, `draw_board`), never a second session model, a second persisted state, or a second canvas engine; board objects are visual context, never project-write authority or approval evidence; no tool call opens a browser, IDE, or external app as a side effect; no hosting, multi-user, accounts, CDN assets, or telemetry; never force push, rewrite history, move a tag, or delete someone's board data. Canvas rendering is a regression surface: a change that makes the canvas worse is a failure even if it saves tokens.
 
 Default two-way loop:
 
@@ -20,7 +20,7 @@ AI: reads with get_board → continues in chat or draws again
 
 Install and first-use experience:
 
-- One kernel, two entry points: one shared board; Codex plugin or direct MCP; four tools always; the local HTTP page is how a person sees the board.
+- One kernel, two entry points: one shared board; Codex plugin or direct MCP; three tools always; the local HTTP page is how a person sees the board.
 - `npm run setup:codex` is the one-command install (install deps → build plugin → add marketplace → add `doodle@doodle`); it prints one first prompt and never runs as a side effect of validation.
 - Local marketplaces and the public plugin directory are different surfaces; an installed plugin's skills and MCP tools are used in a new session.
 - Direct MCP examples use zero-configuration `npx -y doodle-mcp`; `DOODLE_WORKSPACE_ROOT` and other environment variables are optional overrides, not installation prerequisites.
@@ -33,16 +33,15 @@ Install and first-use experience:
 - An AI `draw_board` announces its touched ids on `board_updated`; the page badges them (`新`/`改`) and offers `撤销 AI`, which reverses the batch through a normal write and restores each object's prior author. The badge is page chrome: never board state, replaced by the next batch, cleared on canvas pointer-down. The button names what the batch did with object names (kind for unnamed objects) and wraps inside the viewport. Undoing a deletion pans to restored objects only when all are off-screen; zoom is never changed.
 - `复制给 Agent` copies the human-attributed delta since the browser's notify anchor (first snapshot this browser saw; survives reload), one line per object id — never the whole board, never a claim of delivery, never a push into the host chat. The click first flushes open edits and the save debounce. A later AI write of the same id drops it from the delta. With no delta, selected ids are named instead. `get_board` stays authoritative.
 
-Shared visual context is objects, coordinates, text, and authors; either side may add or revise. `scan_project` is bounded read-only context and never draws, writes files, or authorises code changes. Normal tool calls never open a browser, IDE, or editor, and never write project files. Mention `PANEL_URL` when a person asks where to look.
+Shared visual context is objects, coordinates, text, and authors; either side may add or revise. Normal tool calls never open a browser, IDE, or editor, and never write project files. Mention `PANEL_URL` when a person asks where to look.
 
-## Four MCP tools
+## Three MCP tools
 
 | Tool | Use |
 |---|---|
-| `get_board` | Progressive guidance plus `BOARD_JSON` (ids, coordinates, authors), `PANEL_URL`, and the drawing guide once per process. `since_revision` returns a delta with `HANDOFF` (human changes only); `include_canvas_fidelity: true` adds scene metadata for the canvas. Read-only. |
+| `get_board` | Progressive guidance plus `BOARD_JSON` (ids, coordinates, authors), `PANEL_URL`, and the drawing guide once per process. `since_revision` returns a delta with `HANDOFF` (human compound changes and 2D spatial stroke targets); `include_image: true` attaches a rendered PNG snapshot and pasted raster images as native MCP `ImageContent`; `include_canvas_fidelity: true` adds scene metadata for the canvas. Read-only. |
 | `show_board` | Tell the person where the local board is when they ask to see or edit it. The text reply always includes `PANEL_URL`. It does not embed a canvas and does not open a browser. |
-| `draw_board` | Add items, precise updates/removals, layout, visual-expression fields, library actions, and `diagram` for one complete semantic diagram. `remove_ids` only when deliberately redrawing. |
-| `scan_project` | Optional bounded, read-only project paths and `file:line` evidence; draw it only when useful. |
+| `draw_board` | Add items, precise updates/removals, layout, visual-expression fields, library actions, and `diagram` (with optional nested `groups` swimlanes, cyclic flow layering, barycenter crossing reduction, and obstacle-avoiding connectors). `remove_ids` only when deliberately redrawing. |
 
 Drawing contract:
 
@@ -87,7 +86,8 @@ The file tree and ring table live in `docs/ARCHITECTURE.md`, and `test/cleanup.t
 - Every MCP tool registers explicit `readOnlyHint`, `destructiveHint`, and `openWorldHint` annotations. `draw_board` is destructive because it can remove or overwrite objects.
 - `SimpleBoard` is version 1. Extended optional object fields are backward-compatible version 1 additions; any required or incompatible state change still requires compatibility tests and synchronized docs/guards.
 - AI-facing output is contract: `get_board` always keeps `diagnosis`, `BOARD_JSON`, and `PANEL_URL`; a rejected write carries `ERROR_JSON` (`code`/`path`/`expected`/`fix`); a successful `draw_board` carries `CHANGE_JSON`.
-- MCP input schemas describe **shape only**: every bound and every user-written enum lives in `model/`, because the SDK answers a schema rejection with a bare `MCP error -32602`. `scripts/repo-check.mjs` fails `z.max(...)`, `z.enum(...)`, and `z.discriminatedUnion(...)` in `schemas.ts`. The one exception is a wrong JSON type, whose message already names the field.
+- MCP input schemas use Zod 4 `.meta({ enum })` so `listTools()` publishes strict JSON Schema `enum` arrays for constrained decoding while runtime validation still reaches `model/` for repairable `ERROR_JSON` (and direction aliases). Never put `z.max(...)`, `z.enum(...)`, or `z.discriminatedUnion(...)` in `schemas.ts` (`scripts/repo-check.mjs` guards both).
+- `BoardRevisionCache` holds a 32-revision ring buffer persisted to `.doodle/revisions.json` so `since_revision` and `HANDOFF` survive restarts and sync across sibling HTTP/MCP processes. Items preserve `createdBy` when later edited by the other author, and preserve nested Excalidraw `groupIds`.
 - `capabilities.limits` publishes every bound, and the drawing guide restates the ones that shape a first attempt; keep it in sync with `model/limits.ts`.
 - Shape and enum rules cover reads too: `scan_project`, `since_revision`, `view`, and unknown library boards answer with a typed code and a fix, never bare prose. A rejection the model cannot repair is a bug even on a read-only tool. Named codes: `INVALID_ITEM_TYPE`, `INVALID_ROLE`, `INVALID_EMPHASIS`, `INVALID_RECIPE`, `UNKNOWN_LIBRARY_ACTION`, `BOARD_NOT_FOUND`, `SCAN_RANGE_OUT_OF_RANGE`, `ROUTE_ON_NON_LINE`.
 - A delta read uses the compact projections (`compactDigest` / `compactDiagnosis` in `presentation.ts`, the one shared place). It answers "what changed", so it must not enumerate every object.

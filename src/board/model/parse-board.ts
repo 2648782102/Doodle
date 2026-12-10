@@ -98,6 +98,15 @@ export function parseBoard(value: unknown): SimpleBoard {
         `Keep the author you read from get_board; a custom name is refused rather than coerced.`,
       );
     }
+    if (candidate.createdBy !== undefined && !isAuthor(candidate.createdBy)) {
+      throw new BoardValidationError(
+        `Item ${index} has createdBy ${JSON.stringify(candidate.createdBy)}`,
+        "INVALID_AUTHOR",
+        `${at}.createdBy`,
+        `"human" or "ai"`,
+        `Keep createdBy as "human" or "ai", or omit it.`,
+      );
+    }
     if (itemIds.has(candidate.id)) {
       throw new BoardValidationError(
         `Item ${index} repeats the id ${JSON.stringify(candidate.id)}`,
@@ -277,6 +286,7 @@ export function parseBoard(value: unknown): SimpleBoard {
       text: candidate.text,
       color: candidate.color,
       author: candidate.author,
+      ...(candidate.createdBy && candidate.createdBy !== candidate.author ? { createdBy: candidate.createdBy } : {}),
       createdAt: typeof candidate.createdAt === "string" ? candidate.createdAt : now(),
       updatedAt: typeof candidate.updatedAt === "string" ? candidate.updatedAt : now(),
       ...(candidate.title ? { title: candidate.title } : {}),
@@ -285,6 +295,9 @@ export function parseBoard(value: unknown): SimpleBoard {
       ...(candidate.src ? { src: candidate.src } : {}),
       ...(candidate.mime ? { mime: candidate.mime } : {}),
       ...(candidate.groupId ? { groupId: candidate.groupId } : {}),
+      ...(Array.isArray(candidate.groupIds) && candidate.groupIds.length > 1
+        ? { groupIds: candidate.groupIds.filter((g): g is string => typeof g === "string" && g.length > 0 && g.length <= MAX_GROUP_ID).slice(0, 8) }
+        : {}),
       ...(candidate.emphasis ? { emphasis: candidate.emphasis } : {}),
       ...(candidate.variant ? { variant: candidate.variant } : {}),
       ...(candidate.role ? { role: candidate.role } : {}),

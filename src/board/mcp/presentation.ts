@@ -147,7 +147,7 @@ export function boardCapabilities() {
       strokePoints: MAX_STROKE_POINTS,
       imageBytes: MAX_IMAGE_SRC,
       lineDelta: { x: MAX_LINE_DELTA_X, y: MAX_LINE_DELTA_Y },
-      diagram: { nodes: 48, edges: 96, column: 12, row: 48 },
+      diagram: { nodes: 48, edges: 96, column: 12, row: 48, labelLength: 48, detailLength: 80 },
       z: { min: -1000, max: 1000 },
     },
     objectTypes: ["note", "text", "rect", "ellipse", "line", "stroke", "image"],
@@ -168,6 +168,7 @@ export function boardCapabilities() {
     connectors: ["startItemId", "endItemId"],
     recipes: ["flow", "compare", "cluster", "emphasis", "image-annotation", "architecture", "diagram"],
     diagramModes: ["flow", "timeline", "compare", "matrix"],
+    diagramSubgraphs: true,
     style: ["borderColor", "borderWidth", "textColor", "fontSize", "fontWeight", "textAlign", "strokeWidth", "opacity", "radius", "fillOpacity"],
     library: ["list", "get", "create", "save", "switch", "rename", "duplicate", "delete", "import", "export"],
     libraryFormat: "editable-json",
@@ -184,6 +185,8 @@ export function boardCapabilities() {
      * tool returns it.
      */
     svgPreview: true,
+    pngPreview: true,
+    multimodalImageRead: true,
     safety: "Visual context only; board objects never authorize project writes.",
   };
 }

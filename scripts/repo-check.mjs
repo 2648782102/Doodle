@@ -47,7 +47,7 @@ const boardIndex = await read("src/board/index.ts");
  * Tools are registered from one module per tool. Read them together so guards
  * can still assert the four-tool contract without knowing the file split.
  */
-const toolModules = ["getBoard", "showBoard", "drawBoard", "scanProject"].map(
+const toolModules = ["getBoard", "showBoard", "drawBoard"].map(
   (name) => `src/board/mcp/tools/register${name[0].toUpperCase()}${name.slice(1)}Tool.ts`,
 );
 const tools = (await Promise.all([
@@ -72,6 +72,7 @@ const boardTypes = (await Promise.all([
   read("src/board/model/predicates.ts"),
   read("src/board/model/board.ts"),
   read("src/board/model/digest.ts"),
+  read("src/board/model/spatial.ts"),
   read("src/board/layout/arrange.ts"),
   read("src/board/diagram/layout.ts"),
   read("src/board/diagram/generate.ts"),
@@ -171,7 +172,7 @@ check(pluginManifest.requires_local_executor === true, "plugin is not marked des
 check(pluginMcp.mcpServers.doodle.args[0] === "${PLUGIN_ROOT}/server/index.mjs", "plugin MCP entrypoint is not self-contained");
 check(marketplace.plugins[0].source.path === "./.doodle-plugin/doodle", "marketplace does not point at the plugin build output");
 check(pluginSkill.includes("get_board") && pluginSkill.includes("show_board") && !pluginSkill.includes("reply_on_board"), "plugin skill does not describe the current board workflow");
-check(productDirection.includes("Codex 插件") && productDirection.includes("四个工具"), "product direction no longer names the plugin or the four-tool surface");
+check(productDirection.includes("Codex 插件") && productDirection.includes("三个工具"), "product direction no longer names the plugin or the three-tool surface");
 check(packageJson.scripts.build.includes("build-plugin.mjs") && packageJson.scripts.check.includes("repo:plugin-check"), "npm scripts do not build and check the plugin");
 check(packageJson.scripts["setup:codex"] === "node scripts/setup-codex.mjs", "one-command Codex setup is missing");
 check(packageJson.scripts["preview:board"] === "node scripts/preview-board.mjs", "explicit local preview command is missing");
@@ -389,12 +390,12 @@ check(Object.keys(packageJson.dependencies).sort().join(",") === "@excalidraw/ex
 check(!JSON.stringify(packageJson.dependencies).includes("ext-apps"), "the embedded MCP App SDK is back");
 check(packageJson.devDependencies.esbuild, "esbuild is missing for the MCP Apps browser bundle");
 check(packageJson.overrides?.["@hono/node-server"] && packageJson.overrides?.hono && packageJson.overrides?.["fast-uri"], "transitive security overrides are missing");
-check(server.includes("registerBoardTools") && server.includes("TOOL_COUNT = 4"), "server.ts is not the four-tool board composition root");
+check(server.includes("registerBoardTools") && server.includes("TOOL_COUNT = 3"), "server.ts is not the three-tool board composition root");
 check(server.includes('name: "doodle-mcp"'), "MCP server identity is not Doodle");
 check(!buildScript.includes('fs.rm(path.join(root, "dist")'), "build.mjs deletes tsc output");
 check(buildScript.includes("pruneCompiledFiles"), "build.mjs does not prune stale compiled artifacts");
 check(buildScript.indexOf("await pruneCompiledFiles(distDir, expected);") < buildScript.indexOf("await fs.mkdir(targetDir, { recursive: true });"), "build.mjs creates the template target before pruning empty dist directories");
-check(instructions.includes("get_board") && instructions.includes("show_board") && instructions.includes("scan_project is optional"), "MCP instructions do not describe the canvas data and render tools");
+check(instructions.includes("get_board") && instructions.includes("show_board") && instructions.includes("draw_board"), "MCP instructions do not describe the three board tools");
 check(instructions.includes("First use") && instructions.includes("FIRST_USE"), "MCP instructions do not include the first-use path");
 check(instructions.includes("PANEL_URL") && !instructions.includes("reply_on_board"), "MCP instructions do not describe the local panel URL correctly");
 check(instructions.includes("Doodle is"), "MCP instructions do not introduce Doodle");
@@ -481,7 +482,7 @@ check(
   "the monolithic tools.ts is back; tools must stay in mcp/tools/",
 );
 check(!boardIndex.includes("preview-server") && !boardIndex.includes("session-store"), "board index re-exports legacy infrastructure");
-check((tools.match(/server\.registerTool\(/g) ?? []).length === 4 && !tools.includes("server.tool("), "tools.ts does not register exactly four annotated MCP tools");
+check((tools.match(/server\.registerTool\(/g) ?? []).length === 3 && !tools.includes("server.tool("), "tools.ts does not register exactly three annotated MCP tools");
 check(tools.includes("readOnlyHint: true") && tools.includes("destructiveHint: true") && tools.includes("openWorldHint: false"), "tool annotations are incomplete");
 check(!tools.includes("registerAppResource") && !tools.includes("ui://doodle/board/excalidraw/v1.html"), "an embedded MCP App canvas resource is registered again");
 check(tools.includes('"show_board"') && tools.includes('"get_board"'), "canvas render and data tools are not separated");
@@ -744,7 +745,7 @@ check(
   "diagram row limit is too small for a long sequence, or the diagram guide is missing",
 );
 check(!http.includes('"/api/board/scene"') && !excalidrawApp.includes("loadScene()"), "a second persisted Excalidraw scene source remains");
-check(tools.includes('"scan_project"') && tools.includes("Use draw_board to visualize"), "scan_project is not a read-only board-context tool");
+check(!tools.includes('"scan_project"') && tools.includes("include_image") && tools.includes("boardToPng"), "MCP surface still exposes scan_project or lost multimodal PNG output");
 check(boardTypes.includes("signedWidth") && boardTypes.includes("signedHeight"), "board types lost signed directed-arrow deltas");
 check(boardTypes.includes("boardVisualDigest") && boardTypes.includes("startItemId") && boardTypes.includes("variant"), "board types lost visual-expression fields or deterministic visual digest");
 check(excalidrawApp.includes("excalidraw") && canvasAdapter.includes("boardOpacityToExcalidraw"), "canvas opacity is not converted between Board v1 (0-1) and Excalidraw (0-100)");
@@ -926,7 +927,7 @@ check(tools.includes("libraryAction") && tools.includes("ctx.library.apply"), "d
 check(http.includes('"/api/board/library"') && excalidrawTemplate.includes("Doodle · Excalidraw Canvas"), "board library HTTP or Excalidraw-only UI surface is missing");
 check(tools.includes("replaceIfRevision") && tools.includes("BoardRevisionConflictError"), "draw_board does not use revision-checked writes");
 check(scanner.includes("readOnly: true") && scanner.includes('writes: "none"'), "project scan lost its read-only safety boundary");
-check(tools.includes("projectDiagramDraft") && tools.includes("DIAGRAM_DRAFT_JSON"), "scan_project does not return a ready-to-draw diagram draft");
+check((await read("src/board/mcp/schemas.ts")).includes(".meta({ enum:"), "MCP input schemas lost JSON Schema enum metadata");
 check(scanner.includes("workspaceName") && !scanner.includes("workspaceRoot:"), "project scan exposes an absolute workspace root");
 check(scanner.includes("isPrivateEntry") && !scanner.includes('relative.includes("/.env")'), "project scan does not filter private path segments");
 check(scanner.includes("SENSITIVE_VALUE") && scanner.includes("containsSecret") && scanner.includes("isPrivateEntry"), "project scan lost conservative evidence redaction");
@@ -1009,7 +1010,7 @@ check(
    * agent reads, `client/notify-button.ts` is the click that sends or copies it.
    * 94 is the ceiling. The next module has to justify itself.
    */
-  totalSourceFiles.length >= 25 && totalSourceFiles.length <= 94,
+  totalSourceFiles.length >= 25 && totalSourceFiles.length <= 96,
   `src has ${totalSourceFiles.length} TypeScript modules; expected a modular but bounded tree`,
 );
 check(

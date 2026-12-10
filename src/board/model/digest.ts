@@ -6,6 +6,7 @@
  * identical boards always digest identically.
  */
 
+import { analyzeStrokeTargets } from "./spatial.js";
 import type { SimpleBoard } from "./types.js";
 
 function shortDigestText(text: string, limit = 60): string {
@@ -47,6 +48,22 @@ export function boardVisualDigest(board: SimpleBoard): Record<string, unknown> {
     id: item.id,
     label: shortDigestText(item.title || item.text || item.type, 60),
   }));
+  const strokes = board.items.filter((item) => item.type === "stroke");
+  const freehandAnnotations = strokes.slice(0, 20).map((stroke) => {
+    const analysis = analyzeStrokeTargets(stroke, board.items);
+    return {
+      id: stroke.id,
+      gesture: analysis.gesture,
+      bounds: analysis.bounds,
+      targets: analysis.targetIds.map((targetId) => {
+        const target = byId.get(targetId);
+        return {
+          id: targetId,
+          label: target ? shortDigestText(target.title || target.text || target.type, 50) : targetId,
+        };
+      }),
+    };
+  });
   return {
     version: 1,
     itemCount: board.items.length,
@@ -54,7 +71,8 @@ export function boardVisualDigest(board: SimpleBoard): Record<string, unknown> {
     groups,
     connections,
     focus,
-    freehandCount: board.items.filter((item) => item.type === "stroke").length,
+    freehandCount: strokes.length,
+    ...(freehandAnnotations.length ? { freehandAnnotations } : {}),
     imageCount: board.items.filter((item) => item.type === "image").length,
     note: "Deterministic visual summary derived from final board objects; not an operation log or project-write authority.",
   };

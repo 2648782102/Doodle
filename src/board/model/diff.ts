@@ -68,6 +68,7 @@ export function diffBoardItems(previous: BoardItem[], next: BoardItem[]): BoardI
     const whole = patch as Partial<BoardItemInput>;
     if (old.title && whole.title === undefined) whole.title = "";
     if (old.groupId && whole.groupId === undefined) whole.groupId = "";
+    if (old.groupIds && whole.groupIds === undefined) whole.groupIds = [];
     if (old.variant && whole.variant === undefined) whole.variant = "" as never;
     if (old.startItemId && whole.startItemId === undefined) whole.startItemId = "";
     if (old.endItemId && whole.endItemId === undefined) whole.endItemId = "";

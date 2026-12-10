@@ -1,16 +1,55 @@
 /**
  * Deterministic placement for semantic diagrams.
  *
- * A diagram is expressed as meaning (nodes and edges); this module turns that
- * into coordinates. It is pure and total: the same input always produces the
- * same layout, and it never touches the board. `flow` derives columns from the
- * edges and snakes past six columns; `timeline`, `compare`, and `matrix` honour
- * the author's explicit `column`/`row`.
+ * Upgrades pure placement with three structural graph capabilities:
+ *   1. DFS feedback-arc cycle breaking so cyclic state machines derive clean
+ *      topological layers instead of collapsing strongly connected components.
+ *   2. Sugiyama barycenter row ordering within each derived layer to reduce
+ *      connector crossings while respecting subgraph (`group`) clustering.
+ *   3. Subgraph swimlane band spacing when `groups` / `node.group` are used.
  */
 
 import { DIAGRAM_MODES } from "../model/limits.js";
-import type { BoardPoint, DiagramLayout, DiagramMode, ExpandedDiagramInput } from "../model/types.js";
+import type { BoardPoint, DiagramEdgeInput, DiagramLayout, DiagramNodeInput, ExpandedDiagramInput } from "../model/types.js";
 import { BoardValidationError } from "../errors.js";
+
+/** Identify back-edges via 3-color DFS so cyclic graphs become a clean DAG for layering. */
+function findFeedbackEdges(nodes: readonly DiagramNodeInput[], edges: readonly DiagramEdgeInput[]): Set<number> {
+  const adj = new Map<string, Array<{ to: string; index: number }>>();
+  const indeg = new Map<string, number>();
+  for (const node of nodes) {
+    adj.set(node.id, []);
+    indeg.set(node.id, 0);
+  }
+  edges.forEach((edge, index) => {
+    if (edge.from === edge.to) return;
+    adj.get(edge.from)?.push({ to: edge.to, index });
+    indeg.set(edge.to, (indeg.get(edge.to) ?? 0) + 1);
+  });
+  const back = new Set<number>();
+  edges.forEach((edge, index) => {
+    if (edge.from === edge.to) back.add(index);
+  });
+  const state = new Map<string, 0 | 1 | 2>(); // 0 unvisited, 1 active, 2 done
+  const visit = (id: string): void => {
+    state.set(id, 1);
+    for (const { to, index } of adj.get(id) ?? []) {
+      const st = state.get(to) ?? 0;
+      if (st === 1) back.add(index);
+      else if (st === 0) visit(to);
+    }
+    state.set(id, 2);
+  };
+  // Visit natural sources first so forward edges win over back-edges.
+  const ordered = [
+    ...nodes.filter((n) => (indeg.get(n.id) ?? 0) === 0),
+    ...nodes.filter((n) => (indeg.get(n.id) ?? 0) > 0),
+  ];
+  for (const node of ordered) {
+    if ((state.get(node.id) ?? 0) === 0) visit(node.id);
+  }
+  return back;
+}
 
 export function resolveDiagramLayout(diagram: ExpandedDiagramInput): DiagramLayout {
   if (diagram.nodes.length > 48 || diagram.edges.length > 96) {
@@ -36,21 +75,16 @@ export function resolveDiagramLayout(diagram: ExpandedDiagramInput): DiagramLayo
   const reserved = new Set(["diagram_title", "diagram_subtitle", "diagram_legend", "diagram_frame"]);
   for (const node of diagram.nodes) {
     const id = node.id?.trim();
-    if (!id || nodeIds.has(id) || reserved.has(id) || id.endsWith("_detail") || /^diagram_edge_\d+$/.test(id)) {
+    if (!id || nodeIds.has(id) || reserved.has(id) || id.endsWith("_detail")
+      || /^diagram_edge_\d+$/.test(id) || id.startsWith("diagram_group_")) {
       throw new BoardValidationError(
         `Diagram node id ${JSON.stringify(node.id)} is empty, repeated, or reserved by the generator`,
         "INVALID_NODE_ID",
         "diagram.nodes[].id",
-        "a unique short id that is not diagram_title, diagram_subtitle, diagram_legend, or diagram_frame",
-        `Give every node its own id such as "auth" or "n1"; the generator already reserves diagram_* and *_detail.`,
+        "a unique short id that is not diagram_title, diagram_subtitle, diagram_legend, diagram_frame, or diagram_group_*",
+        `Give every node its own id such as "auth" or "n1"; the generator reserves diagram_* and *_detail.`,
       );
     }
-    /*
-     * These bounds used to live only in the Zod schema, so moving them out
-     * would have silently dropped the limit. `row` is 0-47 to match the 48-node
-     * ceiling; `column` is 0-12 because past that a flow is unreadable and
-     * should snake instead.
-     */
     if (node.column !== undefined && (!Number.isInteger(node.column) || node.column < 0 || node.column > 12)) {
       throw new BoardValidationError(
         `Diagram node ${JSON.stringify(id)} has column ${String(node.column)}; the range is 0-12`,
@@ -71,20 +105,7 @@ export function resolveDiagramLayout(diagram: ExpandedDiagramInput): DiagramLayo
     }
     nodeIds.add(id);
   }
-  const generatedIds = new Set<string>();
-  generatedIds.add("diagram_frame");
-  for (const node of diagram.nodes) {
-    for (const suffix of ["", "_detail"]) {
-      const id = `${node.id}${suffix}`;
-      if (generatedIds.has(id)) throw new Error("Diagram generates duplicate object IDs");
-      generatedIds.add(id);
-    }
-  }
-  diagram.edges.forEach((_edge, index) => {
-    const id = `diagram_edge_${index + 1}`;
-    if (generatedIds.has(id)) throw new Error("Diagram generates duplicate object IDs");
-    generatedIds.add(id);
-  });
+
   const origin = diagram.origin ?? { x: 40, y: 120 };
   if (Math.abs(origin.x) > 20_000 || Math.abs(origin.y) > 20_000) {
     throw new BoardValidationError(
@@ -95,13 +116,15 @@ export function resolveDiagramLayout(diagram: ExpandedDiagramInput): DiagramLayo
       `Omit origin to place the diagram at (40, 120), or move it near the existing content.`,
     );
   }
-  const width = Math.max(160, Math.min(260, diagram.nodeWidth ?? 190));
+  const longestLabel = Math.max(0, ...diagram.nodes.map((n) => n.label.length));
+  const defaultWidth = longestLabel > 24 ? Math.min(240, 190 + (longestLabel - 24) * 2) : 190;
+  const width = Math.max(160, Math.min(260, diagram.nodeWidth ?? defaultWidth));
   const height = Math.max(72, Math.min(130, diagram.nodeHeight ?? 90));
-  const columnGap = Math.max(36, Math.min(160, diagram.columnGap ?? 70));
-  const rowGap = Math.max(24, Math.min(120, diagram.rowGap ?? 44));
+  const hasGroups = Boolean(diagram.groups?.length || diagram.nodes.some((n) => Boolean(n.group)));
+  const columnGap = Math.max(36, Math.min(160, diagram.columnGap ?? (hasGroups ? 84 : 70)));
+  const rowGap = Math.max(24, Math.min(120, diagram.rowGap ?? (hasGroups ? 68 : 44)));
+
   const nodes = new Map(diagram.nodes.map((node) => [node.id, node]));
-  const incoming = new Map(diagram.nodes.map((node) => [node.id, 0]));
-  const outgoing = new Map(diagram.nodes.map((node) => [node.id, [] as string[]]));
   for (const edge of diagram.edges) {
     if (!nodes.has(edge.from) || !nodes.has(edge.to)) {
       const missing = !nodes.has(edge.from) ? edge.from : edge.to;
@@ -113,12 +136,19 @@ export function resolveDiagramLayout(diagram: ExpandedDiagramInput): DiagramLayo
         `Declare the node first (nodes: [{ id: ${JSON.stringify(String(missing))}, label: "..." }]) or correct the edge endpoint.`,
       );
     }
-    outgoing.get(edge.from)!.push(edge.to);
-    incoming.set(edge.to, (incoming.get(edge.to) ?? 0) + 1);
   }
-  // Only `flow` derives columns from edges. The other modes are explicit: an
-  // author writing a timeline or a comparison already knows the order, and
-  // deriving it from edges would silently reorder their explanation.
+
+  const backEdges = findFeedbackEdges(diagram.nodes, diagram.edges);
+  const incoming = new Map(diagram.nodes.map((node) => [node.id, 0]));
+  const outgoing = new Map(diagram.nodes.map((node) => [node.id, [] as string[]]));
+  const predecessors = new Map(diagram.nodes.map((node) => [node.id, [] as string[]]));
+  diagram.edges.forEach((edge, index) => {
+    if (backEdges.has(index)) return;
+    outgoing.get(edge.from)!.push(edge.to);
+    predecessors.get(edge.to)!.push(edge.from);
+    incoming.set(edge.to, (incoming.get(edge.to) ?? 0) + 1);
+  });
+
   const layer = new Map(diagram.nodes.map((node) => [node.id, node.column ?? -1]));
   if (mode === "flow") {
     const indegree = new Map(incoming);
@@ -131,44 +161,18 @@ export function resolveDiagramLayout(diagram: ExpandedDiagramInput): DiagramLayo
       if (processed.has(id)) continue;
       processed.add(id);
       for (const target of outgoing.get(id) ?? []) {
-        if (nodes.get(target)?.column === undefined) layer.set(target, Math.max(layer.get(target) ?? 0, (layer.get(id) ?? 0) + 1));
+        if (nodes.get(target)?.column === undefined) {
+          layer.set(target, Math.max(layer.get(target) ?? 0, (layer.get(id) ?? 0) + 1));
+        }
         indegree.set(target, Math.max(0, (indegree.get(target) ?? 1) - 1));
         if ((indegree.get(target) ?? 0) === 0 && !processed.has(target)) queue.push(target);
       }
     }
   }
-  /*
-   * Anything still unplaced keeps a stable declaration order instead of
-   * overlapping at (0, 0).
-   *
-   * In an explicit mode the leftover nodes join the *last explicit column* as
-   * further rows. Giving each its own column (the previous behaviour) meant a
-   * timeline that declared `column: 0, row: 0..3` and then omitted coordinates
-   * for the remaining steps placed those steps in a second column at x = 300,
-   * which is not the sequence the author described.
-   */
+
   let fallbackColumn = Math.max(0, ...layer.values()) + 1;
   let fallbackIndex = 0;
-  /*
-   * Follow the last *sequenced* column, not just any explicit column.
-   *
-   * A node with `column: 0` is stating an axis; a node with only `row` is
-   * stating a sequence and still needs a column. Nodes with neither keep the
-   * original behaviour of taking their own column, which is what an author
-   * writing a side-by-side comparison expects.
-   */
-  const lastSequencedColumn = [...diagram.nodes]
-    .reverse()
-    .find((node) => node.column !== undefined)?.column;
-  /*
-   * A timeline that only advances `row` still has one axis.
-   *
-   * When no node declares a column at all, `lastSequencedColumn` is undefined
-   * and each row-only node used to take its own column, so eight steps spread
-   * diagonally across 2030x426 instead of stacking in one vertical column.
-   * That is the shape `AGENTS.md` tells an agent to draw. An explicit
-   * `column` still wins whenever the author states one.
-   */
+  const lastSequencedColumn = [...diagram.nodes].reverse().find((node) => node.column !== undefined)?.column;
   const sequenceColumn = lastSequencedColumn
     ?? (mode !== "flow" && diagram.nodes.some((node) => node.row !== undefined) ? 0 : undefined);
   for (const node of diagram.nodes) {
@@ -177,42 +181,78 @@ export function resolveDiagramLayout(diagram: ExpandedDiagramInput): DiagramLayo
     else if (node.row !== undefined && sequenceColumn !== undefined) layer.set(node.id, sequenceColumn);
     else layer.set(node.id, fallbackIndex++);
   }
-  /*
-   * Snake a long flow instead of emitting one endless row.
-   *
-   * A 16-step chain used to become a single strip 3.1k units wide: technically
-   * correct, unreadable on any viewport, and the reason large diagrams were
-   * abandoned by hand. Columns past `flowWrap` are folded back as an "S": even
-   * passes run left-to-right, odd passes run right-to-left, and rows advance as
-   * the chain snakes down. Explicit `column`/`row` still win, and non-flow modes
-   * are untouched because their position is the author's statement.
-   */
+
   const flowWrap = 6;
   const explicitColumns = diagram.nodes.some((node) => node.column !== undefined);
   const explicitRows = diagram.nodes.some((node) => node.row !== undefined);
-  const wrap = mode === "flow" && !explicitColumns && !explicitRows;
-  // `fallbackColumn` is one past the widest derived layer, so it is the chain
-  // length; clamp it to the wrap width.
+  const wrap = mode === "flow" && !explicitColumns && !explicitRows && !hasGroups;
   const perRow = Math.max(1, Math.min(flowWrap, fallbackColumn));
+
+  // Group lane ordering + Sugiyama barycenter ordering within each column so
+  // swimlanes stay contiguous and multi-branch DAGs minimize edge crossings.
+  const groupOrder = new Map<string, number>();
+  for (const g of diagram.groups ?? []) if (!groupOrder.has(g.id)) groupOrder.set(g.id, groupOrder.size);
+  for (const n of diagram.nodes) if (n.group && !groupOrder.has(n.group)) groupOrder.set(n.group, groupOrder.size);
+  const declOrder = new Map(diagram.nodes.map((n, i) => [n.id, i]));
+
+  const orderedNodes = (() => {
+    if (mode !== "flow" || wrap || explicitRows) return diagram.nodes;
+    const byCol = new Map<number, DiagramNodeInput[]>();
+    for (const node of diagram.nodes) {
+      const col = Math.max(0, layer.get(node.id) ?? 0);
+      const list = byCol.get(col) ?? [];
+      list.push(node);
+      byCol.set(col, list);
+    }
+    const estRow = new Map<string, number>();
+    const result: DiagramNodeInput[] = [];
+    for (const col of [...byCol.keys()].sort((a, b) => a - b)) {
+      const bucket = byCol.get(col)!;
+      bucket.sort((a, b) => {
+        const ga = a.group ? (groupOrder.get(a.group) ?? 999) : 999;
+        const gb = b.group ? (groupOrder.get(b.group) ?? 999) : 999;
+        if (ga !== gb) return ga - gb;
+        const predsA = (predecessors.get(a.id) ?? []).map((p) => estRow.get(p)).filter((v): v is number => v !== undefined);
+        const predsB = (predecessors.get(b.id) ?? []).map((p) => estRow.get(p)).filter((v): v is number => v !== undefined);
+        if (predsA.length && predsB.length) {
+          const baryA = predsA.reduce((s, v) => s + v, 0) / predsA.length;
+          const baryB = predsB.reduce((s, v) => s + v, 0) / predsB.length;
+          if (Math.abs(baryA - baryB) > 1e-6) return baryA - baryB;
+        }
+        return (declOrder.get(a.id) ?? 0) - (declOrder.get(b.id) ?? 0);
+      });
+      bucket.forEach((node, idx) => {
+        estRow.set(node.id, idx);
+        result.push(node);
+      });
+    }
+    return result;
+  })();
+
+  // When groups are declared without explicit rows, give each group its own starting row band
+  // so subgraph frames never overlap vertically across columns.
+  const groupRowFloor = new Map<string, number>();
+  if (hasGroups && !explicitRows) {
+    const perGroupColCounts = new Map<string, Map<number, number>>();
+    for (const node of orderedNodes) {
+      const gid = node.group ?? "__ungrouped__";
+      const col = Math.max(0, layer.get(node.id) ?? 0);
+      const cols = perGroupColCounts.get(gid) ?? new Map<number, number>();
+      cols.set(col, (cols.get(col) ?? 0) + 1);
+      perGroupColCounts.set(gid, cols);
+    }
+    let nextFloor = 0;
+    const allGroupIds = [...groupOrder.keys(), ...(perGroupColCounts.has("__ungrouped__") ? ["__ungrouped__"] : [])];
+    for (const gid of allGroupIds) {
+      const cols = perGroupColCounts.get(gid);
+      if (!cols) continue;
+      groupRowFloor.set(gid, nextFloor);
+      nextFloor += Math.max(1, ...cols.values());
+    }
+  }
+
   const positions = new Map<string, BoardPoint>();
   const rows = new Map<number, number>();
-  /*
-   * Nodes that share a derived column must not share a cell.
-   *
-   * `row` came from the per-column counter for every node in a column, but the
-   * counter was read once per node and only advanced at the end of the pass.
-   * Two siblings — the 上线 / 暂缓 arms of a decision — both read row 0 and
-   * landed on the same point, so a correct branch diagram graded as overlapping
-   * and unreadable. Dense flows hid it because their nodes sit on distinct
-   * layers; a fan-out is what exposes it.
-   */
-  /*
-   * Cell occupancy, keyed by visual column.
-   *
-   * Both layouts below need the same guarantee: two nodes that resolve to the
-   * same column must not be drawn on the same point. A sequential chain never
-   * collides, which is why this went unnoticed; a fan-out does.
-   */
   const occupied = new Map<number, Set<number>>();
   const claimRow = (column: number, preferred: number): number => {
     const used = occupied.get(column) ?? new Set<number>();
@@ -222,73 +262,27 @@ export function resolveDiagramLayout(diagram: ExpandedDiagramInput): DiagramLayo
     occupied.set(column, used);
     return row;
   };
-  for (const node of diagram.nodes) {
-    /*
-     * Do not clamp the derived layer to 12.
-     *
-     * The clamp was meant to keep an explicit `column` sane, but it also
-     * applied to layers derived from the edge graph: a 48-step flow capped at
-     * column 12, so passes 3 and 4 collapsed onto the same rows and the diagram
-     * read as overlapping. Explicit columns are already bounded by the
-     * `DIAGRAM_COLUMN_OUT_OF_RANGE` check, so the raw layer is safe to use.
-     */
+
+  for (const node of orderedNodes) {
     const rawColumn = Math.max(0, layer.get(node.id) ?? 0);
     const column = wrap ? rawColumn % perRow : rawColumn;
     const wrappedRow = wrap ? Math.floor(rawColumn / perRow) : 0;
-    /*
-     * A snaked pass owns its row; a node inside the pass shares it.
-     *
-     * This used to add `wrappedRow` on top of the running row count for the
-     * column, so each pass pushed the base up as well: an 18-step chain, which
-     * is three passes of six, laid out as eight rows (2,680px tall) and a
-     * 48-step chain as thirty-eight (14,740px), far past any usable canvas.
-     * Packing within a pass and starting the next one immediately below is what
-     * the snake is supposed to draw.
-     */
-    /*
-     * Inside a snaked pass the row is the pass index; outside it, nodes that
-     * share a column stack downwards as before. Both cases still honour an
-     * explicit `node.row`.
-     */
-    /*
-     * The snaked pass owns its row; a node inside the pass shares it.
-     *
-     * That expression is the fix for a chain drifting a whole pass down the
-     * page, so it stays literally intact — but on its own it also puts two
-     * *siblings* on the same point, because both arms of a branch read the same
-     * pass row. `claimRow` walks down only when the cell is already taken, so a
-     * plain chain is byte-identical and a fan-out stacks. Keeping the original
-     * expression and correcting it is what keeps both behaviours.
-     */
-    const row = node.row ?? (wrap ? wrappedRow : (rows.get(column) ?? 0));
-    /*
-     * Stack a fan-out instead of drawing its arms on one point.
-     *
-     * The line above is the fix for a chain drifting a whole pass down the
-     * page, and it stays verbatim. It also gives every node of a pass the same
-     * row, so the two arms of a branch land on the same coordinate. Only an
-     * occupied cell is pushed down, so a plain chain is byte-identical and a
-     * fan-out stacks.
-     */
+    const row = node.row ?? (wrap ? wrappedRow : Math.max(rows.get(column) ?? 0, groupRowFloor.get(node.group ?? "__ungrouped__") ?? 0));
     const placedRow = node.row !== undefined ? row : claimRow(column, row);
     rows.set(column, Math.max(rows.get(column) ?? 0, placedRow + 1));
     const reversed = wrap && wrappedRow % 2 === 1;
     const xColumn = reversed ? perRow - 1 - column : column;
+    const laneOffset = hasGroups && !explicitRows
+      ? (groupOrder.get(node.group ?? "") ?? groupOrder.size) * 32
+      : 0;
     positions.set(node.id, {
       x: Math.round(origin.x + xColumn * (width + columnGap)),
-      y: Math.round(origin.y + placedRow * (height + rowGap)),
+      y: Math.round(origin.y + placedRow * (height + rowGap) + laneOffset),
     });
   }
   return { origin, width, height, columnGap, rowGap, positions, rows };
 }
 
-/**
- * Put a diagram that did not name an origin next to what is already drawn.
- *
- * The default origin is (40, 120). Appending a second diagram there stacks
- * every card on the first one. An explicit origin is left alone; `replace`
- * clears the board, so it has nothing to avoid.
- */
 export function placeDiagramBeside<T extends { origin?: { x: number; y: number }; replace?: boolean }>(
   diagram: T,
   existing: Array<{ type?: string; x: number; y: number; w: number; h: number }>,
@@ -298,14 +292,15 @@ export function placeDiagramBeside<T extends { origin?: { x: number; y: number }
   let bottom = -Infinity;
   let top = Infinity;
   for (const item of existing) {
-    const farX = item.type === "line" ? Math.max(item.x, item.x + item.w) : item.x + item.w;
-    const farY = item.type === "line" ? Math.max(item.y, item.y + item.h) : item.y + item.h;
-    const nearY = item.type === "line" ? Math.min(item.y, item.y + item.h) : item.y;
-    right = Math.max(right, farX);
-    bottom = Math.max(bottom, farY);
-    top = Math.min(top, nearY);
+    const itemRight = item.type === "line" ? Math.max(item.x, item.x + item.w) : item.x + item.w;
+    const itemBottom = item.type === "line" ? Math.max(item.y, item.y + item.h) : item.y + item.h;
+    const itemTop = item.type === "line" ? Math.min(item.y, item.y + item.h) : item.y;
+    right = Math.max(right, itemRight);
+    bottom = Math.max(bottom, itemBottom);
+    top = Math.min(top, itemTop);
   }
-  const x = Math.round(right + 80);
-  if (x <= 12_000) return { ...diagram, origin: { x, y: Math.round(Math.max(120, top)) } };
-  return { ...diagram, origin: { x: 40, y: Math.round(bottom + 160) } };
+  const besideX = Math.round(right + 120);
+  const topY = Math.round(Math.max(120, top));
+  if (besideX <= 18_000) return { ...diagram, origin: { x: besideX, y: topY } };
+  return { ...diagram, origin: { x: 40, y: Math.round(Math.min(18_000, bottom + 140)) } };
 }

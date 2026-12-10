@@ -47,7 +47,6 @@ const toolsSource = (await Promise.all([
   read("src/board/mcp/tools/registerGetBoardTool.ts"),
   read("src/board/mcp/tools/registerShowBoardTool.ts"),
   read("src/board/mcp/tools/registerDrawBoardTool.ts"),
-  read("src/board/mcp/tools/registerScanProjectTool.ts"),
 ])).join("\n");
 const configSource = await read("src/infra/config.ts");
 const versionSource = await read("src/infra/version.ts");
@@ -96,7 +95,7 @@ check(!JSON.stringify(mcp).includes("${PLUGIN_DATA}"), "MCP env uses an unsuppor
 check(mcp.mcpServers.doodle?.env_vars?.includes("PLUGIN_DATA") === true, "MCP env does not allow PLUGIN_DATA");
 check(marketplace.plugins?.[0]?.name === "doodle", "marketplace does not expose doodle");
 check(marketplace.plugins?.[0]?.source?.path === "./.doodle-plugin/doodle", "marketplace does not point at the generated plugin package");
-check(skill.includes("get_board") && skill.includes("show_board") && skill.includes("draw_board") && skill.includes("scan_project"), "Doodle skill lacks the four-tool workflow");
+check(skill.includes("get_board") && skill.includes("show_board") && skill.includes("draw_board") && !skill.includes("scan_project"), "Doodle skill lacks the three-tool workflow");
 check(skill.includes("two-way board"), "Doodle skill lost the two-way product definition");
 check(skill.includes("FIRST_USE") && skill.includes("NEXT_STEPS") && skill.includes("打开 Doodle 画板"), "Doodle skill does not lead with the first-use path");
 check(skill.includes("draw_board.diagram") && skill.includes("architecture"), "Doodle skill does not describe semantic diagram authoring");
@@ -136,7 +135,7 @@ for (const [name, content, phrase] of [
 check(privacy.includes("Retention") && privacy.includes("User controls"), "privacy policy is missing retention or user controls");
 check(submissionScript.includes("doodle-${packageJson.version}.zip"), "submission ZIP does not use the package version");
 check(toolsSource.includes("READ_ONLY_LOCAL_ANNOTATIONS") && toolsSource.includes("BOARD_WRITE_ANNOTATIONS"), "tool annotations are missing");
-check((toolsSource.match(/server\.registerTool\(/g) ?? []).length === 4, "tools are not all registered through the annotated config API");
+check((toolsSource.match(/server\.registerTool\(/g) ?? []).length === 3, "tools are not all registered through the annotated config API");
 check(toolsSource.includes("libraryAction") && toolsSource.includes("ctx.library.apply"), "bundled tools lost board-library actions");
 check(toolsSource.includes("visualDigest: boardVisualDigest(board)") && toolsSource.includes("boardRecipes()"), "bundled tools lost AI visual language");
 check(httpSource.includes('"/api/board/library"') && excalidrawTemplate.includes("Doodle · Excalidraw Canvas"), "bundled board library HTTP or Excalidraw-only UI surface is missing");

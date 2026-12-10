@@ -18,9 +18,12 @@ import { stableStringify } from "../model/fingerprint.js";
  * item payload (1,850 of 6,514 bytes on a 25-object board) that no reader used.
  * Board-level `updatedAt` still tells the agent when anything last moved.
  */
-export type AgentBoardItem = Omit<BoardItem, "scene" | "createdAt" | "updatedAt"> & {
+export type AgentBoardItem = Omit<BoardItem, "scene" | "src" | "createdAt" | "updatedAt"> & {
   /** True when the persisted item carries Excalidraw fidelity the agent does not need. */
   canvasFidelity?: true;
+  /** True when an image item's base64 bytes are withheld from JSON (use include_image for multimodal blocks). */
+  hasImage?: true;
+  imageBytes?: number;
 };
 
 export interface AgentBoardView {
@@ -41,6 +44,7 @@ export interface AgentBoardSummary {
   itemCount: number;
   byType: Record<string, number>;
   byAuthor: Record<string, number>;
+  byCreator?: Record<string, number>;
   groups: string[];
   connections: Array<{ id: string; from: string | null; to: string | null }>;
   focus: string[];
@@ -57,8 +61,12 @@ export interface AgentBoardDelta {
 
 /** Fields the agent must see to draw and to reason about a board. */
 function agentItem(item: BoardItem): AgentBoardItem {
-  const { scene, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = item;
-  return scene ? { ...rest, canvasFidelity: true } : rest;
+  const { scene, src, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = item;
+  return {
+    ...rest,
+    ...(scene ? { canvasFidelity: true as const } : {}),
+    ...(src ? { hasImage: true as const, imageBytes: src.length } : {}),
+  };
 }
 
 function countBy(values: string[]): Record<string, number> {
@@ -82,12 +90,14 @@ function agentFingerprint(item: BoardItem): string {
 
 export function summarizeAgentBoard(board: SimpleBoard): AgentBoardSummary {
   const items = board.items;
+  const hasDualAuthorship = items.some((item) => item.createdBy && item.createdBy !== item.author);
   return {
     revision: board.revision,
     itemCount: items.length,
     byType: countBy(items.map((item) => item.type)),
     byAuthor: countBy(items.map((item) => item.author)),
-    groups: [...new Set(items.map((item) => item.groupId).filter((id): id is string => Boolean(id)))],
+    ...(hasDualAuthorship ? { byCreator: countBy(items.map((item) => item.createdBy ?? item.author)) } : {}),
+    groups: [...new Set(items.flatMap((item) => item.groupIds?.length ? item.groupIds : (item.groupId ? [item.groupId] : [])))],
     connections: items
       .filter((item) => item.startItemId || item.endItemId)
       .map((item) => ({ id: item.id, from: item.startItemId ?? null, to: item.endItemId ?? null })),
