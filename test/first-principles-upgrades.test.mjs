@@ -217,13 +217,22 @@ describe("Pillar 3: nested subgraphs, cyclic DAG feedback breaking, barycenter &
     // Cross-column and feedback edge labels are retained on the connectors themselves!
     expect(lines.map((l) => l.text)).toEqual(["verify", "dispatch", "commit", "失败重试", "直通查询"]);
 
-    // Same-row skip link routes around intermediate card via curve instead of slicing straight through.
+    // A same-row skip link routes around the intermediate card instead of slicing through it.
     const sameRowItems = diagramToBoardItems({
       nodes: [{ id: "a", label: "A" }, { id: "b", label: "B" }, { id: "c", label: "C" }],
       edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "a", to: "c", label: "skip" }],
     });
     const skipLine = sameRowItems.find((i) => i.type === "line" && i.startItemId === "a" && i.endItemId === "c");
-    expect(skipLine.shape).toBe("curve");
+    const middle = sameRowItems.find((i) => i.id === "b");
     expect(skipLine.text).toBe("skip");
+    expect(skipLine.route.length).toBeGreaterThan(2);
+    // Every waypoint clears the card it detours around, not just the endpoints.
+    for (const point of skipLine.route) {
+      const inside = point.x > middle.x && point.x < middle.x + middle.w
+        && point.y > middle.y && point.y < middle.y + middle.h;
+      expect(inside, `waypoint ${JSON.stringify(point)} cuts through the middle card`).toBe(false);
+    }
+    // The caption sits on a free stretch, not on the card the route detours around.
+    expect(skipLine.labelAt).toBeDefined();
   });
 });

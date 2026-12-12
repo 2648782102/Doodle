@@ -700,6 +700,14 @@ describe("human canvas contract", () => {
     });
     await page.waitForSelector("[data-ai-touch]", { timeout: 10_000 });
     await page.evaluate(() => document.querySelector(".excalidraw")?.focus());
+    /*
+     * Select-all is ⌘A on macOS and Ctrl+A everywhere else. Pressing Ctrl+A
+     * only meant nothing was selected on a Mac, the author chip never appeared,
+     * and the test burned its full timeout waiting for text that could not
+     * arrive — a red light hiding any real canvas regression behind it.
+     * Pressing both makes the gesture the same on either platform.
+     */
+    await page.keyboard.press("Meta+a");
     await page.keyboard.press("Control+a");
     await page.waitForFunction(() => {
       const text = document.querySelector("#doodleAuthorChip")?.textContent ?? "";

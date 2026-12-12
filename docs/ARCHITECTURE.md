@@ -25,6 +25,8 @@ src/
 │   ├── diagram/                ring 1 — deterministic diagram authoring
 │   │   ├── recipe.ts           expand high-level intent into nodes and edges
 │   │   ├── layout.ts           deterministic placement for flow/timeline/compare/matrix
+│   │   ├── orthogonal.ts       Hanan grid + A* obstacle-avoiding connector routing
+│   │   ├── routing.ts          per-edge routes and free caption spots
 │   │   └── generate.ts         materialise a diagram into Board v1 items
 │   ├── layout/arrange.ts       ring 1 — arrange existing objects, including architecture layers
 │   ├── canvas/                 ring 1 — Excalidraw projection, split by direction
@@ -76,9 +78,7 @@ src/
 ├── infra/
 │   ├── config.ts               PREVIEW_HOST / PREVIEW_PORT / OUTPUT_DIR / workspace
 │   ├── logger.ts               stderr-only logger
-│   ├── project-workspace.ts    plugin-safe workspace resolution
-│   ├── workspace.ts            DOODLE_WORKSPACE_ROOT resolution
-│   ├── version.ts              package version read
+│   ├── runtime.ts              package version read, package root, workspace resolution
 │   └── templates/
 │       ├── excalidraw.html     Excalidraw-only standalone and embedded canvas
 │       ├── excalidraw-app.tsx  canvas entrypoint wiring the React canvas

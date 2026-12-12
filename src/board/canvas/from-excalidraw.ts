@@ -13,7 +13,7 @@ import type {
   ExcalidrawLikeElement,
 } from "./types.js";
 import { MIN_STORED_SIZE } from "./types.js";
-import { arrowTargetAt, finite, lineWithinInset, normalizeLineGeometry, projectedVariant, round, splitText } from "./primitives.js";
+import { absoluteRoute, arrowTargetAt, finite, foldLineCaptions, isLineCaptionId, lineWithinInset, normalizeLineGeometry, projectedVariant, round, splitText } from "./primitives.js";
 import { boardItemsToExcalidrawSkeleton, boardToExcalidrawFiles } from "./to-excalidraw.js";
 import { stableItemFingerprint } from "../model/fingerprint.js";
 import { borderSubstitutes, chosenColor, textSubstitutes } from "./theme.js";
@@ -203,16 +203,14 @@ export function excalidrawElementsToBoardItems(
   const bySceneId = new Map(previousItems.flatMap((item) => item.scene?.element?.id
     ? [[String(item.scene.element.id), item] as [string, BoardItem]] : []));
   const byId = new Map(previousItems.map((item) => [item.id, item]));
-  const frameRole = (element: ExcalidrawLikeElement): boolean =>
-    (element.customData?.doodle as Record<string, unknown> | undefined)?.role === "frame";
+  const frameRole = (element: ExcalidrawLikeElement): boolean => (element.customData?.doodle as Record<string, unknown> | undefined)?.role === "frame";
   const visible = elements.filter((element) => !element.isDeleted
     && !(element.type === "text" && !element.containerId && !element.text?.trim())
     && !(element.type === "rectangle" && frameRole(element))
     && !isDegenerate(element));
   const frameElements = elements.filter((element) => !element.isDeleted && element.type === "rectangle" && frameRole(element));
-  const textByContainer = new Map(visible.filter((element) => element.type === "text" && element.containerId)
-    .map((element) => [String(element.containerId), element]));
-  const items = visible.filter((element) => !(element.type === "text" && element.containerId)).map((element) => {
+  const textByContainer = new Map(visible.filter((element) => element.type === "text" && element.containerId).map((element) => [String(element.containerId), element]));
+  const items = visible.filter((element) => !(element.type === "text" && (element.containerId || isLineCaptionId((element.customData?.doodle as Record<string, unknown> | undefined)?.id)))).map((element) => {
     const custom = element.customData?.doodle as Record<string, unknown> | undefined;
     const type = elementType(element);
     const bound = textByContainer.get(element.id);
@@ -301,6 +299,7 @@ export function excalidrawElementsToBoardItems(
       ...(lineShape ? { shape: lineShape } : {}),
       ...(type === "line" && element.startBinding?.elementId ? { startItemId: element.startBinding.elementId } : {}),
       ...(type === "line" && element.endBinding?.elementId ? { endItemId: element.endBinding.elementId } : {}),
+      ...(type === "line" && points.length > 2 ? { route: absoluteRoute(points, reportedX, finite(element.y)) } : {}),
       ...((Object.keys(itemStyle(element)).length || textColor)
         ? { style: { ...itemStyle(element), ...(textColor ? { textColor } : {}) } }
         : {}),
@@ -342,7 +341,8 @@ export function excalidrawElementsToBoardItems(
      */
     if (previous && sameItemApartFromTimestamp(previous, item)) item.updatedAt = previous.updatedAt;
     return item;
-  });
+  }).filter((item): item is BoardItem => Boolean(item));
+  foldLineCaptions(visible, items, (element) => itemText(element).text);
   /*
    * A dropped degenerate element can still be an arrow endpoint. Leaving the
    * binding behind fails the whole board on the connector check, so strip only

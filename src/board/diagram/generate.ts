@@ -10,11 +10,12 @@
 import {
   MAX_LINE_DELTA_X, MAX_LINE_DELTA_Y, MAX_SHAPE_HEIGHT, MAX_SHAPE_WIDTH, MIN_SHAPE_SIZE,
 } from "../model/limits.js";
-import type { BoardAuthor, BoardItem, BoardLineShape, ExpandedDiagramInput } from "../model/types.js";
+import type { BoardAuthor, BoardItem, ExpandedDiagramInput } from "../model/types.js";
 import { now } from "../model/clock.js";
 import { parseBoard } from "../model/validate.js";
 import { withComfortableInk } from "../model/predicates.js";
 import { resolveDiagramLayout } from "./layout.js";
+import { findLabelSpot, routeEdges } from "./routing.js";
 
 export const DIAGRAM_LABEL_LIMIT = 48;
 export const DIAGRAM_DETAIL_LIMIT = 80;
@@ -39,35 +40,6 @@ interface NodeBox {
   h: number;
 }
 
-/** True when the straight segment from `(x1,y1)` to `(x2,y2)` slices through an unrelated node card. */
-function segmentHitsObstacle(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  obstacles: readonly NodeBox[],
-  fromId: string,
-  toId: string,
-): boolean {
-  const minX = Math.min(x1, x2);
-  const maxX = Math.max(x1, x2);
-  const minY = Math.min(y1, y2);
-  const maxY = Math.max(y1, y2);
-  for (const box of obstacles) {
-    if (box.id === fromId || box.id === toId) continue;
-    if (box.x + box.w < minX + 4 || box.x > maxX - 4 || box.y + box.h < minY + 4 || box.y > maxY - 4) continue;
-    // Sample interior points along the segment for fast, exact card collision detection.
-    for (let step = 1; step <= 7; step += 1) {
-      const t = step / 8;
-      const px = x1 + (x2 - x1) * t;
-      const py = y1 + (y2 - y1) * t;
-      if (px >= box.x - 4 && px <= box.x + box.w + 4 && py >= box.y - 4 && py <= box.y + box.h + 4) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
 
 export function diagramToBoardItems(
   diagram: ExpandedDiagramInput,
@@ -175,6 +147,7 @@ export function diagramToBoardItems(
   }
 
   const obstacleBoxes: NodeBox[] = [];
+  const routeBoxes = new Map<string, { x: number; y: number; w: number; h: number }>();
   for (const node of diagram.nodes) {
     const position = positions.get(node.id)!;
     const safeGroupId = node.group?.trim().slice(0, 64) || undefined;
@@ -187,6 +160,7 @@ export function diagramToBoardItems(
       style: { fontSize: 15, textAlign: "center" },
     });
     obstacleBoxes.push({ id: node.id, x: position.x, y: position.y, w: width, h: height });
+    routeBoxes.set(node.id, { x: position.x, y: position.y, w: width, h: height });
     if (node.detail) items.push({
       ...base(`${node.id}_detail`), type: "text", x: position.x, y: position.y + height + 6, w: width, h: 24,
       text: node.detail.slice(0, DIAGRAM_DETAIL_LIMIT), color: "#ffffff",
@@ -195,52 +169,61 @@ export function diagramToBoardItems(
     });
   }
 
-  let edgeIndex = 0;
-  diagram.edges.forEach((edge) => {
-    const from = positions.get(edge.from)!;
-    const to = positions.get(edge.to)!;
-    const centerFrom = { x: from.x + width / 2, y: from.y + height / 2 };
-    const centerTo = { x: to.x + width / 2, y: to.y + height / 2 };
-    const dx = centerTo.x - centerFrom.x;
-    const dy = centerTo.y - centerFrom.y;
-    const horizontal = Math.abs(dx) >= Math.abs(dy);
-    let startX = horizontal ? (dx >= 0 ? from.x + width + 8 : from.x - 8) : centerFrom.x;
-    let startY = horizontal ? centerFrom.y : (dy >= 0 ? from.y + height + 8 : from.y - 8);
-    let endX = horizontal ? (dx >= 0 ? to.x - 8 : to.x + width + 8) : centerTo.x;
-    let endY = horizontal ? centerTo.y : (dy >= 0 ? to.y - 8 : to.y + height + 8);
-    let shape: BoardLineShape = horizontal ? "straight" : "orthogonal";
-
-    // Obstacle-avoiding detour: when a skip or feedback link would slice through
-    // an intermediate card on the same row, bow above (forward skip) or below
-    // (reverse feedback loop) using top/bottom anchors and a curved arc.
-    const blocked = segmentHitsObstacle(startX, startY, endX, endY, obstacleBoxes, edge.from, edge.to);
-    if (blocked && Math.abs(dy) < height * 0.6) {
-      const above = dx >= 0;
-      startX = centerFrom.x;
-      endX = centerTo.x;
-      startY = above ? from.y - 6 : from.y + height + 6;
-      endY = above ? to.y - 6 : to.y + height + 6;
-      shape = "curve";
-    } else if (blocked) {
-      shape = "orthogonal";
-    }
-
-    const deltaX = Math.max(-MAX_LINE_DELTA_X, Math.min(MAX_LINE_DELTA_X, Math.round(endX - startX)));
-    const deltaY = Math.max(-MAX_LINE_DELTA_Y, Math.min(MAX_LINE_DELTA_Y, Math.round(endY - startY)));
+  /*
+   * Rank by placed column, so `routeEdges` can tell a forward neighbour from a
+   * skip or a feedback link. The layout already decided the column order; the
+   * router only needs the relation, not the exact layer.
+   */
+  const distinctX = [...new Set([...positions.values()].map((position) => position.x))].sort((a, b) => a - b);
+  const ranks = new Map(diagram.nodes.map((node) => [node.id, Math.max(0, distinctX.indexOf(positions.get(node.id)!.x))]));
+  const routed = routeEdges(diagram.nodes, diagram.edges, routeBoxes, ranks);
+  const hiddenLabels: string[] = [];
+  routed.forEach((edge, index) => {
+    const points = edge.points;
+    const start = points[0] ?? { x: 0, y: 0 };
+    const end = points.at(-1) ?? start;
+    const deltaX = Math.max(-MAX_LINE_DELTA_X, Math.min(MAX_LINE_DELTA_X, Math.round(end.x - start.x)));
+    const deltaY = Math.max(-MAX_LINE_DELTA_Y, Math.min(MAX_LINE_DELTA_Y, Math.round(end.y - start.y)));
     if (deltaX === 0 && deltaY === 0) return;
-    edgeIndex += 1;
     items.push({
-      ...base(`diagram_edge_${edgeIndex}`), type: "line",
-      x: Math.round(startX), y: Math.round(startY), w: deltaX, h: deltaY,
-      // Retain edge labels on every routed connector instead of dropping cross-column labels.
-      text: edge.label ? edge.label.slice(0, 60) : "",
+      ...base(`diagram_edge_${index + 1}`), type: "line",
+      x: Math.round(start.x), y: Math.round(start.y), w: deltaX, h: deltaY,
+      text: edge.label ? edge.label.slice(0, 40) : "",
       color: "#64748b",
-      shape,
+      shape: edge.shape,
+      ...(points.length > 2 ? { route: points } : {}),
       startItemId: renames.get(edge.from) ?? edge.from,
       endItemId: renames.get(edge.to) ?? edge.to,
       z: 1,
     });
   });
+
+  /*
+   * A label whose anchor would land on a card stays in the legend. Drawing it
+   * on the line is only better when there is empty space for it; otherwise the
+   * text competes with a card caption and neither reads.
+   */
+  const paths = items.filter((item) => item.type === "line").map((item) => ({
+    item,
+    path: item.route ?? [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }],
+  }));
+  for (const item of items) {
+    if (item.type !== "line" || !item.text) continue;
+    const path = item.route ?? [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
+    const spot = findLabelSpot(
+      path,
+      item.text,
+      obstacleBoxes,
+      paths.filter((entry) => entry.item !== item).map((entry) => entry.path),
+      item.style?.fontSize ?? 15,
+    );
+    if (spot) {
+      item.labelAt = spot;
+      continue;
+    }
+    hiddenLabels.push(item.text);
+    item.text = "";
+  }
 
   const legendLabels = [...new Set(diagram.edges.map((edge) => edge.label?.trim()).filter(Boolean))].join(" · ");
   if (legendLabels) {

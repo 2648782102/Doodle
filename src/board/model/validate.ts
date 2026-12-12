@@ -19,7 +19,7 @@ import { resolveGeometry } from "./size.js";
 import { BoardValidationError } from "../errors.js";
 import {
   isAuthor, isEmphasis, isFiniteNumber, isImageSource, isLineShape, isPoint,
-  isRole, isVariant, isFillColor, normalizeScene, normalizeStyle,
+  isRole, isVariant, isFillColor, isRoutePoint, normalizeScene, normalizeStyle,
 } from "./predicates.js";
 
 /*
@@ -171,6 +171,47 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
       `Draw the connector as its own type: "line" item with startItemId / endItemId. The arrow follows the bound shapes.`,
     );
   }
+  /*
+   * `route` is the ordered waypoints of a connector. It is what lets the layout
+   * engine avoid the cards between two nodes instead of drawing one diagonal
+   * through them; a non-line object has nothing to route.
+   */
+  if (input.route !== undefined && input.type !== "line") {
+    throw new BoardValidationError(
+      "Only line items can carry a route",
+      "ROUTE_ON_NON_LINE",
+      "items[].route",
+      "a line item, or omit route",
+      `A route is the corner list of a connector. Draw it as type "line", or remove the field.`,
+    );
+  }
+  if (input.route !== undefined && (!Array.isArray(input.route) || input.route.length < 2 || input.route.length > MAX_STROKE_POINTS)) {
+    throw new BoardValidationError(
+      "Line route needs bounded points",
+      "ROUTE_POINTS_INVALID",
+      "items[].route",
+      `an array of 2-${MAX_STROKE_POINTS} absolute {x,y} points`,
+      `Omit route for a plain arrow, or send its corners from the start point to the arrowhead.`,
+    );
+  }
+  if (input.route !== undefined && !input.route.every(isRoutePoint)) {
+    throw new BoardValidationError(
+      "Line route has a point outside the canvas",
+      "ROUTE_POINTS_INVALID",
+      "items[].route",
+      `an array of 2-${MAX_STROKE_POINTS} absolute {x,y} points within +/-${MAX_COORDINATE}`,
+      `Send route as [{x: 40, y: 100}, {x: 220, y: 100}, ...] using absolute coordinates.`,
+    );
+  }
+  if (input.labelAt !== undefined && (input.type !== "line" || !isRoutePoint(input.labelAt))) {
+    throw new BoardValidationError(
+      "labelAt must be a finite point on a line",
+      "LABEL_AT_INVALID",
+      "items[].labelAt",
+      "a {x,y} point, only on a line",
+      `Omit labelAt to put the caption at the middle of the connector, or send a point on a free stretch of its route.`,
+    );
+  }
   if (input.type === "stroke") {
     if (!Array.isArray(input.points) || input.points.length < 2 || input.points.length > MAX_STROKE_POINTS) {
       throw new BoardValidationError(
@@ -250,6 +291,8 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
     ...(input.createdBy && input.createdBy !== author ? { createdBy: input.createdBy } : {}),
     ...(title ? { title } : {}),
     ...(input.type === "line" ? { shape: isLineShape(input.shape) ? input.shape : "straight" as BoardLineShape } : {}),
+    ...(input.type === "line" && input.route ? { route: input.route.map((point) => ({ x: point.x, y: point.y })) } : {}),
+    ...(input.type === "line" && input.labelAt ? { labelAt: { x: input.labelAt.x, y: input.labelAt.y } } : {}),
     ...(points ? { points } : {}),
     ...(input.src ? { src: input.src } : {}),
     // Validated above, so the value is kept verbatim.

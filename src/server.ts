@@ -10,7 +10,7 @@ import {
 } from "./board/index.js";
 import { ensureOutputDirWritable, loadRuntimeConfig } from "./infra/config.js";
 import { logger } from "./infra/logger.js";
-import { SERVER_VERSION } from "./infra/version.js";
+import { SERVER_VERSION } from "./infra/runtime.js";
 
 const TOOL_COUNT = 3;
 

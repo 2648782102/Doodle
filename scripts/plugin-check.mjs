@@ -49,7 +49,7 @@ const toolsSource = (await Promise.all([
   read("src/board/mcp/tools/registerDrawBoardTool.ts"),
 ])).join("\n");
 const configSource = await read("src/infra/config.ts");
-const versionSource = await read("src/infra/version.ts");
+const versionSource = await read("src/infra/runtime.ts");
 const indexSource = await read("src/index.ts");
 const instructions = await read("src/board/mcp/instructions.ts");
 const ci = await read(".github/workflows/ci.yml");
@@ -123,7 +123,7 @@ check(ci.includes("resolveDiagramLayout") && ci.includes("diagramToBoardItems"),
 check(ci.includes("BoardLibrary"), "CI does not verify the local board library");
 check(gitignore.includes(".doodle-plugin/") && gitignore.includes(".doodle-data/") && gitignore.includes("doodle-plugin-submission/"), "generated plugin output, plugin data, or submission ZIP is not ignored");
 check(packageJson.scripts["setup:codex"] === "node scripts/setup-codex.mjs" && instructions.includes("show_board") && manifest.name === "doodle", "plugin install path or show_board guidance is incomplete");
-check(await exists("src/infra/project-workspace.ts"), "plugin-safe workspace resolution is missing");
+check(await exists("src/infra/runtime.ts"), "plugin-safe workspace resolution is missing");
 for (const [name, content, phrase] of [
   ["PRIVACY.md", privacy, "Data categories"],
   ["SUPPORT.md", support, "GitHub Issue"],

@@ -57,6 +57,10 @@ export const itemInput = z.object({
   color: z.string().optional().describe("#rrggbb or transparent"),
   title: z.string().optional(),
   shape: z.string().meta({ enum: LINE_SHAPES }).optional(),
+  route: z.array(pointSchema).optional()
+    .describe("Line waypoints in absolute canvas coordinates, starting at the tail and ending at the arrowhead; omit for a two-point arrow"),
+  labelAt: pointSchema.optional()
+    .describe("Where the line's caption sits; omit to use the middle of the connector"),
   points: z.array(pointSchema).optional(),
   src: z.string().optional(),
   mime: z.string().meta({ enum: IMAGE_MIMES }).optional(),

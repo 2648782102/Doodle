@@ -133,8 +133,7 @@ const troubleshooting = await read("docs/TROUBLESHOOTING.md");
 const submission = await read("docs/SUBMISSION.md");
 const submissionScript = await read("scripts/build-submission.mjs");
 const config = await read("src/infra/config.ts");
-const projectWorkspace = await read("src/infra/project-workspace.ts");
-const version = await read("src/infra/version.ts");
+const runtime = await read("src/infra/runtime.ts");
 const setupScript = await read("scripts/setup-codex.mjs");
 const store = await read("src/board/state/store.ts");
 const stdioExample = JSON.parse(await read("examples/mcp-config/stdio.json"));
@@ -373,8 +372,8 @@ check(
   !/PREVIEW_PORT:\s*"[1-9]\d*"/.test(await read("examples/board-client.mjs")),
   "the board client example pins a preview port instead of asking the OS for a free one",
 );
-check(version.includes("__DOODLE_PLUGIN_VERSION__"), "bundled server cannot report the injected version");
-check(projectWorkspace.includes("CODEX_PROJECT_ROOT"), "plugin-safe workspace resolution is missing");
+check(runtime.includes("__DOODLE_PLUGIN_VERSION__"), "bundled server cannot report the injected version");
+check(runtime.includes("CODEX_PROJECT_ROOT"), "plugin-safe workspace resolution is missing");
 check(packageJson.name === "doodle-mcp", "npm package name is not doodle-mcp");
 check(packageJson.mcpName === serverJson.name && serverJson.name === "io.github.2648782102/doodle-mcp", "package.json mcpName and server.json name do not match");
 check(serverJson.version === packageJson.version && serverJson.packages?.[0]?.version === packageJson.version && serverJson.packages?.[0]?.identifier === packageJson.name, "server.json version or package identifier is out of sync with package.json");

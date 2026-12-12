@@ -55,6 +55,25 @@ export interface BoardItem {
   updatedAt: string;
   title?: string;
   shape?: BoardLineShape;
+  /**
+   * Absolute waypoints for a connector, in order, including both endpoints.
+   *
+   * A single `(x, y, w, h)` pair can express a straight arrow or let the canvas
+   * invent an elbow, but it cannot say "go down 40px, along this free gutter,
+   * then in". Without that, a routed diagram had to rely on a diagonal and the
+   * path cut through unrelated cards. Optional and only meaningful on `line`;
+   * absent means the old two-point behaviour, so existing boards stay valid.
+   */
+  route?: BoardPoint[];
+  /**
+   * Where a connector's caption sits, when the route's midpoint is occupied.
+   *
+   * Excalidraw paints a bound label at the midpoint of the whole path, and the
+   * midpoint of a detour is frequently a card. Storing the free spot lets the
+   * same caption render in a clear gutter in every surface; absent means "the
+   * midpoint", which keeps old boards byte-identical.
+   */
+  labelAt?: BoardPoint;
   points?: BoardPoint[];
   src?: string;
   mime?: string;
@@ -101,6 +120,8 @@ export interface BoardItemInput {
   createdBy?: BoardAuthor;
   title?: string;
   shape?: BoardLineShape;
+  route?: BoardPoint[];
+  labelAt?: BoardPoint;
   points?: BoardPoint[];
   src?: string;
   mime?: string;

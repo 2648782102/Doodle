@@ -165,7 +165,7 @@ export function boardCapabilities() {
     },
     emphasisMeaning: "focus marks the item the current exchange is about; use at most one per board unless the person asks otherwise.",
     layouts: ["grid", "row", "column", "timeline", "cluster", "architecture"],
-    connectors: ["startItemId", "endItemId"],
+    connectors: ["startItemId", "endItemId", "route", "labelAt"],
     recipes: ["flow", "compare", "cluster", "emphasis", "image-annotation", "architecture", "diagram"],
     diagramModes: ["flow", "timeline", "compare", "matrix"],
     diagramSubgraphs: true,

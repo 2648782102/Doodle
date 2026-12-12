@@ -338,3 +338,87 @@ export function arrowTargetAt(
   return best?.id;
 }
 
+/**
+ * Fold a connector's standalone caption back into the line it names.
+ *
+ * A caption with a stored `labelAt` is projected as its own text element so it
+ * can sit off the arrow's midpoint. Reading the canvas back must reunite them,
+ * or the caption would persist as a second standalone text and the connector
+ * would lose it on the next edit. The text element's centre becomes `labelAt`;
+ * its `fontSize` is kept because Excalidraw stores the size on the text, not on
+ * the arrow it belongs to.
+ */
+export function foldLineCaption(
+  line: BoardItem,
+  caption: { text: string; x: number; y: number; width: number; height: number; fontSize?: number },
+): void {
+  line.text = caption.text;
+  line.labelAt = { x: round(caption.x + caption.width / 2), y: round(caption.y + caption.height / 2) };
+  if (typeof caption.fontSize === "number") line.style = { ...line.style, fontSize: caption.fontSize };
+}
+/**
+ * A connector's live points as absolute Board v1 waypoints.
+ *
+ * Without this the first canvas edit rebuilt a routed arrow from its last point
+ * and silently straightened it, so the waypoints the layout engine computed
+ * disappeared. Two points stays implicit, which keeps old boards byte-identical.
+ */
+export function absoluteRoute(
+  points: ReadonlyArray<{ x: number; y: number }>,
+  originX: number,
+  originY: number,
+): Array<{ x: number; y: number }> {
+  return points.map((point) => ({ x: round(originX + point.x), y: round(originY + point.y) }));
+}
+/** A caption element's geometry as `foldLineCaption` wants it. */
+export function captionBox(element: {
+  x?: unknown; y?: unknown; width?: unknown; height?: unknown; fontSize?: unknown;
+}): { x: number; y: number; width: number; height: number; fontSize?: number } {
+  return {
+    x: finite(element.x), y: finite(element.y),
+    width: finite(element.width, 0), height: finite(element.height, 0),
+    ...(typeof element.fontSize === "number" ? { fontSize: element.fontSize } : {}),
+  };
+}
+/** True when a `customData.doodle.id` names a connector's standalone caption. */
+export function isLineCaptionId(id: unknown): boolean {
+  return typeof id === "string" && id.endsWith("_label");
+}
+
+/**
+ * Reunite every standalone connector caption with the line it names.
+ *
+ * A caption with a stored `labelAt` is projected as its own text element so it
+ * can sit off the arrow's midpoint; reading the canvas back must fold them
+ * together, or the caption would persist as a second standalone text.
+ */
+export function foldLineCaptions<T extends {
+  type?: unknown; customData?: unknown;
+  x?: unknown; y?: unknown; width?: unknown; height?: unknown; fontSize?: unknown;
+}>(
+  elements: readonly T[],
+  items: BoardItem[],
+  textOf: (element: T) => string,
+): void {
+  for (const element of elements) {
+    const id = (element.customData as { doodle?: { id?: unknown } } | undefined)?.doodle?.id;
+    if (element.type !== "text" || !isLineCaptionId(id)) continue;
+    const line = items.find((item) => item.id === String(id).replace(/_label$/, ""));
+    if (line?.type === "line") foldLineCaption(line, { text: textOf(element), ...captionBox(element) });
+  }
+}
+/**
+ * A Board v1 `route` as Excalidraw's local points.
+ *
+ * Two route sources exist and neither replaces the other: `scene.element.points`
+ * is a bend the person dragged (read by `routedLinePoints`, whose guards stay
+ * untouched), and `route` is the diagram generator's *declaration* of where the
+ * line should go. The person's drag is the later, more specific statement, so
+ * this only answers while nobody has touched the line.
+ */
+export function declaredLinePoints(item: BoardItem): Array<[number, number]> | undefined {
+  const declared = item.route ?? [];
+  return declared.length >= 2
+    ? declared.map((point) => [point.x - item.x, point.y - item.y] as [number, number])
+    : undefined;
+}

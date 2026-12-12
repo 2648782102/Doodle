@@ -6,7 +6,7 @@ import path from "node:path";
 import { WebSocketServer } from "ws";
 import type { AppConfig } from "../../infra/config.js";
 import { logger } from "../../infra/logger.js";
-import { SERVER_VERSION } from "../../infra/version.js";
+import { SERVER_VERSION } from "../../infra/runtime.js";
 import type { SimpleBoard } from "../types.js";
 
 import { BoardLibrary } from "../library.js";

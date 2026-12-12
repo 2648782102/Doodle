@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { loadConfig, loadRuntimeConfig } from "../dist/infra/config.js";
-import { projectWorkspace } from "../dist/infra/project-workspace.js";
+import { projectWorkspace } from "../dist/infra/runtime.js";
 
 const EXPECTED_TOOLS = ["get_board", "show_board", "draw_board"];
 const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-mcp-test-"));

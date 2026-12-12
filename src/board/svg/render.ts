@@ -67,11 +67,16 @@ function boundsOf(items: BoardItem[]): { x: number; y: number; w: number; h: num
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const item of items) {
-    // A line stores (x,y) plus signed deltas, so its extent is a rectangle too.
-    const left = item.type === "line" ? Math.min(item.x, item.x + item.w) : item.x;
-    const top = item.type === "line" ? Math.min(item.y, item.y + item.h) : item.y;
-    const right = item.type === "line" ? Math.max(item.x, item.x + item.w) : item.x + item.w;
-    const bottom = item.type === "line" ? Math.max(item.y, item.y + item.h) : item.y + item.h;
+    /*
+     * A routed line may leave its endpoint box: the detour around a card is the
+     * reason the waypoints exist. Measuring only x/y/w/h cropped that elbow out
+     * of the SVG even though the board held it.
+     */
+    const route = item.type === "line" ? item.route ?? [] : [];
+    const left = route.length ? Math.min(...route.map((point) => point.x)) : item.type === "line" ? Math.min(item.x, item.x + item.w) : item.x;
+    const top = route.length ? Math.min(...route.map((point) => point.y)) : item.type === "line" ? Math.min(item.y, item.y + item.h) : item.y;
+    const right = route.length ? Math.max(...route.map((point) => point.x)) : item.type === "line" ? Math.max(item.x, item.x + item.w) : item.x + item.w;
+    const bottom = route.length ? Math.max(...route.map((point) => point.y)) : item.type === "line" ? Math.max(item.y, item.y + item.h) : item.y + item.h;
     minX = Math.min(minX, left);
     minY = Math.min(minY, top);
     maxX = Math.max(maxX, right);
@@ -124,7 +129,12 @@ function renderItem(item: BoardItem): string {
       const x2 = item.x + item.w;
       const y2 = item.y + item.h;
       const shape = item.shape ?? "straight";
-      const d = shape === "curve"
+      const route = item.route ?? [];
+      const d = route.length >= 2
+        // Stored waypoints are the authority: they are the path the layout
+        // engine chose to avoid other cards.
+        ? `M ${route[0].x} ${route[0].y} ${route.slice(1).map((point) => `L ${point.x} ${point.y}`).join(" ")}`
+        : shape === "curve"
         // A quadratic bow, same control point the canvas uses.
         ? `M ${item.x} ${item.y} Q ${(item.x + x2) / 2 + (y2 - item.y) * 0.2} ${(item.y + y2) / 2 - (x2 - item.x) * 0.2} ${x2} ${y2}`
         : shape === "orthogonal"
@@ -135,6 +145,22 @@ function renderItem(item: BoardItem): string {
       const headPx = readableArrowHead(length);
       const mid = headPx / 2;
       const head = `<defs><marker id="${markerId}" markerUnits="userSpaceOnUse" markerWidth="${headPx}" markerHeight="${headPx}" refX="${headPx}" refY="${mid}" orient="auto"><path d="M0,0 L${headPx},${mid} L0,${headPx} z" fill="${stroke}"/></marker></defs>`;
+      /*
+       * A caption at a stored free spot is painted there, not at the path's
+       * bounding-box centre. The plate follows it so the arrow never runs
+       * through the glyphs.
+       */
+      if (item.text && item.labelAt) {
+        const spot = item.labelAt;
+        const caption = wrap(item.text, Math.max(6, Math.floor(item.w / 9 || 8)), 2);
+        const widest = Math.max(...caption.map((line) => [...line].reduce((sum, character) => sum + (/[\u3000-\u9fff\uff00-\uffef]/.test(character) ? fontSize : fontSize * 0.55), 0))) + 12;
+        const tall = caption.length * fontSize * 1.25 + 4;
+        const plate = `<rect x="${spot.x - widest / 2}" y="${spot.y - tall / 2}" width="${widest}" height="${tall}" rx="4" fill="#ffffff"/>`;
+        const glyphs = `<text x="${spot.x}" y="${spot.y}" font-family="${FONT_STACK}" font-size="${fontSize}" fill="${textColor}" text-anchor="middle" dominant-baseline="middle">${
+          caption.map((line, index) => `<tspan x="${spot.x}" dy="${index === 0 ? 0 : fontSize * 1.25}">${escapeXml(line)}</tspan>`).join("")
+        }</text>`;
+        return `${head}<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${style.strokeWidth ?? strokeWidth}" marker-end="url(#${markerId})"${opacityAttr}/>` + plate + glyphs;
+      }
       /*
        * A connector label sits on the line, so it needs a plate behind it.
        *

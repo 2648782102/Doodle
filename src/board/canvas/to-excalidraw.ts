@@ -13,6 +13,7 @@ import type {
   ExcalidrawSkeleton,
 } from "./types.js";
 import { MIN_STORED_SIZE } from "./types.js";
+import { declaredLinePoints } from "./primitives.js";
 import {
   boardOpacityToExcalidraw,
   inkOn,
@@ -173,14 +174,40 @@ function boundTextSkeleton(item: BoardItem, parent: ExcalidrawSkeleton, theme: C
   };
 }
 
+/**
+ * A connector caption at a stored `labelAt` as its own text skeleton.
+ *
+ * Excalidraw places a `label` at the midpoint of the arrow, and that midpoint
+ * is frequently a card — the whole reason `labelAt` exists. A separate text
+ * element is the only way to honour the stored position. `labelAt` is the
+ * caption's centre, and for centre-aligned text the skeleton's `x`/`y` *are*
+ * that centre.
+ */
+function captionSkeleton(item: BoardItem, theme: CanvasTheme): ExcalidrawSkeleton | undefined {
+  if (!item.text || !item.labelAt) return undefined;
+  const fontSize = item.style?.fontSize ?? 12;
+  return {
+    id: `${item.id}_label`, type: "text",
+    x: item.labelAt.x, y: item.labelAt.y,
+    width: Math.min(180, Math.max(36, item.text.length * fontSize * 0.62)), height: 20,
+    text: item.text, originalText: item.text,
+    fontSize, fontFamily: 3, textAlign: "center", verticalAlign: "middle",
+    strokeColor: styleFor(item, theme).strokeColor,
+    backgroundColor: "transparent", opacity: boardOpacityToExcalidraw(item.style?.opacity),
+    groupIds: [], customData: { doodle: { id: `${item.id}_label`, author: item.author, role: "label", z: (item.z ?? 1) + 1 } },
+  } as ExcalidrawSkeleton;
+}
+
 export function boardItemsToExcalidrawSkeleton(items: BoardItem[], theme: CanvasTheme = "light"): ExcalidrawSkeleton[] {
   return items.flatMap((item) => {
     const base = baseSkeleton(item, theme);
     if (item.type === "line") {
       const endX = item.w;
       const endY = item.h;
-      const routed = routedLinePoints(item);
+      const routed = routedLinePoints(item) ?? declaredLinePoints(item);
       base.points = routed ?? [[0, 0], [endX, endY]];
+      const caption = captionSkeleton(item, theme);
+      if (caption) return [base, caption];
       if (item.text) base.label = { text: item.text, fontSize: item.style?.fontSize ?? 14 };
       if (item.startItemId) base.start = { id: item.startItemId };
       if (item.endItemId) base.end = { id: item.endItemId };

@@ -20,7 +20,7 @@ import { assertBoardHeader } from "./board-shape.js";
 import { BoardValidationError } from "../errors.js";
 import {
   isAuthor, isEmphasis, isFillColor, isFiniteNumber, isImageSource, isLineShape,
-  isPoint, isRole, isVariant, normalizeScene, normalizeStyle,
+  isPoint, isRole, isRoutePoint, isVariant, normalizeScene, normalizeStyle,
 } from "./predicates.js";
 
 export function parseBoard(value: unknown): SimpleBoard {
@@ -276,6 +276,42 @@ export function parseBoard(value: unknown): SimpleBoard {
         `Draw the connector as its own type: "line" item with startItemId / endItemId.`,
       );
     }
+    if (candidate.route !== undefined && candidate.type !== "line") {
+      throw new BoardValidationError(
+        `Item ${index} has a route but is a ${candidate.type}`,
+        "ROUTE_ON_NON_LINE",
+        `${at}.route`,
+        "a line item, or omit route",
+        `A route is the ordered waypoints of a connector. Draw the connector as type "line", or remove the field.`,
+      );
+    }
+    if (candidate.route !== undefined && (!Array.isArray(candidate.route) || candidate.route.length < 2)) {
+      throw new BoardValidationError(
+        `Item ${index} has a route with ${Array.isArray(candidate.route) ? candidate.route.length : "no"} points`,
+        "ROUTE_POINTS_INVALID",
+        `${at}.route`,
+        "an array of at least two {x,y} points",
+        `Omit route for a plain two-point arrow, or send the corners of the path including both endpoints.`,
+      );
+    }
+    if (candidate.route !== undefined && !candidate.route.every(isRoutePoint)) {
+      throw new BoardValidationError(
+        `Item ${index} has a route point that is not finite`,
+        "ROUTE_POINTS_INVALID",
+        `${at}.route`,
+        "an array of at least two {x,y} points",
+        `Send route as absolute points: [{x: 40, y: 100}, {x: 220, y: 100}, ...].`,
+      );
+    }
+    if (candidate.labelAt !== undefined && (candidate.type !== "line" || !isRoutePoint(candidate.labelAt))) {
+      throw new BoardValidationError(
+        `Item ${index} has an invalid labelAt`,
+        "LABEL_AT_INVALID",
+        `${at}.labelAt`,
+        "a {x,y} point on a line",
+        `Omit labelAt or send a finite point on the connector's route.`,
+      );
+    }
     return {
       id: candidate.id,
       type: candidate.type as BoardItemType,
@@ -291,6 +327,8 @@ export function parseBoard(value: unknown): SimpleBoard {
       updatedAt: typeof candidate.updatedAt === "string" ? candidate.updatedAt : now(),
       ...(candidate.title ? { title: candidate.title } : {}),
       ...(candidate.shape ? { shape: candidate.shape } : {}),
+      ...(candidate.route ? { route: candidate.route.map((point) => ({ x: point.x, y: point.y })) } : {}),
+      ...(candidate.labelAt ? { labelAt: { x: candidate.labelAt.x, y: candidate.labelAt.y } } : {}),
       ...(candidate.points ? { points: candidate.points.map((point) => ({ x: point.x, y: point.y })) } : {}),
       ...(candidate.src ? { src: candidate.src } : {}),
       ...(candidate.mime ? { mime: candidate.mime } : {}),
