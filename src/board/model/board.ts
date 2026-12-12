@@ -133,10 +133,11 @@ function rejectTypeChange(existing: BoardItem, patch: Partial<BoardItemInput>, p
   }
 }
 
-/** Keep a stored scene copy on the same coordinates the item just moved to. */
-function syncSceneGeometry(item: BoardItem): BoardItem {
+/** Keep a stored scene copy on the same coordinates the item just moved to. A line keeps its dragged bends unless the endpoint moved. */
+function syncSceneGeometry(item: BoardItem, previous?: BoardItem): BoardItem {
   const element = item.scene?.element;
   if (!element) return item;
+  const endpointMoved = !previous || previous.x !== item.x || previous.y !== item.y || previous.w !== item.w || previous.h !== item.h;
   return {
     ...item,
     scene: {
@@ -147,7 +148,7 @@ function syncSceneGeometry(item: BoardItem): BoardItem {
         y: item.y,
         width: Math.abs(item.w),
         height: Math.abs(item.h),
-        ...(item.type === "line" ? { points: [[0, 0], [item.w, item.h]] } : {}),
+        ...(item.type === "line" && endpointMoved ? { points: [[0, 0], [item.w, item.h]] } : {}),
       },
     },
   };
@@ -198,7 +199,7 @@ export function updateBoardItem(
   const next = touchBoard({
     ...board,
     items: board.items.map((item) => item.id === id
-      ? syncSceneGeometry({ ...normalized, createdAt: existing.createdAt, updatedAt: timestamp })
+      ? syncSceneGeometry({ ...normalized, createdAt: existing.createdAt, updatedAt: timestamp }, existing)
       : item),
   });
   return followBoundArrows(board, next, new Set([id]));
@@ -292,7 +293,7 @@ export function updateBoardItems(
     const recolor = patchAuthor === "ai" && !options?.authorFromPatch && (patch.color !== undefined || patch.style?.textColor !== undefined);
     const normalized = recolor ? withComfortableInk(normalizeItem(merged)) : normalizeItem(merged);
     changed = true;
-    return syncSceneGeometry({ ...normalized, createdAt: item.createdAt, updatedAt: timestamp });
+    return syncSceneGeometry({ ...normalized, createdAt: item.createdAt, updatedAt: timestamp }, item);
   });
   if (!changed) return board;
   return followBoundArrows(board, touchBoard({ ...board, items }), new Set(updates.map((update) => update.id)));

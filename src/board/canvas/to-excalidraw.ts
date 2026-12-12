@@ -91,6 +91,13 @@ function baseSkeleton(item: BoardItem, theme: CanvasTheme): ExcalidrawSkeleton {
  * that moved the endpoint must win, or the arrow would keep a route to a place
  * it no longer ends.
  */
+/**
+ * A person's bent arrow, when the saved route still ends where the board says.
+ *
+ * `syncSceneGeometry` keeps these points through a text or colour patch and
+ * only resets them when the endpoint moves, so relabelling an arrow never
+ * flattens the bends someone dragged onto it.
+ */
 function routedLinePoints(item: BoardItem): Array<[number, number]> | undefined {
   const raw = item.scene?.element?.points;
   if (!Array.isArray(raw) || raw.length < 3 || raw.length > 64) return undefined;

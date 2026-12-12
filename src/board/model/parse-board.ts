@@ -285,12 +285,17 @@ export function parseBoard(value: unknown): SimpleBoard {
         `A route is the ordered waypoints of a connector. Draw the connector as type "line", or remove the field.`,
       );
     }
-    if (candidate.route !== undefined && (!Array.isArray(candidate.route) || candidate.route.length < 2)) {
+    /*
+     * Same bound as the write path. A persisted board above the limit must be
+     * rejected here too, or `parseBoard` would accept a route `normalizeItem`
+     * refuses and the two paths would disagree about what a board may hold.
+     */
+    if (candidate.route !== undefined && (!Array.isArray(candidate.route) || candidate.route.length < 2 || candidate.route.length > MAX_STROKE_POINTS)) {
       throw new BoardValidationError(
         `Item ${index} has a route with ${Array.isArray(candidate.route) ? candidate.route.length : "no"} points`,
         "ROUTE_POINTS_INVALID",
         `${at}.route`,
-        "an array of at least two {x,y} points",
+        `an array of 2-${MAX_STROKE_POINTS} {x,y} points`,
         `Omit route for a plain two-point arrow, or send the corners of the path including both endpoints.`,
       );
     }

@@ -145,6 +145,7 @@ export function boardCapabilities() {
       textLength: MAX_TEXT,
       titleLength: MAX_TITLE,
       strokePoints: MAX_STROKE_POINTS,
+      routePoints: MAX_STROKE_POINTS,
       imageBytes: MAX_IMAGE_SRC,
       lineDelta: { x: MAX_LINE_DELTA_X, y: MAX_LINE_DELTA_Y },
       diagram: { nodes: 48, edges: 96, column: 12, row: 48, labelLength: 48, detailLength: 80 },

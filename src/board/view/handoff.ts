@@ -91,6 +91,7 @@ export function handoffNextStep(handoff: BoardHandoff): string {
 const COMPARED_FIELDS: Array<keyof BoardItem> = [
   "type", "x", "y", "w", "h", "text", "color", "title", "shape", "groupId", "groupIds",
   "emphasis", "variant", "role", "z", "startItemId", "endItemId", "author", "points", "style",
+  "route", "labelAt",
 ];
 
 function clip(text: string): string {
@@ -303,6 +304,27 @@ function readEdit(
     parts.push({
       kind: "reorder",
       reading: `调整了「${label(after)}」的层级，它现在更靠${(after.z ?? 0) > (before.z ?? 0) ? "上" : "下"}层`,
+    });
+  }
+  /*
+   * A connector's bends and caption anchor are meaning, not decoration.
+   *
+   * Dragging one arrow around a card leaves x/y/w/h untouched, so without this
+   * the handoff reported nothing at all and the agent never learned the person
+   * rerouted it.
+   */
+  if (JSON.stringify(before.route) !== JSON.stringify(after.route)) {
+    parts.push({
+      kind: "connect",
+      reading: `把「${label(after)}」这条连线改成了 ${after.route?.length ?? 0} 个拐点的走线，在绕开某个对象`,
+      suggestion: `保持这个走线，不要把它拉直；它绕开的地方是人特意留出来的。`,
+    });
+  }
+  if (JSON.stringify(before.labelAt) !== JSON.stringify(after.labelAt)) {
+    parts.push({
+      kind: "move",
+      reading: `把「${label(after)}」的标签挪到了别处，在给这条连线腾位置`,
+      suggestion: `保留新的标签位置；它避开的地方是这条连线要读清的部分。`,
     });
   }
 

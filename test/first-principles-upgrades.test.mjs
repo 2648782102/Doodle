@@ -9,6 +9,7 @@ import {
   boardVisualDigest,
   createEmptyBoard,
   diagramToBoardItems,
+  parseBoard,
   resolveDiagramLayout,
   updateBoardItems,
 } from "../dist/board/types.js";
@@ -234,5 +235,60 @@ describe("Pillar 3: nested subgraphs, cyclic DAG feedback breaking, barycenter &
     }
     // The caption sits on a free stretch, not on the card the route detours around.
     expect(skipLine.labelAt).toBeDefined();
+  });
+});
+
+describe("route and labelAt survive every path that reads or writes a board", () => {
+  const line = (extra) => ({
+    id: "l1", type: "line", x: 10, y: 10, w: 100, h: 70, text: "跳", color: "#64748b", author: "human",
+    createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", ...extra,
+  });
+  const board = (items, revision = 1) => ({
+    version: 1, id: "b", title: "t", revision, updatedAt: "2026-01-01T00:00:00.000Z", items, notes: [],
+  });
+  const bent = [[0, 0], [50, 0], [50, 70], [100, 70]];
+
+  it("keeps a person's dragged bends when the agent only relabels the arrow", () => {
+    const stored = board([line({
+      scene: { element: { id: "e1", type: "arrow", x: 10, y: 10, width: 100, height: 70, points: bent } },
+    })]);
+    const next = updateBoardItems(stored, [{ id: "l1", patch: { text: "改过的标签" } }], "ai");
+    const projected = boardItemsToExcalidrawSkeleton(next.items)[0];
+    expect(projected.points).toHaveLength(bent.length);
+  });
+
+  it("drops the stale bends when the agent moves the endpoint", () => {
+    const stored = board([line({
+      scene: { element: { id: "e1", type: "arrow", x: 10, y: 10, width: 100, height: 70, points: bent } },
+    })]);
+    const next = updateBoardItems(stored, [{ id: "l1", patch: { w: 160 } }], "ai");
+    const projected = boardItemsToExcalidrawSkeleton(next.items)[0];
+    expect(projected.points).toHaveLength(2);
+  });
+
+  it("reports a rerouted connector in the handoff", () => {
+    const before = board([line({ route: [{ x: 10, y: 10 }, { x: 110, y: 10 }] })]);
+    const after = board([line({ route: [{ x: 10, y: 10 }, { x: 10, y: 90 }, { x: 110, y: 90 }, { x: 110, y: 10 }] })], 2);
+    const handoff = describeHandoff(after, before);
+    expect(handoff.humanEdits.map((edit) => edit.fields)).toEqual([["route"]]);
+    expect(handoff.readings[0].reading).toContain("拐点");
+  });
+
+  it("reports a moved caption anchor in the handoff", () => {
+    const before = board([line({ labelAt: { x: 60, y: 10 } })]);
+    const after = board([line({ labelAt: { x: 60, y: 140 } })], 2);
+    expect(describeHandoff(after, before).humanEdits.map((edit) => edit.fields)).toEqual([["labelAt"]]);
+  });
+
+  it("rejects a persisted route above the published bound", () => {
+    const points = Array.from({ length: 501 }, (_, index) => ({ x: index, y: 0 }));
+    expect(() => parseBoard(board([line({ route: points })])))
+      .toThrow(/ROUTE_POINTS_INVALID|route/);
+  });
+
+  it("draws the detour in the PNG the agent is shown", () => {
+    const routed = board([line({ route: [{ x: 10, y: 10 }, { x: 10, y: 200 }, { x: 310, y: 200 }, { x: 310, y: 10 }] })]);
+    const straight = board([line({})]);
+    expect(boardToPng(routed, { maxSize: 400 }).height).toBeGreaterThan(boardToPng(straight, { maxSize: 400 }).height);
   });
 });

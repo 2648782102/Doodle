@@ -210,10 +210,16 @@ function boundsOf(items: readonly BoardItem[]): { x: number; y: number; w: numbe
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const item of items) {
-    const left = item.type === "line" ? Math.min(item.x, item.x + item.w) : item.x;
-    const top = item.type === "line" ? Math.min(item.y, item.y + item.h) : item.y;
-    const right = item.type === "line" ? Math.max(item.x, item.x + item.w) : item.x + item.w;
-    const bottom = item.type === "line" ? Math.max(item.y, item.y + item.h) : item.y + item.h;
+    /*
+     * A routed line leaves its endpoint box: the detour around a card is the
+     * reason the waypoints exist. Measuring only x/y/w/h cropped that elbow out
+     * of the PNG the agent is shown.
+     */
+    const route = item.type === "line" ? item.route ?? [] : [];
+    const left = route.length ? Math.min(...route.map((point) => point.x)) : item.type === "line" ? Math.min(item.x, item.x + item.w) : item.x;
+    const top = route.length ? Math.min(...route.map((point) => point.y)) : item.type === "line" ? Math.min(item.y, item.y + item.h) : item.y;
+    const right = route.length ? Math.max(...route.map((point) => point.x)) : item.type === "line" ? Math.max(item.x, item.x + item.w) : item.x + item.w;
+    const bottom = route.length ? Math.max(...route.map((point) => point.y)) : item.type === "line" ? Math.max(item.y, item.y + item.h) : item.y + item.h;
     minX = Math.min(minX, left);
     minY = Math.min(minY, top);
     maxX = Math.max(maxX, right);
@@ -266,7 +272,13 @@ export function boardToPng(board: SimpleBoard, options: RasterRenderOptions = {}
       const y2 = sy(item.y + item.h);
       const ink = parseHex(item.style?.borderColor ?? (item.color === "transparent" ? "#475569" : item.color), opacity);
       const sw = Math.max(1, Math.round((item.style?.strokeWidth ?? 2) * scale));
-      if (item.shape === "orthogonal") {
+      const route = item.route ?? [];
+      if (route.length >= 2) {
+        // Stored waypoints are the authority: the path the layout engine chose.
+        for (let index = 1; index < route.length; index += 1) {
+          surface.drawSegment(sx(route[index - 1].x), sy(route[index - 1].y), sx(route[index].x), sy(route[index].y), ink, sw);
+        }
+      } else if (item.shape === "orthogonal") {
         surface.drawSegment(x, y, x2, y, ink, sw);
         surface.drawSegment(x2, y, x2, y2, ink, sw);
       } else {
