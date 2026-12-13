@@ -834,6 +834,21 @@
       backdrop-filter: none;
     }
     /*
+     * An accent button keeps its accent fill on paper.
+     *
+     * `.doodle-notify-agent` asks for `background: var(--doodle-accent)` and
+     * `color: var(--doodle-accent-ink)`, but it also carries `.doodle-glass`,
+     * and the paper rule above is later and more specific. The sheet colour
+     * won, so the button painted near-white ink on a near-white sheet: the
+     * label was there and invisible. Same shape as the other accent buttons,
+     * so this restores the fill rather than moving the ink.
+     */
+    :root[data-doodle-material="paper"] .doodle-notify-agent.doodle-glass {
+      background-color: var(--doodle-accent);
+      background-image: none;
+      background-blend-mode: normal;
+    }
+    /*
      * Two columns, not one.
      *
      * Upstream renders this panel as a single narrow column of sections, which
