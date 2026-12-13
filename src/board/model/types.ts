@@ -50,6 +50,7 @@ export interface BoardItem {
   text: string;
   color: string;
   author: BoardAuthor;
+  createdBy?: BoardAuthor;
   createdAt: string;
   updatedAt: string;
   title?: string;
@@ -77,6 +78,7 @@ export interface BoardItem {
   src?: string;
   mime?: string;
   groupId?: string;
+  groupIds?: string[];
   emphasis?: BoardEmphasis;
   variant?: BoardVariant;
   role?: BoardRole;
@@ -115,6 +117,7 @@ export interface BoardItemInput {
   text?: string;
   color?: string;
   author?: BoardAuthor;
+  createdBy?: BoardAuthor;
   title?: string;
   shape?: BoardLineShape;
   route?: BoardPoint[];
@@ -123,6 +126,7 @@ export interface BoardItemInput {
   src?: string;
   mime?: string;
   groupId?: string;
+  groupIds?: string[];
   emphasis?: BoardEmphasis;
   variant?: BoardVariant;
   role?: BoardRole;
@@ -146,6 +150,12 @@ export interface BoardLayoutInput {
   mode?: BoardLayoutMode;
 }
 
+export interface DiagramGroupInput {
+  id: string;
+  label: string;
+  color?: string;
+}
+
 export interface DiagramNodeInput {
   id: string;
   label: string;
@@ -154,6 +164,7 @@ export interface DiagramNodeInput {
   color?: string;
   role?: BoardRole;
   emphasis?: BoardEmphasis;
+  group?: string;
   column?: number;
   row?: number;
 }
@@ -172,6 +183,7 @@ export interface DiagramInput {
   steps?: string[];
   options?: string[];
   mode?: DiagramMode;
+  groups?: DiagramGroupInput[];
   nodes?: DiagramNodeInput[];
   edges?: DiagramEdgeInput[];
   origin?: BoardPoint;
@@ -214,12 +226,4 @@ export interface DiagramLayout {
   rowGap: number;
   positions: Map<string, BoardPoint>;
   rows: Map<number, number>;
-  /**
-   * Per-node box, so a layout can give a decision diamond, an evidence chip, or
-   * a long architecture card its own size instead of forcing one uniform grid
-   * cell on everything.
-   */
-  sizes?: Map<string, { w: number; h: number }>;
-  /** Derived layer per node. 0 is the entry layer. */
-  layers?: Map<string, number>;
 }

@@ -13,6 +13,7 @@ import type {
   ExcalidrawSkeleton,
 } from "./types.js";
 import { MIN_STORED_SIZE } from "./types.js";
+import { declaredLinePoints } from "./primitives.js";
 import {
   boardOpacityToExcalidraw,
   inkOn,
@@ -89,6 +90,13 @@ function baseSkeleton(item: BoardItem, theme: CanvasTheme): ExcalidrawSkeleton {
  * They are used only while the last point still matches that delta: an agent
  * that moved the endpoint must win, or the arrow would keep a route to a place
  * it no longer ends.
+ */
+/**
+ * A person's bent arrow, when the saved route still ends where the board says.
+ *
+ * `syncSceneGeometry` keeps these points through a text or colour patch and
+ * only resets them when the endpoint moves, so relabelling an arrow never
+ * flattens the bends someone dragged onto it.
  */
 function routedLinePoints(item: BoardItem): Array<[number, number]> | undefined {
   const raw = item.scene?.element?.points;
@@ -168,9 +176,33 @@ function boundTextSkeleton(item: BoardItem, parent: ExcalidrawSkeleton, theme: C
     autoResize: false,
     lineHeight: 1.25,
     opacity: boardOpacityToExcalidraw(item.style?.opacity),
-    groupIds: item.groupId ? [item.groupId] : [],
+    groupIds: item.groupIds?.length ? item.groupIds : (item.groupId ? [item.groupId] : []),
     customData: { doodle: { id: `${item.id}_text`, author: item.author, role: "label", z: item.z, color: item.color } },
   };
+}
+
+/**
+ * A connector caption at a stored `labelAt` as its own text skeleton.
+ *
+ * Excalidraw places a `label` at the midpoint of the arrow, and that midpoint
+ * is frequently a card — the whole reason `labelAt` exists. A separate text
+ * element is the only way to honour the stored position. `labelAt` is the
+ * caption's centre, and for centre-aligned text the skeleton's `x`/`y` *are*
+ * that centre.
+ */
+function captionSkeleton(item: BoardItem, theme: CanvasTheme): ExcalidrawSkeleton | undefined {
+  if (!item.text || !item.labelAt) return undefined;
+  const fontSize = item.style?.fontSize ?? 12;
+  return {
+    id: `${item.id}_label`, type: "text",
+    x: item.labelAt.x, y: item.labelAt.y,
+    width: Math.min(180, Math.max(36, item.text.length * fontSize * 0.62)), height: 20,
+    text: item.text, originalText: item.text,
+    fontSize, fontFamily: 3, textAlign: "center", verticalAlign: "middle",
+    strokeColor: styleFor(item, theme).strokeColor,
+    backgroundColor: "transparent", opacity: boardOpacityToExcalidraw(item.style?.opacity),
+    groupIds: [], customData: { doodle: { id: `${item.id}_label`, author: item.author, role: "label", z: (item.z ?? 1) + 1 } },
+  } as ExcalidrawSkeleton;
 }
 
 export function boardItemsToExcalidrawSkeleton(items: BoardItem[], theme: CanvasTheme = "light"): ExcalidrawSkeleton[] {
@@ -179,69 +211,10 @@ export function boardItemsToExcalidrawSkeleton(items: BoardItem[], theme: Canvas
     if (item.type === "line") {
       const endX = item.w;
       const endY = item.h;
-      /*
-       * Two route sources, on different layers, and neither replaces the other.
-       *
-       * `routedLinePoints` reads `scene.element.points`: a bend the person
-       * dragged, kept in canvas fidelity. Its two guards (3-64 points, last
-       * point within 1.5px of `w`/`h`) exist so an agent that moved the
-       * endpoint wins over a stale bend, and they stay untouched.
-       *
-       * `route` is a Board v1 field the diagram generator writes: absolute
-       * waypoints chosen to avoid the cards. It is a *declaration* of where the
-       * line should go, so it must not override a bend a person made to that
-       * same arrow. The person's drag is the later, more specific statement;
-       * `route` answers only while nobody has touched the line.
-       */
-      const declared = item.route ?? [];
-      const routed = routedLinePoints(item)
-        ?? (declared.length >= 2
-          ? declared.map((point) => [point.x - item.x, point.y - item.y] as [number, number])
-          : undefined);
+      const routed = routedLinePoints(item) ?? declaredLinePoints(item);
       base.points = routed ?? [[0, 0], [endX, endY]];
-      /*
-       * A caption with a stored anchor becomes its own text object.
-       *
-       * Excalidraw places a `label` at the midpoint of the arrow, and that
-       * midpoint is frequently a card: the whole reason `labelAt` exists is
-       * that the readable spot is not the middle. A separate text element is
-       * the only way to honour the stored position.
-       */
-      if (item.text && item.labelAt) {
-        /*
-         * The caption keeps the connector's own size.
-         *
-         * This branch used to hard-code 12px, so the `style.fontSize` a diagram
-         * set for readability was ignored on the canvas while the SVG honoured
-         * it — the same board read at two different sizes depending on which
-         * renderer you looked at.
-         */
-        const fontSize = item.style?.fontSize ?? 12;
-        const width = Math.min(180, Math.max(36, item.text.length * fontSize * 0.62));
-        const height = 20;
-        /*
-         * `labelAt` is the caption's centre, and for centre-aligned text the
-         * skeleton's `x`/`y` *are* that centre.
-         *
-         * This branch subtracted half the estimated box, on the belief that
-         * `convertToExcalidrawElements` wanted a top-left corner for text too.
-         * It does not: geometry is measured per alignment, so a centre-aligned
-         * element's `x` is the run's midpoint. The subtraction therefore moved
-         * every caption 18px left and 10px up on mount, and the reverse
-         * projection — correctly reading `x + width/2` back as the centre —
-         * persisted that shift. Each load walked the caption another step
-         * toward the card's corner.
-         */
-        return [base, {
-          id: `${item.id}_label`, type: "text",
-          x: item.labelAt.x, y: item.labelAt.y,
-          width, height, text: item.text, originalText: item.text,
-          fontSize, fontFamily: 3, textAlign: "center", verticalAlign: "middle",
-          strokeColor: styleFor(item, theme).strokeColor,
-          backgroundColor: "transparent", opacity: boardOpacityToExcalidraw(item.style?.opacity),
-          groupIds: [], customData: { doodle: { id: `${item.id}_label`, author: item.author, role: "label", z: (item.z ?? 1) + 1 } },
-        }];
-      }
+      const caption = captionSkeleton(item, theme);
+      if (caption) return [base, caption];
       if (item.text) base.label = { text: item.text, fontSize: item.style?.fontSize ?? 14 };
       if (item.startItemId) base.start = { id: item.startItemId };
       if (item.endItemId) base.end = { id: item.endItemId };

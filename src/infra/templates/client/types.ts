@@ -57,22 +57,8 @@ export function boardBounds(items: readonly unknown[]): { minX: number; minY: nu
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const raw of items) {
-    const item = raw as { x?: number; y?: number; w?: number; h?: number; route?: Array<{ x?: number; y?: number }> };
+    const item = raw as { x?: number; y?: number; w?: number; h?: number };
     if (typeof item.x !== "number" || typeof item.y !== "number") continue;
-    /*
-     * A routed connector can travel outside its endpoint box. Ignoring its
-     * waypoints made the camera frame miss the detour, so fit-to-content
-     * cropped the very path that explained the diagram.
-     */
-    if (Array.isArray(item.route) && item.route.length) {
-      for (const point of item.route) {
-        if (typeof point?.x !== "number" || typeof point?.y !== "number") continue;
-        minX = Math.min(minX, point.x);
-        minY = Math.min(minY, point.y);
-        maxX = Math.max(maxX, point.x);
-        maxY = Math.max(maxY, point.y);
-      }
-    }
     const width = typeof item.w === "number" ? item.w : 0;
     const height = typeof item.h === "number" ? item.h : 0;
     minX = Math.min(minX, item.x, item.x + width);

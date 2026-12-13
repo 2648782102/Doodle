@@ -1,421 +1,299 @@
 /**
  * Deterministic placement for semantic diagrams.
  *
- * A diagram is expressed as meaning (nodes and edges); this module turns that
- * into coordinates. It is pure and total: the same input always produces the
- * same layout, and it never touches the board.
- *
- * Placement is layered rather than gridded: ranks follow the graph (or the
- * author's explicit `column`), each rank is ordered to reduce crossings, and
- * the stacks are centred on each other. Tall and wide diagrams fold into
- * page-sized bands before they reach the frame ceiling, so content and border
- * always describe the same rectangle.
+ * Upgrades pure placement with three structural graph capabilities:
+ *   1. DFS feedback-arc cycle breaking so cyclic state machines derive clean
+ *      topological layers instead of collapsing strongly connected components.
+ *   2. Sugiyama barycenter row ordering within each derived layer to reduce
+ *      connector crossings while respecting subgraph (`group`) clustering.
+ *   3. Subgraph swimlane band spacing when `groups` / `node.group` are used.
  */
 
-import { MAX_SHAPE_HEIGHT, MAX_SHAPE_WIDTH } from "../model/limits.js";
-import type {
-  BoardPoint, DiagramLayout, DiagramMode, DiagramNodeInput, ExpandedDiagramInput,
-} from "../model/types.js";
+import { DIAGRAM_MODES, MAX_SHAPE_HEIGHT } from "../model/limits.js";
+import type { BoardPoint, DiagramEdgeInput, DiagramLayout, DiagramNodeInput, ExpandedDiagramInput } from "../model/types.js";
+import { BoardValidationError } from "../errors.js";
 
-import { validateDiagram as validate } from "./recipe.js";
-import { buildStructure, placeRowAlignedGrid } from "./layers.js";
-
-export interface NodeBox {
-  w: number;
-  h: number;
-}
-
-const DEFAULT: NodeBox = { w: 200, h: 88 };
-
-/**
- * Minimum width from the caption.
- *
- * A two-character label and a twenty-character label in the same 200px box
- * either look cramped or stranded. Roughly 15px per CJK glyph and 8px per
- * Latin character at the caption font size, clamped, keeps short labels from
- * floating in a wide box.
- */
-function labelWidth(label: string): number {
-  let units = 0;
-  for (const character of label) units += /[\u3000-\u9fff\uff00-\uffef]/.test(character) ? 1 : 0.55;
-  return Math.round(units * 15);
-}
-
-export function boxForNode(node: DiagramNodeInput, fallback: NodeBox = DEFAULT): NodeBox {
-  const role = node.role ?? "step";
-  const base: NodeBox = (() => {
-    switch (role) {
-      case "decision":
-        // A diamond needs more room than a card for the same label: its label
-        // is inscribed, so the same text needs ~1.6x the area.
-        return { w: 230, h: 116 };
-      case "evidence":
-        return { w: 176, h: 74 };
-      case "annotation":
-      case "constraint":
-      case "question":
-        return { w: 210, h: 84 };
-      case "frame":
-      case "label":
-        return { w: 220, h: 48 };
-      default:
-        return { ...fallback };
+/** Identify back-edges via 3-color DFS so cyclic graphs become a clean DAG for layering. */
+function findFeedbackEdges(nodes: readonly DiagramNodeInput[], edges: readonly DiagramEdgeInput[]): Set<number> {
+  const adj = new Map<string, Array<{ to: string; index: number }>>();
+  const indeg = new Map<string, number>();
+  for (const node of nodes) {
+    adj.set(node.id, []);
+    indeg.set(node.id, 0);
+  }
+  edges.forEach((edge, index) => {
+    if (edge.from === edge.to) return;
+    adj.get(edge.from)?.push({ to: edge.to, index });
+    indeg.set(edge.to, (indeg.get(edge.to) ?? 0) + 1);
+  });
+  const back = new Set<number>();
+  edges.forEach((edge, index) => {
+    if (edge.from === edge.to) back.add(index);
+  });
+  const state = new Map<string, 0 | 1 | 2>(); // 0 unvisited, 1 active, 2 done
+  const visit = (id: string): void => {
+    state.set(id, 1);
+    for (const { to, index } of adj.get(id) ?? []) {
+      const st = state.get(to) ?? 0;
+      if (st === 1) back.add(index);
+      else if (st === 0) visit(to);
     }
-  })();
-  const needed = Math.max(
-    base.w,
-    Math.min(340, labelWidth(node.label) + 44),
-    Math.min(360, labelWidth(node.detail ?? "") + 36),
-  );
-  const detailRows = node.detail ? Math.ceil(labelWidth(node.detail) / (needed - 36)) : 0;
-  return { w: needed, h: base.h + Math.max(0, detailRows - 1) * 16 };
-}
-
-/** Room a caption under a card occupies in the row it belongs to. */
-const DETAIL_HEIGHT = 34;
-/** A frame is at most 2000x1200; keep its title, legend, and margins inside. */
-const CONTENT_WIDTH = MAX_SHAPE_WIDTH - 120;
-const CONTENT_HEIGHT = MAX_SHAPE_HEIGHT - 210;
-const MIN_CELL_WIDTH = 80;
-const MIN_CELL_HEIGHT = 48;
-
-/**
- * Assign every node a rank and a position within that rank.
- *
- * A flow derives ranks from its edges unless the author states a column; the
- * other modes are explicit, because an author writing a timeline already knows
- * the order. A node carrying only `row` continues on the last stated column,
- * which is what a vertical timeline means.
- */
-function assignRanks(diagram: ExpandedDiagramInput): { ranks: Map<string, number>; rows: string[][] } {
-  if ((diagram.mode ?? "flow") === "flow") {
-    const structure = buildStructure(diagram.nodes, diagram.edges, (node) => node.column);
-    return { ranks: structure.ranks, rows: structure.rows };
+    state.set(id, 2);
+  };
+  // Visit natural sources first so forward edges win over back-edges.
+  const ordered = [
+    ...nodes.filter((n) => (indeg.get(n.id) ?? 0) === 0),
+    ...nodes.filter((n) => (indeg.get(n.id) ?? 0) > 0),
+  ];
+  for (const node of ordered) {
+    if ((state.get(node.id) ?? 0) === 0) visit(node.id);
   }
-  const ranks = new Map<string, number>();
-  const lastColumn = [...diagram.nodes].reverse().find((node) => node.column !== undefined)?.column;
-  const sequenceColumn = lastColumn ?? (diagram.nodes.some((node) => node.row !== undefined) ? 0 : undefined);
-  let fallback = 0;
-  for (const node of diagram.nodes) {
-    if (node.column !== undefined) ranks.set(node.id, node.column);
-    else if (node.row !== undefined && sequenceColumn !== undefined) ranks.set(node.id, sequenceColumn);
-    else ranks.set(node.id, fallback++);
-  }
-  const rows: string[][] = [];
-  for (const node of diagram.nodes) {
-    const rank = ranks.get(node.id)!;
-    while (rows.length <= rank) rows.push([]);
-    rows[rank].push(node.id);
-  }
-  return { ranks, rows };
-}
-
-interface Cell {
-  ids: string[];
-  w: number;
-  h: number;
-}
-
-/**
- * Split a rank into page-height cells.
- *
- * One rank of twenty siblings is taller than a frame. Splitting it into
- * side-by-side cells keeps every card readable; shrinking the cards instead
- * produced 30px slivers that carried no text.
- */
-function chunk(ids: string[], heightOf: (id: string) => number, widthOf: (id: string) => number, limit: number, gap: number): Cell[] {
-  const cells: Cell[] = [];
-  let current: Cell = { ids: [], w: 0, h: 0 };
-  for (const id of ids) {
-    const add = current.ids.length ? gap + heightOf(id) : heightOf(id);
-    if (current.ids.length && current.h + add > limit) {
-      cells.push(current);
-      current = { ids: [], w: 0, h: 0 };
-    }
-    current.ids.push(id);
-    current.w = Math.max(current.w, widthOf(id));
-    current.h += current.ids.length === 1 ? heightOf(id) : gap + heightOf(id);
-  }
-  if (current.ids.length) cells.push(current);
-  return cells;
+  return back;
 }
 
 export function resolveDiagramLayout(diagram: ExpandedDiagramInput): DiagramLayout {
-  validate(diagram);
-  const mode: DiagramMode = diagram.mode ?? "flow";
+  if (diagram.nodes.length > 48 || diagram.edges.length > 96) {
+    throw new BoardValidationError(
+      `Diagram has ${diagram.nodes.length} nodes and ${diagram.edges.length} edges; the limit is 48 and 96`,
+      "DIAGRAM_TOO_LARGE",
+      "diagram.nodes",
+      "at most 48 nodes and 96 edges per diagram",
+      `Split into two diagrams drawn side by side, or summarize sub-steps with a single node's detail text.`,
+    );
+  }
+  const mode = diagram.mode ?? "flow";
+  if (!DIAGRAM_MODES.includes(mode)) {
+    throw new BoardValidationError(
+      `Diagram mode ${JSON.stringify(mode)} is not one of flow, timeline, compare, matrix`,
+      "INVALID_DIAGRAM_MODE",
+      "diagram.mode",
+      DIAGRAM_MODES.join(", "),
+      `Use "flow" for a dependency graph, "timeline" for an ordered sequence, "compare" for two sides, or "matrix" for a grid.`,
+    );
+  }
+  const nodeIds = new Set<string>();
+  const reserved = new Set(["diagram_title", "diagram_subtitle", "diagram_legend", "diagram_frame"]);
+  for (const node of diagram.nodes) {
+    const id = node.id?.trim();
+    if (!id || nodeIds.has(id) || reserved.has(id) || id.endsWith("_detail")
+      || /^diagram_edge_\d+$/.test(id) || id.startsWith("diagram_group_")) {
+      throw new BoardValidationError(
+        `Diagram node id ${JSON.stringify(node.id)} is empty, repeated, or reserved by the generator`,
+        "INVALID_NODE_ID",
+        "diagram.nodes[].id",
+        "a unique short id that is not diagram_title, diagram_subtitle, diagram_legend, diagram_frame, or diagram_group_*",
+        `Give every node its own id such as "auth" or "n1"; the generator reserves diagram_* and *_detail.`,
+      );
+    }
+    if (node.column !== undefined && (!Number.isInteger(node.column) || node.column < 0 || node.column > 12)) {
+      throw new BoardValidationError(
+        `Diagram node ${JSON.stringify(id)} has column ${String(node.column)}; the range is 0-12`,
+        "DIAGRAM_COLUMN_OUT_OF_RANGE",
+        "diagram.nodes[].column",
+        "an integer between 0 and 12",
+        `Use column for side-by-side groups only. For a longer sequence advance row instead, or omit both to let a flow snake.`,
+      );
+    }
+    if (node.row !== undefined && (!Number.isInteger(node.row) || node.row < 0 || node.row > 47)) {
+      throw new BoardValidationError(
+        `Diagram node ${JSON.stringify(id)} has row ${String(node.row)}; the range is 0-47`,
+        "DIAGRAM_ROW_OUT_OF_RANGE",
+        "diagram.nodes[].row",
+        "an integer between 0 and 47",
+        `A diagram holds at most 48 nodes, so row 0-47 covers the longest sequence. Split a longer one into two diagrams.`,
+      );
+    }
+    nodeIds.add(id);
+  }
+
   const origin = diagram.origin ?? { x: 40, y: 120 };
-  const baseWidth = Math.max(160, Math.min(260, diagram.nodeWidth ?? 190));
-  const baseHeight = Math.max(72, Math.min(130, diagram.nodeHeight ?? 90));
-  const columnGap = Math.max(36, Math.min(160, diagram.columnGap ?? 74));
-  const rowGap = Math.max(24, Math.min(120, diagram.rowGap ?? 46));
-  const sizes = new Map<string, NodeBox>();
-  for (const node of diagram.nodes) sizes.set(node.id, boxForNode(node, { w: baseWidth, h: baseHeight }));
-  const hasDetail = new Set(diagram.nodes.filter((node) => node.detail).map((node) => node.id));
-  const heightOf = (id: string): number => (sizes.get(id)?.h ?? baseHeight) + (hasDetail.has(id) ? DETAIL_HEIGHT : 0);
-  const widthOf = (id: string): number => sizes.get(id)?.w ?? baseWidth;
+  if (Math.abs(origin.x) > 20_000 || Math.abs(origin.y) > 20_000) {
+    throw new BoardValidationError(
+      "Diagram origin is out of range",
+      "DIAGRAM_ORIGIN_OUT_OF_RANGE",
+      "diagram.origin",
+      "x and y between -20000 and 20000",
+      `Omit origin to place the diagram at (40, 120), or move it near the existing content.`,
+    );
+  }
+  const longestLabel = Math.max(0, ...diagram.nodes.map((n) => n.label.length));
+  const defaultWidth = longestLabel > 24 ? Math.min(240, 190 + (longestLabel - 24) * 2) : 190;
+  const width = Math.max(160, Math.min(260, diagram.nodeWidth ?? defaultWidth));
+  const height = Math.max(72, Math.min(130, diagram.nodeHeight ?? 90));
+  const hasGroups = Boolean(diagram.groups?.length || diagram.nodes.some((n) => Boolean(n.group)));
+  const columnGap = Math.max(36, Math.min(160, diagram.columnGap ?? (hasGroups ? 84 : 70)));
+  const rowGap = Math.max(24, Math.min(120, diagram.rowGap ?? (hasGroups ? 68 : 44)));
 
-  const { ranks, rows } = assignRanks(diagram);
-  const orderOf = new Map<string, number>();
-  rows.forEach((row) => row.forEach((id, index) => orderOf.set(id, index)));
-  const columns = [...new Set([...ranks.values()])].sort((left, right) => left - right);
-  /*
-   * `matrix` and a stated `row` mean "these share a baseline", so they keep one
-   * cell per rank and let the row index place the card. A flow lets a tall rank
-   * become several cells.
-   */
-  /*
-   * Row alignment requires stated rows. A matrix with only columns is still a
-   * column layout, and treating it as row-aligned left `positions` empty.
-   */
-  const alignRows = diagram.nodes.some((node) => node.row !== undefined);
-  /*
-   * A stated `row` only lays out nodes that state one. Anything else still
-   * needs a place: it joins the cell path below, and without this split it was
-   * never assigned a position at all (a single explicit node left the other
-   * node missing from `positions`).
-   */
-  const hasUnplaced = diagram.nodes.some((node) => node.row === undefined);
-  /*
-   * A wide matrix reads row-major only if every column stays on one page.
-   *
-   * Splitting 13 columns into 7 + 6 preserved card size but broke the reading
-   * order: the first band showed 能力 0…6 and 能力 13…19, and only the next
-   * band returned to 能力 7…12. A table's rows are the meaning, so a matrix
-   * with short cells compacts to one page instead of paginating by column.
-   * Long labels keep the paginated path — shrinking a card below its glyphs
-   * would trade one unreadable layout for another.
-   */
-  const compactMatrix = (() => {
-    if (mode !== "matrix" || !alignRows || columns.length <= 6) return undefined;
-    const gap = 24;
-    const width = 120;
-    if (columns.length * width + (columns.length - 1) * gap > CONTENT_WIDTH) return undefined;
-    const nodeById = new Map(diagram.nodes.map((node) => [node.id, node]));
-    const fits = diagram.nodes.every((node) => (
-      labelWidth(node.label) + 24 <= width
-      && labelWidth(node.detail ?? "") + 20 <= width
-    ));
-    if (!fits) return undefined;
-    for (const node of diagram.nodes) {
-      const box = sizes.get(node.id)!;
-      sizes.set(node.id, { ...box, w: width });
-    }
-    return gap;
-  })();
-  /*
-   * A compacted matrix's `baseWidth` must follow the cards.
-   *
-   * `columnWidth` falls back to `baseWidth`, which is 190 by default. Narrowing
-   * every card to 120 without narrowing the fallback left each column 190 wide
-   * and each card left-aligned inside it — the mixed gutter and the ragged
-   * right edge in the screenshot. The gap alone was not enough.
-   */
-  const widthFloor = compactMatrix ? 120 : baseWidth;
-  const flexible = mode === "flow" || mode === "timeline" || mode === "compare";
-  const cellsByRank = new Map<number, Cell[]>();
-  for (const rank of columns) {
-    const ids = [...(rows[rank] ?? [])].sort((left, right) => (orderOf.get(left) ?? 0) - (orderOf.get(right) ?? 0));
-      if (alignRows && ids.every((id) => explicitRowOf(diagram, id) !== undefined)) {
-      cellsByRank.set(rank, [{
-        ids,
-        w: Math.max(...ids.map(widthOf), widthFloor),
-        h: ids.reduce((sum, id, index) => sum + heightOf(id) + (index ? rowGap : 0), 0),
-      }]);
-    } else {
-      cellsByRank.set(rank, chunk(ids, heightOf, widthOf, CONTENT_HEIGHT, rowGap));
+  const nodes = new Map(diagram.nodes.map((node) => [node.id, node]));
+  for (const edge of diagram.edges) {
+    if (!nodes.has(edge.from) || !nodes.has(edge.to)) {
+      const missing = !nodes.has(edge.from) ? edge.from : edge.to;
+      throw new BoardValidationError(
+        `Diagram edge references node ${JSON.stringify(missing)}, which is not declared`,
+        "UNKNOWN_EDGE_NODE",
+        "diagram.edges",
+        "from and to must match a declared node id",
+        `Declare the node first (nodes: [{ id: ${JSON.stringify(String(missing))}, label: "..." }]) or correct the edge endpoint.`,
+      );
     }
   }
-  const cellWidth = (cell: Cell): number => Math.max(MIN_CELL_WIDTH, cell.w);
-  const cellHeight = (cell: Cell): number => Math.max(MIN_CELL_HEIGHT, cell.h);
 
-  const flat: Array<{ rank: number; cell: Cell }> = [];
-  for (const rank of columns) for (const cell of cellsByRank.get(rank)!) flat.push({ rank, cell });
-  /*
-   * Choose how many cells fit one page-wide band. A matrix may use up to all
-   * its columns; a flow wraps at six, which is the documented reading width.
-   */
-  const cap = mode === "flow" ? 6 : 12;
-  let perRow = 1;
-  if (flat.length > 1) {
-    let used = 0;
-    perRow = 0;
-    for (const entry of flat) {
-      const next = used + (perRow ? columnGap : 0) + cellWidth(entry.cell);
-      if (next > CONTENT_WIDTH && perRow > 0) break;
-      used = next;
-      perRow += 1;
-      if (perRow >= cap) break;
-    }
-    perRow = Math.max(1, perRow);
-  }
-  const bands: Array<Array<{ rank: number; cell: Cell }>> = [];
-  for (let index = 0; index < flat.length; index += perRow) bands.push(flat.slice(index, index + perRow));
+  const backEdges = findFeedbackEdges(diagram.nodes, diagram.edges);
+  const incoming = new Map(diagram.nodes.map((node) => [node.id, 0]));
+  const outgoing = new Map(diagram.nodes.map((node) => [node.id, [] as string[]]));
+  const predecessors = new Map(diagram.nodes.map((node) => [node.id, [] as string[]]));
+  diagram.edges.forEach((edge, index) => {
+    if (backEdges.has(index)) return;
+    outgoing.get(edge.from)!.push(edge.to);
+    predecessors.get(edge.to)!.push(edge.from);
+    incoming.set(edge.to, (incoming.get(edge.to) ?? 0) + 1);
+  });
 
-  /*
-   * A stated row is an absolute slot, so the band height is the tallest card in
-   * that row, not the sum of everything in a rank.
-   */
-  const rowValues = alignRows
-    ? [...new Set(diagram.nodes.map((node) => node.row).filter((row): row is number => row !== undefined))].sort((a, b) => a - b)
-    : [];
-  const rowHeights = new Map<number, number>();
-  for (const value of rowValues) {
-    const ids = diagram.nodes.filter((node) => node.row === value).map((node) => node.id);
-    rowHeights.set(value, Math.max(...ids.map(heightOf), baseHeight));
-  }
-  /*
-   * A timeline with more stated rows than fit one page is folded into bands.
-   * Keeping every stated row in one band stacked all 22 of them from `origin`
-   * while the band height was computed from only the first row, so 21 cards
-   * overlapped. Bands partition the stated rows; each band's height is the sum
-   * of the rows it actually contains.
-   */
-  const pages: number[][] = [];
-  if (alignRows && rowValues.length) {
-    let page: number[] = [];
-    let used = 0;
-    for (const value of rowValues) {
-      const next = (rowHeights.get(value) ?? baseHeight) + (page.length ? rowGap : 0);
-      if (page.length && used + next > CONTENT_HEIGHT) {
-        pages.push(page);
-        page = [];
-        used = 0;
+  const layer = new Map(diagram.nodes.map((node) => [node.id, node.column ?? -1]));
+  if (mode === "flow") {
+    const indegree = new Map(incoming);
+    const queue = diagram.nodes.filter((node) => (indegree.get(node.id) ?? 0) === 0).map((node) => node.id);
+    if (!queue.length && diagram.nodes.length) queue.push(diagram.nodes[0].id);
+    for (const id of queue) if ((layer.get(id) ?? -1) < 0) layer.set(id, 0);
+    const processed = new Set<string>();
+    while (queue.length) {
+      const id = queue.shift()!;
+      if (processed.has(id)) continue;
+      processed.add(id);
+      for (const target of outgoing.get(id) ?? []) {
+        if (nodes.get(target)?.column === undefined) {
+          layer.set(target, Math.max(layer.get(target) ?? 0, (layer.get(id) ?? 0) + 1));
+        }
+        indegree.set(target, Math.max(0, (indegree.get(target) ?? 1) - 1));
+        if ((indegree.get(target) ?? 0) === 0 && !processed.has(target)) queue.push(target);
       }
-      page.push(value);
-      used += next;
     }
-    if (page.length) pages.push(page);
-  } else {
-    pages.push([]);
   }
-  const rowOffsets = new Map<number, number>();
-  let runningRow = 0;
-  for (const value of rowValues) {
-    rowOffsets.set(value, runningRow);
-    runningRow += (rowHeights.get(value) ?? baseHeight) + rowGap;
+
+  let fallbackColumn = Math.max(0, ...layer.values()) + 1;
+  let fallbackIndex = 0;
+  const lastSequencedColumn = [...diagram.nodes].reverse().find((node) => node.column !== undefined)?.column;
+  const sequenceColumn = lastSequencedColumn
+    ?? (mode !== "flow" && diagram.nodes.some((node) => node.row !== undefined) ? 0 : undefined);
+  for (const node of diagram.nodes) {
+    if ((layer.get(node.id) ?? -1) >= 0) continue;
+    if (mode === "flow") layer.set(node.id, fallbackColumn++);
+    else if (node.row !== undefined && sequenceColumn !== undefined) layer.set(node.id, sequenceColumn);
+    else layer.set(node.id, fallbackIndex++);
+  }
+
+  const flowWrap = 6;
+  const explicitColumns = diagram.nodes.some((node) => node.column !== undefined);
+  const explicitRows = diagram.nodes.some((node) => node.row !== undefined);
+  const wrap = mode === "flow" && !explicitColumns && !explicitRows && !hasGroups;
+  const perRow = Math.max(1, Math.min(flowWrap, fallbackColumn));
+
+  // Group lane ordering + Sugiyama barycenter ordering within each column so
+  // swimlanes stay contiguous and multi-branch DAGs minimize edge crossings.
+  const groupOrder = new Map<string, number>();
+  for (const g of diagram.groups ?? []) if (!groupOrder.has(g.id)) groupOrder.set(g.id, groupOrder.size);
+  for (const n of diagram.nodes) if (n.group && !groupOrder.has(n.group)) groupOrder.set(n.group, groupOrder.size);
+  const declOrder = new Map(diagram.nodes.map((n, i) => [n.id, i]));
+
+  const orderedNodes = (() => {
+    if (mode !== "flow" || wrap || explicitRows) return diagram.nodes;
+    const byCol = new Map<number, DiagramNodeInput[]>();
+    for (const node of diagram.nodes) {
+      const col = Math.max(0, layer.get(node.id) ?? 0);
+      const list = byCol.get(col) ?? [];
+      list.push(node);
+      byCol.set(col, list);
+    }
+    const estRow = new Map<string, number>();
+    const result: DiagramNodeInput[] = [];
+    for (const col of [...byCol.keys()].sort((a, b) => a - b)) {
+      const bucket = byCol.get(col)!;
+      bucket.sort((a, b) => {
+        const ga = a.group ? (groupOrder.get(a.group) ?? 999) : 999;
+        const gb = b.group ? (groupOrder.get(b.group) ?? 999) : 999;
+        if (ga !== gb) return ga - gb;
+        const predsA = (predecessors.get(a.id) ?? []).map((p) => estRow.get(p)).filter((v): v is number => v !== undefined);
+        const predsB = (predecessors.get(b.id) ?? []).map((p) => estRow.get(p)).filter((v): v is number => v !== undefined);
+        if (predsA.length && predsB.length) {
+          const baryA = predsA.reduce((s, v) => s + v, 0) / predsA.length;
+          const baryB = predsB.reduce((s, v) => s + v, 0) / predsB.length;
+          if (Math.abs(baryA - baryB) > 1e-6) return baryA - baryB;
+        }
+        return (declOrder.get(a.id) ?? 0) - (declOrder.get(b.id) ?? 0);
+      });
+      bucket.forEach((node, idx) => {
+        estRow.set(node.id, idx);
+        result.push(node);
+      });
+    }
+    return result;
+  })();
+
+  // When groups are declared without explicit rows, give each group its own starting row band
+  // so subgraph frames never overlap vertically across columns.
+  const groupRowFloor = new Map<string, number>();
+  if (hasGroups && !explicitRows) {
+    const perGroupColCounts = new Map<string, Map<number, number>>();
+    for (const node of orderedNodes) {
+      const gid = node.group ?? "__ungrouped__";
+      const col = Math.max(0, layer.get(node.id) ?? 0);
+      const cols = perGroupColCounts.get(gid) ?? new Map<number, number>();
+      cols.set(col, (cols.get(col) ?? 0) + 1);
+      perGroupColCounts.set(gid, cols);
+    }
+    let nextFloor = 0;
+    const allGroupIds = [...groupOrder.keys(), ...(perGroupColCounts.has("__ungrouped__") ? ["__ungrouped__"] : [])];
+    for (const gid of allGroupIds) {
+      const cols = perGroupColCounts.get(gid);
+      if (!cols) continue;
+      groupRowFloor.set(gid, nextFloor);
+      nextFloor += Math.max(1, ...cols.values());
+    }
   }
 
   const positions = new Map<string, BoardPoint>();
-  if (alignRows && pages.length) {
-    placeRowAlignedGrid({
-      diagram,
-      origin,
-      columns,
-      ranks,
-      rows,
-      positions,
-      sizes,
-      widthOf,
-      heightOf,
-      baseHeight,
-      widthFloor,
-      columnGap: compactMatrix ?? columnGap,
-      rowGap,
-      rowValues,
-      rowHeights,
-      pages,
-    });
-  }
-  /*
-   * A non-row diagram uses the rank cells: each band reads left to right, and
-   * a snaked flow alternates direction so the eye returns to the first column.
-   */
-  let bandTop = origin.y;
-  const unplacedBands = alignRows && hasUnplaced
-    ? (() => {
-      const loose = flat.filter((entry) => entry.cell.ids.some((id) => explicitRowOf(diagram, id) === undefined));
-      const output: Array<Array<{ rank: number; cell: Cell }>> = [];
-      for (let index = 0; index < loose.length; index += perRow) output.push(loose.slice(index, index + perRow));
-      return output;
-    })()
-    : bands;
-  if (!alignRows || hasUnplaced) {
-    let looseTop = origin.y;
-    if (alignRows) {
-      /*
-       * Loose cards go below the stated rows, never through them.
-       */
-      looseTop = Math.max(
-        origin.y,
-        ...[...positions.values()].map((point) => point.y + baseHeight + rowGap * 2),
-      );
-    }
-    unplacedBands.forEach((band, bandIndex) => {
-      const reverse = mode === "flow" && bandIndex % 2 === 1;
-      const ordered = reverse ? [...band].reverse() : band;
-      const height = Math.max(...ordered.map((entry) => cellHeight(entry.cell)), baseHeight);
-      let x = origin.x;
-      for (const entry of ordered) {
-        const cell = entry.cell;
-        const cellW = cellWidth(cell);
-        const stackHeight = cell.ids.reduce((sum, id, index) => sum + heightOf(id) + (index ? rowGap : 0), 0);
-        let y = (alignRows ? looseTop : bandTop) + Math.max(0, (height - stackHeight) / 2);
-        for (const id of cell.ids) {
-          if (alignRows && explicitRowOf(diagram, id) !== undefined) continue;
-          const box = sizes.get(id)!;
-          positions.set(id, { x: Math.round(x + (cellW - box.w) / 2), y: Math.round(y) });
-          y += heightOf(id) + rowGap;
-        }
-        x += cellW + columnGap;
-      }
-      if (!alignRows) bandTop += height + rowGap * 2;
-      else looseTop += height + rowGap * 2;
-    });
-  }
-  /*
-   * Fold any remaining overflow into the frame ceiling. This is a guard for a
-   * pathological mix of the largest labels at 48 nodes; normal output has
-   * already been chunked above, so no ordinary diagram is scaled.
-   */
-  const leftmost = Math.min(...[...positions.values()].map((point) => point.x));
-  const rightmost = Math.max(...[...positions.entries()].map(([id, point]) => point.x + widthOf(id)));
-  const bottommost = Math.max(...[...positions.entries()].map(([id, point]) => point.y + heightOf(id)));
-  const spanX = rightmost - leftmost;
-  const spanY = bottommost - origin.y;
-  const scaleX = spanX > CONTENT_WIDTH ? CONTENT_WIDTH / spanX : 1;
-  const scaleY = spanY > CONTENT_HEIGHT ? CONTENT_HEIGHT / spanY : 1;
-  if (scaleX < 1 || scaleY < 1) {
-    for (const [id, point] of positions) {
-      positions.set(id, {
-        x: Math.round(leftmost + (point.x - leftmost) * scaleX),
-        y: Math.round(origin.y + (point.y - origin.y) * scaleY),
-      });
-      if (sizes) {
-        const box = sizes.get(id)!;
-        sizes.set(id, {
-          w: Math.max(MIN_CELL_WIDTH, Math.round(box.w * scaleX)),
-          h: Math.max(MIN_CELL_HEIGHT, Math.round(box.h * scaleY)),
-        });
-      }
-    }
-  }
-  void flexible;
-  const rowsByColumn = new Map<number, number>();
-  for (const rank of columns) rowsByColumn.set(rank, rows[rank]?.length ?? 0);
-  return {
-    origin,
-    width: widthFloor,
-    height: baseHeight,
-    columnGap: compactMatrix ?? columnGap,
-    rowGap,
-    positions,
-    rows: rowsByColumn,
-    sizes,
-    layers: ranks,
+  const rows = new Map<number, number>();
+  const occupied = new Map<number, Set<number>>();
+  const claimRow = (column: number, preferred: number): number => {
+    const used = occupied.get(column) ?? new Set<number>();
+    let row = preferred;
+    while (used.has(row)) row += 1;
+    used.add(row);
+    occupied.set(column, used);
+    return row;
   };
+
+  for (const node of orderedNodes) {
+    const rawColumn = Math.max(0, layer.get(node.id) ?? 0);
+    const column = wrap ? rawColumn % perRow : rawColumn;
+    const wrappedRow = wrap ? Math.floor(rawColumn / perRow) : 0;
+    const row = node.row ?? (wrap ? wrappedRow : Math.max(rows.get(column) ?? 0, groupRowFloor.get(node.group ?? "__ungrouped__") ?? 0));
+    const placedRow = node.row !== undefined ? row : claimRow(column, row);
+    rows.set(column, Math.max(rows.get(column) ?? 0, placedRow + 1));
+    const reversed = wrap && wrappedRow % 2 === 1;
+    const xColumn = reversed ? perRow - 1 - column : column;
+    const laneOffset = hasGroups && !explicitRows
+      ? (groupOrder.get(node.group ?? "") ?? groupOrder.size) * 32
+      : 0;
+    /*
+     * A stated row is an absolute slot, so a long sequence grew straight down:
+     * 22 rows reached y=3024 while the frame is capped at MAX_SHAPE_HEIGHT
+     * (1200), and the content escaped the border. `parseBoard` rejects an
+     * oversize frame, so the frame cannot grow to fit — the rows must fold.
+     * Reading order and the row a node asked for both survive: a full column
+     * starts a new page at the top.
+     */
+    const pageRows = Math.max(1, Math.floor((MAX_SHAPE_HEIGHT - 120) / (height + rowGap)));
+    const page = Math.floor(placedRow / pageRows);
+    const rowInPage = placedRow % pageRows;
+    positions.set(node.id, {
+      x: Math.round(origin.x + (xColumn + page * perRow) * (width + columnGap)),
+      y: Math.round(origin.y + rowInPage * (height + rowGap) + laneOffset),
+    });
+  }
+  return { origin, width, height, columnGap, rowGap, positions, rows };
 }
 
-function explicitRowOf(diagram: ExpandedDiagramInput, id: string): number | undefined {
-  return diagram.nodes.find((node) => node.id === id)?.row;
-}
-
-/**
- * Put a diagram that did not name an origin next to what is already drawn.
- *
- * The default origin is (40, 120). Appending a second diagram there stacks
- * every card on the first one. An explicit origin is left alone; `replace`
- * clears the board, so it has nothing to avoid.
- */
 export function placeDiagramBeside<T extends { origin?: { x: number; y: number }; replace?: boolean }>(
   diagram: T,
   existing: Array<{ type?: string; x: number; y: number; w: number; h: number }>,
@@ -425,14 +303,15 @@ export function placeDiagramBeside<T extends { origin?: { x: number; y: number }
   let bottom = -Infinity;
   let top = Infinity;
   for (const item of existing) {
-    const farX = item.type === "line" ? Math.max(item.x, item.x + item.w) : item.x + item.w;
-    const farY = item.type === "line" ? Math.max(item.y, item.y + item.h) : item.y + item.h;
-    const nearY = item.type === "line" ? Math.min(item.y, item.y + item.h) : item.y;
-    right = Math.max(right, farX);
-    bottom = Math.max(bottom, farY);
-    top = Math.min(top, nearY);
+    const itemRight = item.type === "line" ? Math.max(item.x, item.x + item.w) : item.x + item.w;
+    const itemBottom = item.type === "line" ? Math.max(item.y, item.y + item.h) : item.y + item.h;
+    const itemTop = item.type === "line" ? Math.min(item.y, item.y + item.h) : item.y;
+    right = Math.max(right, itemRight);
+    bottom = Math.max(bottom, itemBottom);
+    top = Math.min(top, itemTop);
   }
-  const x = Math.round(right + 80);
-  if (x <= 12_000) return { ...diagram, origin: { x, y: Math.round(Math.max(120, top)) } };
-  return { ...diagram, origin: { x: 40, y: Math.round(bottom + 160) } };
+  const besideX = Math.round(right + 120);
+  const topY = Math.round(Math.max(120, top));
+  if (besideX <= 18_000) return { ...diagram, origin: { x: besideX, y: topY } };
+  return { ...diagram, origin: { x: 40, y: Math.round(Math.min(18_000, bottom + 140)) } };
 }

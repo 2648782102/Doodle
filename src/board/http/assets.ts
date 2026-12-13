@@ -1,15 +1,9 @@
 /**
- * Static delivery and the local-only boundary it runs behind.
+ * Static delivery: the Excalidraw bundle, and the board-as-picture routes.
  *
- * Both halves answer one question — what may this preview server hand out —
- * and `assets.ts` already imported every boundary check it needed, so keeping
- * them in two files only spread one policy across two places. The boundary
- * checks still run before any route: a remote page reaching the loopback port
- * through DNS rebinding or a cross-site WebSocket is rejected at the edge.
- *
- * Kept apart from the route table in `routes.ts` because that file is near its
- * line budget, and this is the only place that decides how a build artifact —
- * or a derived SVG — may be cached.
+ * Kept apart from the route table in `http.ts` for two reasons: the route file
+ * is near its line budget, and this is the only place that decides how a build
+ * artifact — or a derived SVG — may be cached.
  */
 
 import fs from "node:fs/promises";
@@ -20,7 +14,8 @@ import { assetCandidates, findExisting } from "./templates.js";
 import type { BoardLibrary } from "../library.js";
 import type { BoardStore } from "../state/store.js";
 import { boardToSvg } from "../svg/render.js";
-
+import { boardToPng } from "../svg/raster.js";
+import { assetContentType, isPathWithinRoot } from "./security.js";
 
 /**
  * A build emits `chunk-RLQ6AMSO.js` and `Excalifont-Regular-be310b9b….woff2`:
@@ -99,6 +94,17 @@ export function registerActiveBoardSvg(app: express.Express, deps: SvgRouteDeps)
     res.setHeader("Cache-Control", "no-cache");
     res.send(svg);
   });
+
+  app.get("/api/board.png", async (req, res) => {
+    const current = await deps.board.snapshot();
+    const maxSize = Number(req.query.max);
+    const png = boardToPng(current, {
+      maxSize: Number.isFinite(maxSize) && maxSize > 0 ? maxSize : undefined,
+    });
+    res.type("image/png");
+    res.setHeader("Cache-Control", "no-cache");
+    res.send(png.bytes);
+  });
 }
 
 /**
@@ -131,73 +137,4 @@ export function registerLibrarySvg(app: express.Express, deps: SvgRouteDeps): vo
       res.status(404).json({ error: "Board not found" });
     }
   });
-}
-
-
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-
-function hostWithoutPort(raw: string): string {
-  const trimmed = raw.trim().toLowerCase();
-  if (trimmed.startsWith("[")) {
-    const closing = trimmed.indexOf("]");
-    return closing >= 0 ? trimmed.slice(0, closing + 1) : trimmed;
-  }
-  const colon = trimmed.indexOf(":");
-  return colon >= 0 ? trimmed.slice(0, colon) : trimmed;
-}
-
-export function isAllowedHost(hostHeader: string | undefined, previewHost: string): boolean {
-  if (!hostHeader) return true;
-  const host = hostWithoutPort(hostHeader);
-  return LOOPBACK_HOSTS.has(host) || host === previewHost.trim().toLowerCase();
-}
-
-export function isAllowedOrigin(originHeader: string | undefined, previewHost: string): boolean {
-  if (!originHeader) return true;
-  try {
-    const parsed = new URL(originHeader);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-    return isAllowedHost(parsed.hostname, previewHost);
-  } catch {
-    return false;
-  }
-}
-
-/** True only when `target` is inside `assetRoot` (or equals it), never a sibling sharing its prefix. */
-export function isPathWithinRoot(assetRoot: string, target: string): boolean {
-  const resolvedRoot = path.resolve(assetRoot);
-  const resolvedTarget = path.resolve(target);
-  const relative = path.relative(resolvedRoot, resolvedTarget);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-}
-
-const CONTENT_TYPES: Record<string, string> = {
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".woff2": "font/woff2",
-  ".html": "text/html; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-};
-
-export function assetContentType(filePath: string): string {
-  return CONTENT_TYPES[path.extname(filePath).toLowerCase()] ?? "application/octet-stream";
-}
-
-export function validationErrorBody(error: {
-  message: string;
-  code: string;
-  path: string;
-  expected: string;
-  fix: string;
-}): Record<string, string> {
-  return {
-    error: error.message,
-    code: error.code,
-    path: error.path,
-    expected: error.expected,
-    fix: error.fix,
-  };
 }

@@ -6,7 +6,7 @@ import {
   diagramToBoardItems,
 } from "../dist/board/types.js";
 import { expandRecipe } from "../dist/board/diagram/recipe.js";
-import { changeReport, changeReportText } from "../dist/board/view/agent-view.js";
+import { changeReport, changeReportText } from "../dist/board/mcp/change-report.js";
 import { errorResult } from "../dist/board/mcp/presentation.js";
 import { BoardValidationError } from "../dist/board/errors.js";
 

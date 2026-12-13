@@ -14,13 +14,13 @@ import {
 import type {
   BoardItem, BoardItemType, BoardNote, BoardPoint, SimpleBoard,
 } from "./types.js";
-import { now } from "./fingerprint.js";
+import { now } from "./clock.js";
 import { resolveGeometry } from "./size.js";
 import { assertBoardHeader } from "./board-shape.js";
 import { BoardValidationError } from "../errors.js";
 import {
   isAuthor, isEmphasis, isFillColor, isFiniteNumber, isImageSource, isLineShape,
-  isPoint, isRoutePoint, isRole, isVariant, normalizeScene, normalizeStyle,
+  isPoint, isRole, isRoutePoint, isVariant, normalizeScene, normalizeStyle,
 } from "./predicates.js";
 
 export function parseBoard(value: unknown): SimpleBoard {
@@ -96,6 +96,15 @@ export function parseBoard(value: unknown): SimpleBoard {
         `${at}.author`,
         `"human" or "ai"`,
         `Keep the author you read from get_board; a custom name is refused rather than coerced.`,
+      );
+    }
+    if (candidate.createdBy !== undefined && !isAuthor(candidate.createdBy)) {
+      throw new BoardValidationError(
+        `Item ${index} has createdBy ${JSON.stringify(candidate.createdBy)}`,
+        "INVALID_AUTHOR",
+        `${at}.createdBy`,
+        `"human" or "ai"`,
+        `Keep createdBy as "human" or "ai", or omit it.`,
       );
     }
     if (itemIds.has(candidate.id)) {
@@ -276,12 +285,17 @@ export function parseBoard(value: unknown): SimpleBoard {
         `A route is the ordered waypoints of a connector. Draw the connector as type "line", or remove the field.`,
       );
     }
-    if (candidate.route !== undefined && (!Array.isArray(candidate.route) || candidate.route.length < 2)) {
+    /*
+     * Same bound as the write path. A persisted board above the limit must be
+     * rejected here too, or `parseBoard` would accept a route `normalizeItem`
+     * refuses and the two paths would disagree about what a board may hold.
+     */
+    if (candidate.route !== undefined && (!Array.isArray(candidate.route) || candidate.route.length < 2 || candidate.route.length > MAX_STROKE_POINTS)) {
       throw new BoardValidationError(
         `Item ${index} has a route with ${Array.isArray(candidate.route) ? candidate.route.length : "no"} points`,
         "ROUTE_POINTS_INVALID",
         `${at}.route`,
-        "an array of at least two {x,y} points",
+        `an array of 2-${MAX_STROKE_POINTS} {x,y} points`,
         `Omit route for a plain two-point arrow, or send the corners of the path including both endpoints.`,
       );
     }
@@ -313,6 +327,7 @@ export function parseBoard(value: unknown): SimpleBoard {
       text: candidate.text,
       color: candidate.color,
       author: candidate.author,
+      ...(candidate.createdBy && candidate.createdBy !== candidate.author ? { createdBy: candidate.createdBy } : {}),
       createdAt: typeof candidate.createdAt === "string" ? candidate.createdAt : now(),
       updatedAt: typeof candidate.updatedAt === "string" ? candidate.updatedAt : now(),
       ...(candidate.title ? { title: candidate.title } : {}),
@@ -323,6 +338,9 @@ export function parseBoard(value: unknown): SimpleBoard {
       ...(candidate.src ? { src: candidate.src } : {}),
       ...(candidate.mime ? { mime: candidate.mime } : {}),
       ...(candidate.groupId ? { groupId: candidate.groupId } : {}),
+      ...(Array.isArray(candidate.groupIds) && candidate.groupIds.length > 1
+        ? { groupIds: candidate.groupIds.filter((g): g is string => typeof g === "string" && g.length > 0 && g.length <= MAX_GROUP_ID).slice(0, 8) }
+        : {}),
       ...(candidate.emphasis ? { emphasis: candidate.emphasis } : {}),
       ...(candidate.variant ? { variant: candidate.variant } : {}),
       ...(candidate.role ? { role: candidate.role } : {}),

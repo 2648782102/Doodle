@@ -1,30 +1,26 @@
-/**
- * The two values a process derives about itself at startup.
- *
- * `SERVER_VERSION` reads `package.json` (or the version the plugin build
- * inlined) and `resolveWorkspaceRoot` resolves `DOODLE_WORKSPACE_ROOT`. Both
- * were separate files that each computed this module's own location on disk,
- * so a moved build output could make one of them resolve and the other not.
- * `packageRoot` is imported from `project-workspace.ts`, which already derives
- * it, so the derivation stays in one place.
- */
-
 import fs from "node:fs";
 import path from "node:path";
-import { projectWorkspace, packageRoot } from "./project-workspace.js";
+import { fileURLToPath } from "node:url";
 
 declare const __DOODLE_PLUGIN_VERSION__: string | undefined;
 
-const versionCandidates = [
-  path.resolve(packageRoot, "package.json"),
-  path.resolve(packageRoot, "..", "..", "package.json"),
+/*
+ * One derivation of the source directory for both values below. Two modules
+ * each computing it meant a build that moved the output could leave one
+ * resolving and the other not.
+ */
+const sourceDir = path.dirname(fileURLToPath(import.meta.url));
+const packageRoot = path.resolve(sourceDir, "../..");
+const candidates = [
+  path.resolve(sourceDir, "../../package.json"),
+  path.resolve(sourceDir, "../..", "..", "package.json"),
 ];
 
 function readVersion(): string {
   if (typeof __DOODLE_PLUGIN_VERSION__ === "string" && __DOODLE_PLUGIN_VERSION__) {
     return __DOODLE_PLUGIN_VERSION__;
   }
-  for (const candidate of versionCandidates) {
+  for (const candidate of candidates) {
     try {
       const parsed = JSON.parse(fs.readFileSync(candidate, "utf8")) as { version?: string };
       if (parsed.version) return parsed.version;
@@ -34,6 +30,29 @@ function readVersion(): string {
 }
 
 export const SERVER_VERSION = readVersion();
+
+export { packageRoot };
+
+function isPluginInternalPath(candidate: string): boolean {
+  return candidate.startsWith(path.join(packageRoot, ".codex"))
+    || candidate.includes(`${path.sep}.codex${path.sep}plugins${path.sep}`);
+}
+
+export function projectWorkspace(): string {
+  const candidates = [
+    process.env.DOODLE_WORKSPACE_ROOT?.trim(),
+    process.env.AI_DRAW_WORKSPACE_ROOT?.trim(),
+    process.env.CODEX_PROJECT_ROOT?.trim(),
+    process.env.PWD?.trim(),
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const resolved = path.resolve(candidate);
+    if (!isPluginInternalPath(resolved)) return resolved;
+  }
+  const cwd = process.cwd();
+  return isPluginInternalPath(cwd) ? packageRoot : cwd;
+}
 
 /** `DOODLE_WORKSPACE_ROOT` points project scanning at the open project; `AI_DRAW_WORKSPACE_ROOT` remains a legacy alias. */
 export function resolveWorkspaceRoot(): string {

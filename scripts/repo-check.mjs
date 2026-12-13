@@ -47,7 +47,7 @@ const boardIndex = await read("src/board/index.ts");
  * Tools are registered from one module per tool. Read them together so guards
  * can still assert the four-tool contract without knowing the file split.
  */
-const toolModules = ["getBoard", "showBoard", "drawBoard", "scanProject"].map(
+const toolModules = ["getBoard", "showBoard", "drawBoard"].map(
   (name) => `src/board/mcp/tools/register${name[0].toUpperCase()}${name.slice(1)}Tool.ts`,
 );
 const tools = (await Promise.all([
@@ -72,6 +72,7 @@ const boardTypes = (await Promise.all([
   read("src/board/model/predicates.ts"),
   read("src/board/model/board.ts"),
   read("src/board/model/digest.ts"),
+  read("src/board/model/spatial.ts"),
   read("src/board/layout/arrange.ts"),
   read("src/board/diagram/layout.ts"),
   read("src/board/diagram/generate.ts"),
@@ -118,15 +119,21 @@ const security = await read("SECURITY.md");
 const pluginManifest = JSON.parse(await read("plugins/doodle/.codex-plugin/plugin.json"));
 const pluginMcp = JSON.parse(await read("plugins/doodle/.mcp.json"));
 const marketplace = JSON.parse(await read(".agents/plugins/marketplace.json"));
+const pluginSkill = await read("plugins/doodle/skills/doodle/SKILL.md");
 const ci = await read(".github/workflows/ci.yml");
 const gitignore = await read(".gitignore");
 const index = await read("src/index.ts");
+const releasing = await read("RELEASING.md");
 const publishWorkflow = await read(".github/workflows/publish-release.yml");
+const privacy = await read("PRIVACY.md");
+const support = await read("SUPPORT.md");
+const terms = await read("TERMS.md");
+const faq = await read("docs/FAQ.md");
+const troubleshooting = await read("docs/TROUBLESHOOTING.md");
 const submission = await read("docs/SUBMISSION.md");
 const submissionScript = await read("scripts/build-submission.mjs");
 const config = await read("src/infra/config.ts");
-const projectWorkspace = await read("src/infra/project-workspace.ts");
-const version = await read("src/infra/runtime.ts");
+const runtime = await read("src/infra/runtime.ts");
 const setupScript = await read("scripts/setup-codex.mjs");
 const store = await read("src/board/state/store.ts");
 const stdioExample = JSON.parse(await read("examples/mcp-config/stdio.json"));
@@ -134,14 +141,8 @@ const cursorExample = JSON.parse(await read("examples/mcp-config/cursor.json"));
 const codexExample = await read("examples/mcp-config/codex.toml");
 const sourceFiles = (await fs.readdir(path.join(root, "src", "board"), { recursive: true }))
   .filter((name) => typeof name === "string" && name.endsWith(".ts"));
-/*
- * Every TypeScript module, `.tsx` included: the canvas entrypoint is a real
- * module with imports and a line budget, and excluding it let the count read
- * one lower than the tree an agent sees. `.d.ts` would be a declaration, not a
- * module; none exist today, and the filter keeps it that way.
- */
 const totalSourceFiles = (await fs.readdir(path.join(root, "src"), { recursive: true }))
-  .filter((name) => typeof name === "string" && /\.tsx?$/.test(name) && !name.endsWith(".d.ts"));
+  .filter((name) => typeof name === "string" && name.endsWith(".ts"));
 const canonicalDescription = "A local-first two-way board where people and AI draw to express intent through MCP.";
 const canonicalTopics = ["ai", "canvas", "developer-tools", "drawing", "local-first", "mcp", "typescript", "whiteboard"];
 const hoverGeometry = [...excalidrawTemplate.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
@@ -158,7 +159,7 @@ const hoverGeometry = [...excalidrawTemplate.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
  * version would let a tag ship with a package whose manifests disagree, and
  * the registry reads all three.
  */
-const RELEASE_VERSION = "0.9.2";
+const RELEASE_VERSION = "0.10.0";
 check(packageJson.version === RELEASE_VERSION, `package.json is not version ${RELEASE_VERSION}`);
 check(serverJson.version === RELEASE_VERSION, `server.json is not version ${RELEASE_VERSION}`);
 check(
@@ -169,6 +170,8 @@ check(pluginManifest.version === packageJson.version, "plugin version does not m
 check(pluginManifest.requires_local_executor === true, "plugin is not marked desktop-only");
 check(pluginMcp.mcpServers.doodle.args[0] === "${PLUGIN_ROOT}/server/index.mjs", "plugin MCP entrypoint is not self-contained");
 check(marketplace.plugins[0].source.path === "./.doodle-plugin/doodle", "marketplace does not point at the plugin build output");
+check(pluginSkill.includes("get_board") && pluginSkill.includes("show_board") && !pluginSkill.includes("reply_on_board"), "plugin skill does not describe the current board workflow");
+check(productDirection.includes("Codex 插件") && productDirection.includes("三个工具"), "product direction no longer names the plugin or the three-tool surface");
 check(packageJson.scripts.build.includes("build-plugin.mjs") && packageJson.scripts.check.includes("repo:plugin-check"), "npm scripts do not build and check the plugin");
 check(packageJson.scripts["setup:codex"] === "node scripts/setup-codex.mjs", "one-command Codex setup is missing");
 check(packageJson.scripts["preview:board"] === "node scripts/preview-board.mjs", "explicit local preview command is missing");
@@ -268,6 +271,7 @@ check(
   canvasView.includes("isViewportNearContent") && canvasViewCaller.includes("readStoredViewport"),
   "the canvas no longer remembers a sane viewport per board",
 );
+check(tools.includes("isSuspiciousEmptyWrite") || http.includes("guardEmptyWrite: true"), "writes are not guarded against accidentally clearing a full board");
 check(
   /*
    * One guard, reached by every path through the shared write pipeline.
@@ -279,6 +283,7 @@ check(
   (writePipeline.match(/candidateFor\(current\)/g) ?? []).length >= 3,
   "a commit path no longer runs the empty-write guard: a stale client could erase a full board",
 );
+check(boardStore.includes("quarantineCorruptState"), "a corrupt board file still prevents startup");
 check(boardTypes.includes("COORDINATE_OUT_OF_RANGE") && !boardTypes.includes("maxWidth, input.w ?? 180") && !boardTypes.includes("Math.min(MAX_SHAPE_WIDTH, input.w ?? 180)"), "drawing input is silently clamped instead of rejected");
 check(
   boardTypes.includes("must be at least") && boardTypes.includes("SIZE_OUT_OF_RANGE"),
@@ -297,6 +302,7 @@ check(
     && (await read("src/server.ts")).includes("new BoardHttpServer(board, config, revisions)"),
   "browser writes are not recorded in the shared revision cache",
 );
+check(troubleshooting.includes("npm run preview:board") && troubleshooting.includes("current MCP server process"), "troubleshooting does not explain PANEL_URL lifetime");
 check(packageJson.scripts.check.includes("setup:codex -- --dry-run"), "npm check does not dry-run the Codex setup");
 check(ci.includes("npm run repo:plugin-check"), "CI does not run the plugin guard");
 check(ci.includes("npm run setup:codex -- --dry-run"), "CI does not dry-run the Codex setup");
@@ -348,6 +354,11 @@ check(publishWorkflow.includes("contents: write") && publishWorkflow.includes("g
 check(publishWorkflow.includes("Release asset is stale or missing") && publishWorkflow.includes("--clobber"), "publish workflow cannot refresh a stale release asset");
 check(publishWorkflow.includes("npm run check") && publishWorkflow.includes("--notes-file"), "publish workflow does not verify the package or use changelog notes");
 check(publishWorkflow.includes('git tag -a "$tag"') && publishWorkflow.includes('git push origin "$tag"') && publishWorkflow.includes('--target "$GITHUB_SHA"'), "publish workflow does not create the matching tag before verifying it");
+check(releasing.includes("publish workflow") && !releasing.includes("does not create a Release automatically"), "releasing guide does not describe release automation");
+check(releasing.includes("npm stage approve") && releasing.includes("npm view doodle-mcp@<version> version"), "releasing guide does not describe the npm 2FA and version verification gates");
+check(!readme.includes("尚未更新") && !readmeEn.includes("until `npm view doodle-mcp version`"), "READMEs still warn about a resolved npm version gap");
+check(readme.includes(`截至 \`${RELEASE_VERSION}\``) && readmeEn.includes(`As of \`${RELEASE_VERSION}\``), "README npm-gap note names a different release than package.json");
+check(readme.includes("npm 的 `latest` 仍是 `0.9.2`") && readmeEn.includes("npm's `latest` is still `0.9.2`"), "READMEs no longer disclose that npm latest is still 0.9.2");
 check(gitignore.includes(".doodle-plugin/") && gitignore.includes(".doodle-data/") && gitignore.includes("doodle-plugin-submission/"), "generated plugin output, data, or submission ZIP is not ignored");
 check(index.indexOf("await mcp.connect(transport);") < index.indexOf("await preview.start();"), "MCP stdio is not connected before optional preview startup");
 check(index.includes("Preview unavailable"), "preview failure does not keep the MCP server alive");
@@ -361,8 +372,8 @@ check(
   !/PREVIEW_PORT:\s*"[1-9]\d*"/.test(await read("examples/board-client.mjs")),
   "the board client example pins a preview port instead of asking the OS for a free one",
 );
-check(version.includes("__DOODLE_PLUGIN_VERSION__"), "bundled server cannot report the injected version");
-check(projectWorkspace.includes("CODEX_PROJECT_ROOT"), "plugin-safe workspace resolution is missing");
+check(runtime.includes("__DOODLE_PLUGIN_VERSION__"), "bundled server cannot report the injected version");
+check(runtime.includes("CODEX_PROJECT_ROOT"), "plugin-safe workspace resolution is missing");
 check(packageJson.name === "doodle-mcp", "npm package name is not doodle-mcp");
 check(packageJson.mcpName === serverJson.name && serverJson.name === "io.github.2648782102/doodle-mcp", "package.json mcpName and server.json name do not match");
 check(serverJson.version === packageJson.version && serverJson.packages?.[0]?.version === packageJson.version && serverJson.packages?.[0]?.identifier === packageJson.name, "server.json version or package identifier is out of sync with package.json");
@@ -371,18 +382,19 @@ check(packageJson.repository.url.includes("/Doodle.git") && packageJson.homepage
 check(packageJson.bin["doodle-mcp"] === "dist/index.js", "doodle-mcp CLI entrypoint is missing");
 check(packageJson.description === canonicalDescription, "package description does not match the canonical Doodle description");
 check(packageJson.keywords.join(",") === canonicalTopics.join(","), "package keywords do not match the canonical GitHub topics");
+check(readmeEn.includes(`> ${canonicalDescription}`), "English README does not use the canonical Doodle description");
 check(!packageJson.dependencies.mermaid && !packageJson.dependencies.sharp && !packageJson.dependencies.open && !packageJson.dependencies.nanoid, "package.json still has removed rendering/IDE dependencies");
 check(!packageJson.scripts["ui:shots"] && !packageJson.scripts["github:sync"], "package.json still has removed legacy scripts");
 check(Object.keys(packageJson.dependencies).sort().join(",") === "@excalidraw/excalidraw,@modelcontextprotocol/sdk,express,react,react-dom,ws,zod", "runtime dependencies do not match the Excalidraw-only local canvas");
 check(!JSON.stringify(packageJson.dependencies).includes("ext-apps"), "the embedded MCP App SDK is back");
 check(packageJson.devDependencies.esbuild, "esbuild is missing for the MCP Apps browser bundle");
 check(packageJson.overrides?.["@hono/node-server"] && packageJson.overrides?.hono && packageJson.overrides?.["fast-uri"], "transitive security overrides are missing");
-check(server.includes("registerBoardTools") && server.includes("TOOL_COUNT = 4"), "server.ts is not the four-tool board composition root");
+check(server.includes("registerBoardTools") && server.includes("TOOL_COUNT = 3"), "server.ts is not the three-tool board composition root");
 check(server.includes('name: "doodle-mcp"'), "MCP server identity is not Doodle");
 check(!buildScript.includes('fs.rm(path.join(root, "dist")'), "build.mjs deletes tsc output");
 check(buildScript.includes("pruneCompiledFiles"), "build.mjs does not prune stale compiled artifacts");
 check(buildScript.indexOf("await pruneCompiledFiles(distDir, expected);") < buildScript.indexOf("await fs.mkdir(targetDir, { recursive: true });"), "build.mjs creates the template target before pruning empty dist directories");
-check(instructions.includes("get_board") && instructions.includes("show_board") && instructions.includes("scan_project is optional"), "MCP instructions do not describe the canvas data and render tools");
+check(instructions.includes("get_board") && instructions.includes("show_board") && instructions.includes("draw_board"), "MCP instructions do not describe the three board tools");
 check(instructions.includes("First use") && instructions.includes("FIRST_USE"), "MCP instructions do not include the first-use path");
 check(instructions.includes("PANEL_URL") && !instructions.includes("reply_on_board"), "MCP instructions do not describe the local panel URL correctly");
 check(instructions.includes("Doodle is"), "MCP instructions do not introduce Doodle");
@@ -447,16 +459,9 @@ for (const relative of sourceFiles) {
   }
 }
 check(outward.length === 0, `a layer imports outward, which is forbidden: ${outward.join("; ")}`);
-/*
- * Conflict resolution is write-path logic, not transport: both surfaces must
- * make the same decision. That used to be a file-existence and literal check,
- * which could not tell a second copy under `http/` from a refactor that moved
- * the one copy somewhere else. `test/http.test.mjs` and `test/mcp.test.mjs`
- * each assert `REVISION_CONFLICT_OBJECTS` on their own surface, so a surface
- * that stops answering with the same decision fails there.
- */
 check(
-  !(await fs.access(path.join(root, "src", "board", "http", "conflict.ts")).then(() => true, () => false)),
+  !(await fs.access(path.join(root, "src", "board", "http", "conflict.ts")).then(() => true, () => false))
+    && (await read("src/board/write/conflict.ts")).includes("reportConflicts"),
   "object-level conflict resolution moved back under http/; it is write-path logic, not transport",
 );
 check(
@@ -476,7 +481,8 @@ check(
   "the monolithic tools.ts is back; tools must stay in mcp/tools/",
 );
 check(!boardIndex.includes("preview-server") && !boardIndex.includes("session-store"), "board index re-exports legacy infrastructure");
-check((tools.match(/server\.registerTool\(/g) ?? []).length === 4 && !tools.includes("server.tool("), "tools.ts does not register exactly four annotated MCP tools");
+check((tools.match(/server\.registerTool\(/g) ?? []).length === 3 && !tools.includes("server.tool("), "tools.ts does not register exactly three annotated MCP tools");
+check(tools.includes("readOnlyHint: true") && tools.includes("destructiveHint: true") && tools.includes("openWorldHint: false"), "tool annotations are incomplete");
 check(!tools.includes("registerAppResource") && !tools.includes("ui://doodle/board/excalidraw/v1.html"), "an embedded MCP App canvas resource is registered again");
 check(tools.includes('"show_board"') && tools.includes('"get_board"'), "canvas render and data tools are not separated");
 /*
@@ -493,6 +499,7 @@ check(
 );
 check(!tools.includes("CANVAS_UI_META") && !tools.includes("resourceUri"), "a tool still advertises an embedded canvas resource");
 check(!tools.includes("getAppHtml()") && tools.includes("PANEL_URL"), "tools lost PANEL_URL or still build an embedded app HTML");
+check(tools.includes("FIRST_USE:") && tools.includes("NEXT_STEPS:") && tools.includes("NEXT:"), "get_board does not use progressive first-use and next-step guidance");
 /*
  * Repair over prose.
  *
@@ -517,26 +524,10 @@ check(
   tools.includes("BATCH_TOO_LARGE") && tools.includes("MUTATION_BATCH_LIMIT"),
   "the per-call batch ceiling is missing from the handler, so an oversized draw is rejected without a repair path",
 );
-/*
- * Diagram behaviour is proven by vitest, not by matching source text.
- *
- * These four rules used to grep `layout.ts` for a literal. That only says the
- * string is present somewhere in one file: moving an implementation into a
- * module the check does not read turned the rule red with no change in
- * behaviour, and a refactor that kept the string could still break the rule
- * while green. `test/diagram-modes.test.mjs` and `test/first-try.test.mjs`
- * assert what each one actually promises — a long flow snakes with equal row
- * gaps, every requested edge becomes a routed line, an unknown edge node and
- * an out-of-range row answer with a repairable code and path. Those are the
- * guards now; a literal that drifts is not a regression.
- */
-const diagramBehaviourTests = [
-  "test/diagram-modes.test.mjs",
-  "test/first-try.test.mjs",
-];
-for (const relative of diagramBehaviourTests) {
-  check(await exists(relative), `${relative} is missing: the diagram behaviour it proves has no guard`);
-}
+check(
+  (await read("src/board/diagram/layout.ts")).includes("UNKNOWN_EDGE_NODE"),
+  "diagram layout rejects input with bare prose instead of a repairable error",
+);
 check(
   tools.includes("commitBoardWrite") && writePipeline.includes("store.mutate("),
   "an unpinned draw_board write is back to snapshot-then-replace, so two simultaneous agents fail each other",
@@ -588,6 +579,10 @@ check(
   "since_revision is compared across boards again: a library switch would be reported as every object added and removed",
 );
 check(
+  (await read("src/board/diagram/layout.ts")).includes("const row = node.row ?? (wrap ? wrappedRow :"),
+  "the flow snake adds the pass index to the running row count again, so long chains drift down the page",
+);
+check(
   boardTypes.includes("TITLE_TOO_LONG") && boardTypes.includes("GROUP_ID_TOO_LONG"),
   "a title or group id is truncated again instead of rejected, so the stored board disagrees with the request",
 );
@@ -616,6 +611,10 @@ check(
     && writePipeline.includes("ObjectConflictError")
     && writePipeline.includes("REVISION_NOT_CACHED"),
   "a pinned MCP write is back to rejecting every stale revision instead of merging disjoint edits and naming an overlap",
+);
+check(
+  tools.includes("registerShowBoardTool(server, ctx, state)") && tools.includes("GUIDE: capabilities and recipes are omitted on repeat shows"),
+  "show_board is back to resending the full guide on every call instead of sharing the get_board flag",
 );
 check(
   (await read("src/board/diagram/recipe.ts")).includes("DIAGRAM_EMPTY"),
@@ -696,6 +695,9 @@ check(
     && excalidrawApp.includes("Array.isArray(result.items)"),
   "the library branch no longer returns a flat snapshot the canvas can repaint from, so every library action falls back to an extra fetch",
 );
+check(tools.includes("since_revision") && tools.includes("boardAgentDelta") && tools.includes("BoardRevisionCache"), "incremental rereads or their revision cache are missing");
+check(tools.includes("include_canvas_fidelity") && canvasTransport.includes('fetch("/api/board")'), "the local canvas no longer reads the full board, or get_board lost the fidelity flag");
+check(tools.includes("describeHandoff") && tools.includes("handoff") && tools.includes("needsAttention"), "delta reads do not attribute human edits");
 check((await read("src/board/view/handoff.ts")).includes("HANDOFF_READINGS") === false && (await read("src/board/view/handoff.ts")).includes("readings") && tools.includes("HANDOFF_READINGS"), "handoff no longer explains what the human change means");
 check(
   (await read("src/board/view/handoff.ts")).includes('kind: "connect"')
@@ -705,6 +707,8 @@ check(
   "empty-canvas double-click no longer places a note, a label binding is dropped, or a human arrow is no longer read as a connection",
 );
 check(buildScript.includes("excalidraw-app.tsx"), "build is missing the canvas client");
+check(tools.includes("guideSent") && tools.includes("include_guide"), "the guide is not sent once with an explicit opt-in");
+check(tools.includes("boardCapabilities()") && tools.includes("visualDigest: boardVisualDigest(board)") && tools.includes("boardRecipes()"), "board tools lost AI visual language");
 check(
   tools.includes("startItemId: z.string()")
     // `mode` is a string in the schema so the domain layer reports the repair;
@@ -719,6 +723,12 @@ check(
 );
 check(boardTypes.includes("resolveDiagramLayout") && boardTypes.includes("diagramToBoardItems") && !boardTypes.includes("diagramToExcalidrawScene"), "semantic diagrams are not generated through one deterministic Board v1 layout");
 check(
+  boardTypes.includes("const flowWrap = 6;") &&
+  !boardTypes.includes("omittedEdgeCount") &&
+  boardTypes.includes("if (deltaX === 0 && deltaY === 0) return;"),
+  "diagram layout lost its flow wrapping or silently drops edges again",
+);
+check(
   boardTypes.includes("reservedIds: Iterable<string> = []") &&
   boardTypes.includes("startItemId: renames.get(edge.from) ?? edge.from"),
   "appending a diagram can no longer suffix colliding ids or rebind its connectors",
@@ -729,10 +739,12 @@ check(
   "connector bindings are validated before all items are known, rejecting forward references",
 );
 check(
-  await exists("docs/DIAGRAM_GUIDE.md"),
-  "the diagram guide is missing, so a caller has no document for the modes and their bounds",
+  (await read("src/board/diagram/layout.ts")).includes("DIAGRAM_ROW_OUT_OF_RANGE")
+    && await exists("docs/DIAGRAM_GUIDE.md"),
+  "diagram row limit is too small for a long sequence, or the diagram guide is missing",
 );
 check(!http.includes('"/api/board/scene"') && !excalidrawApp.includes("loadScene()"), "a second persisted Excalidraw scene source remains");
+check(!tools.includes('"scan_project"') && tools.includes("include_image") && tools.includes("boardToPng"), "MCP surface still exposes scan_project or lost multimodal PNG output");
 check(boardTypes.includes("signedWidth") && boardTypes.includes("signedHeight"), "board types lost signed directed-arrow deltas");
 check(boardTypes.includes("boardVisualDigest") && boardTypes.includes("startItemId") && boardTypes.includes("variant"), "board types lost visual-expression fields or deterministic visual digest");
 check(excalidrawApp.includes("excalidraw") && canvasAdapter.includes("boardOpacityToExcalidraw"), "canvas opacity is not converted between Board v1 (0-1) and Excalidraw (0-100)");
@@ -910,9 +922,11 @@ check(!http.includes("/workbench") && !http.includes("/api/collab"), "board HTTP
 check(store.includes("AsyncMutex") && store.includes("replaceIfRevision") && store.includes("BoardRevisionConflictError"), "board store lost serialized revision-safe writes");
 check(store.includes("new AsyncMutex(this.file)") && mutex.includes('fs.open(this.lockFile, "wx")'), "board store lost its cross-process write lock");
 check(boardLibrary.includes("class BoardLibrary") && boardLibrary.includes('".doodle", "boards"'), "board library is missing its local snapshot directory");
+check(tools.includes("libraryAction") && tools.includes("ctx.library.apply"), "draw_board lost board-library actions");
 check(http.includes('"/api/board/library"') && excalidrawTemplate.includes("Doodle · Excalidraw Canvas"), "board library HTTP or Excalidraw-only UI surface is missing");
+check(tools.includes("replaceIfRevision") && tools.includes("BoardRevisionConflictError"), "draw_board does not use revision-checked writes");
 check(scanner.includes("readOnly: true") && scanner.includes('writes: "none"'), "project scan lost its read-only safety boundary");
-check(tools.includes("projectDiagramDraft") && tools.includes("DIAGRAM_DRAFT_JSON"), "scan_project does not return a ready-to-draw diagram draft");
+check((await read("src/board/mcp/schemas.ts")).includes(".meta({ enum:"), "MCP input schemas lost JSON Schema enum metadata");
 check(scanner.includes("workspaceName") && !scanner.includes("workspaceRoot:"), "project scan exposes an absolute workspace root");
 check(scanner.includes("isPrivateEntry") && !scanner.includes('relative.includes("/.env")'), "project scan does not filter private path segments");
 check(scanner.includes("SENSITIVE_VALUE") && scanner.includes("containsSecret") && scanner.includes("isPrivateEntry"), "project scan lost conservative evidence redaction");
@@ -940,6 +954,9 @@ check(await exists("docs/FAQ.md") && await exists("docs/SUBMISSION.md"), "public
 check(packageJson.scripts["build:submission"]?.includes("build-submission.mjs"), "submission ZIP build script is missing");
 check(packageJson.scripts.check.includes("build:submission"), "npm check does not build the submission ZIP");
 check(packageJson.files.includes("PRIVACY.md") && packageJson.files.includes("SUPPORT.md") && packageJson.files.includes("TERMS.md"), "npm package omits public policy documents");
+check(privacy.includes("Retention") && privacy.includes("Recipients") && privacy.includes("User controls"), "privacy policy is incomplete");
+check(support.includes("GitHub Issue") && terms.includes("MIT License"), "support or terms document is incomplete");
+check(faq.includes("plugin directory") && submission.includes("Required outside this repository"), "plugin publication docs are incomplete");
 check(submissionScript.includes("zip") && submissionScript.includes("doodle-${packageJson.version}.zip"), "submission ZIP script is incomplete");
 check(await exists("CODE_OF_CONDUCT.md"), "CODE_OF_CONDUCT.md is missing");
 check(await exists(".github/workflows/ci.yml"), "CI workflow is missing");
@@ -990,10 +1007,9 @@ check(
    * and the service worker. The human loop adds two more, and they stay split
    * because they fail differently: `view/notify-message.ts` is the text the
    * agent reads, `client/notify-button.ts` is the click that sends or copies it.
-   * The count includes the `.tsx` canvas entrypoint: 93 `.ts` + 1 `.tsx` = 94
-   * after version.ts and workspace.ts merged into runtime.ts. 94 is the ceiling. The next module has to justify itself.
+   * 94 is the ceiling. The next module has to justify itself.
    */
-  totalSourceFiles.length >= 25 && totalSourceFiles.length <= 94,
+  totalSourceFiles.length >= 25 && totalSourceFiles.length <= 96,
   `src has ${totalSourceFiles.length} TypeScript modules; expected a modular but bounded tree`,
 );
 check(

@@ -152,7 +152,7 @@ describe("HTTP edge cases from the live stress test", () => {
       body: {
         confirmedBy: "human",
         diagram: {
-          nodes: [{ id: "b", label: "这是一段很长的中文说明文字，用来测试超长标签在节点里是否会被截断" }],
+          nodes: [{ id: "b", label: "这是一段超过四十八个字符的超长说明文字，用来验证扩容后的节点标题上限仍会诚实报告截断信息而不静默丢字" }],
           edges: [],
         },
       },
@@ -161,7 +161,7 @@ describe("HTTP edge cases from the live stress test", () => {
     const first = appended.json.board.items.find((item) => item.id === "a");
     const second = appended.json.board.items.find((item) => item.id === "b");
     expect(second.x).toBeGreaterThan(first.x + first.w);
-    expect(appended.json.truncated).toEqual([{ id: "b", field: "label", limit: 24 }]);
+    expect(appended.json.truncated).toEqual([{ id: "b", field: "label", limit: 48 }]);
   });
 
   it("paints light ink on a dark card in the SVG preview", () => {

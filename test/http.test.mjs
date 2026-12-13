@@ -688,7 +688,7 @@ describe("HTTP and WebSocket security boundaries", () => {
   });
 
   it("rejects sibling-prefix path traversal and cross-origin writes or WebSockets", async () => {
-    const { isPathWithinRoot } = await import("../dist/board/http/assets.js");
+    const { isPathWithinRoot } = await import("../dist/board/http/security.js");
     expect(isPathWithinRoot("/tmp/templates/excalidraw", "/tmp/templates/excalidraw/index.css")).toBe(true);
     expect(isPathWithinRoot("/tmp/templates/excalidraw", "/tmp/templates/excalidraw.html")).toBe(false);
     expect(isPathWithinRoot("/tmp/templates/excalidraw", "/tmp/templates/excalidraw-app.tsx")).toBe(false);

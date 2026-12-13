@@ -251,28 +251,6 @@ export function routeEdges(
 }
 
 /**
- * The label anchor of a routed edge: the middle of its longest segment.
- *
- * A caption on the geometric midpoint can land on a corner or inside a card.
- * The longest segment is the part a reader actually follows, and its midpoint
- * leaves room for an arrowhead on the short final stub.
- */
-export function routeLabelAnchor(points: BoardPoint[]): BoardPoint {
-  if (points.length === 0) return { x: 0, y: 0 };
-  if (points.length === 1) return points[0];
-  let best = { index: 0, length: -1 };
-  for (let index = 1; index < points.length; index += 1) {
-    const left = points[index - 1];
-    const right = points[index];
-    const length = Math.abs(right.x - left.x) + Math.abs(right.y - left.y);
-    if (length > best.length) best = { index, length };
-  }
-  const start = points[best.index - 1];
-  const end = points[best.index];
-  return { x: Math.round((start.x + end.x) / 2), y: Math.round((start.y + end.y) / 2) };
-}
-
-/**
  * The first point along a route where a label plate fits without touching a
  * card or another connector.
  *

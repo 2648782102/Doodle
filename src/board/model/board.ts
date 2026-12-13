@@ -11,7 +11,7 @@ import { MAX_ITEMS, MAX_NOTES, MAX_TEXT } from "./limits.js";
 import type {
   BoardAuthor, BoardItem, BoardItemInput, BoardItemPatch, BoardNote, SimpleBoard,
 } from "./types.js";
-import { makeId, now } from "./fingerprint.js";
+import { makeId, now } from "./clock.js";
 import { isAuthor, normalizeItem, parseBoard } from "./validate.js";
 import { BoardValidationError } from "../errors.js";
 import { stableItemFingerprint } from "./fingerprint.js";
@@ -133,10 +133,11 @@ function rejectTypeChange(existing: BoardItem, patch: Partial<BoardItemInput>, p
   }
 }
 
-/** Keep a stored scene copy on the same coordinates the item just moved to. */
-function syncSceneGeometry(item: BoardItem): BoardItem {
+/** Keep a stored scene copy on the same coordinates the item just moved to. A line keeps its dragged bends unless the endpoint moved. */
+function syncSceneGeometry(item: BoardItem, previous?: BoardItem): BoardItem {
   const element = item.scene?.element;
   if (!element) return item;
+  const endpointMoved = !previous || previous.x !== item.x || previous.y !== item.y || previous.w !== item.w || previous.h !== item.h;
   return {
     ...item,
     scene: {
@@ -147,7 +148,7 @@ function syncSceneGeometry(item: BoardItem): BoardItem {
         y: item.y,
         width: Math.abs(item.w),
         height: Math.abs(item.h),
-        ...(item.type === "line" ? { points: [[0, 0], [item.w, item.h]] } : {}),
+        ...(item.type === "line" && endpointMoved ? { points: [[0, 0], [item.w, item.h]] } : {}),
       },
     },
   };
@@ -192,12 +193,13 @@ export function updateBoardItem(
     );
   }
   rejectTypeChange(existing, patch, "updates[].type");
-  const normalized = normalizeItem({ ...existing, ...patch, id, author });
+  const creator = existing.createdBy ?? existing.author;
+  const normalized = normalizeItem({ ...existing, ...patch, id, author, createdBy: creator });
   const timestamp = now();
   const next = touchBoard({
     ...board,
     items: board.items.map((item) => item.id === id
-      ? syncSceneGeometry({ ...normalized, createdAt: existing.createdAt, updatedAt: timestamp })
+      ? syncSceneGeometry({ ...normalized, createdAt: existing.createdAt, updatedAt: timestamp }, existing)
       : item),
   });
   return followBoundArrows(board, next, new Set([id]));
@@ -279,12 +281,19 @@ export function updateBoardItems(
      */
     rejectTypeChange(item, patch, "updates[].type");
     const patchAuthor = options?.authorFromPatch && isAuthor(patch.author) ? patch.author : author;
-    const merged = { ...item, ...patch, id: item.id, author: patchAuthor };
+    const creator = item.createdBy ?? item.author;
+    const merged = {
+      ...item,
+      ...patch,
+      id: item.id,
+      author: patchAuthor,
+      ...(creator !== patchAuthor ? { createdBy: creator } : { createdBy: undefined }),
+    };
     if (stableItemFingerprint(merged) === stableItemFingerprint(item)) return item;
     const recolor = patchAuthor === "ai" && !options?.authorFromPatch && (patch.color !== undefined || patch.style?.textColor !== undefined);
     const normalized = recolor ? withComfortableInk(normalizeItem(merged)) : normalizeItem(merged);
     changed = true;
-    return syncSceneGeometry({ ...normalized, createdAt: item.createdAt, updatedAt: timestamp });
+    return syncSceneGeometry({ ...normalized, createdAt: item.createdAt, updatedAt: timestamp }, item);
   });
   if (!changed) return board;
   return followBoundArrows(board, touchBoard({ ...board, items }), new Set(updates.map((update) => update.id)));
@@ -327,7 +336,22 @@ export function removeBoardItems(board: SimpleBoard, ids: string[]): SimpleBoard
 }
 
 export function replaceBoardContent(current: SimpleBoard, incoming: unknown): SimpleBoard {
-  const parsed = parseBoard(incoming);
+  let hydrated = incoming;
+  if (incoming && typeof incoming === "object" && Array.isArray((incoming as { items?: unknown[] }).items)) {
+    const srcById = new Map(current.items.filter((i) => i.type === "image" && i.src).map((i) => [i.id, i.src!]));
+    if (srcById.size > 0) {
+      hydrated = {
+        ...(incoming as Record<string, unknown>),
+        items: (incoming as { items: Array<Record<string, unknown>> }).items.map((raw) => {
+          if (raw && typeof raw === "object" && raw.type === "image" && !raw.src && typeof raw.id === "string" && srcById.has(raw.id)) {
+            return { ...raw, src: srcById.get(raw.id) };
+          }
+          return raw;
+        }),
+      };
+    }
+  }
+  const parsed = parseBoard(hydrated);
   return touchBoard({ ...parsed, id: current.id, title: current.title, revision: current.revision });
 }
 

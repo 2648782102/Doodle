@@ -1,21 +1,14 @@
 /**
  * Obstacle-avoiding orthogonal connector routing.
  *
- * The previous router chose a side and then drew one elbow through the
- * midpoint of the gutter. That is fine for a chain, but a skip edge such as
- * `auth → cache` used the same gutter as `auth → user` and ran straight through
- * the card in between. The picture looked routed while still hiding meaning.
- *
- * This is the standard rectilinear answer: build the Hanan grid (the x and y
- * lines through every obstacle's expanded corners), mark the grid edges that
- * cross a card, and run A* with a bend penalty. Shortest path, no crossings,
- * deterministic.
+ * Build the Hanan grid (the x and y lines through every obstacle's expanded
+ * corners), mark the grid edges that cross a card, and run A* with a bend
+ * penalty. Shortest path, no crossings, deterministic.
  *
  * Pure: no clocks, no randomness, no scene state.
  */
 
 import type { BoardPoint } from "../model/types.js";
-import { BEND_COST, key, search, type Grid, type Side } from "./orthogonal-search.js";
 
 export interface Rect {
   x: number;
@@ -164,11 +157,8 @@ function simplify(points: BoardPoint[]): BoardPoint[] {
 }
 
 /**
- * Route one connector around every obstacle.
- *
- * Port offset separates siblings: the third arrow leaving the same side of the
- * same card starts a little further along it instead of exactly on top of the
- * first. The offset is chosen by the caller from a per-side counter.
+ * Route one connector around every obstacle. The caller's port offset
+ * separates siblings leaving the same side of the same card.
  */
 export function routeAround(
   from: Rect,
@@ -263,12 +253,9 @@ export function routeAround(
 }
 
 /**
- * Connect a port to the searched path without a diagonal seam.
- *
- * Horizontal ports must leave horizontally and vertical ports vertically. The
- * grid snaps a hand-placed port onto the nearest grid line, so a direct join is
- * occasionally off by a few pixels; adding one corner costs nothing visually
- * and keeps every segment orthogonal.
+ * Connect a port to the searched path without a diagonal seam: the grid snaps
+ * a hand-placed port onto the nearest line, so one extra corner keeps every
+ * segment orthogonal.
  */
 function joinPorts(
   startPort: BoardPoint,
@@ -297,4 +284,166 @@ function joinPorts(
   }
   points.push(endPort);
   return points;
+}
+
+/** Cost of one 90-degree turn, in canvas units. */
+const BEND_COST = 26;
+
+interface Grid {
+  xs: number[];
+  ys: number[];
+  index: Map<string, number>;
+  /** Openness of the edge between two adjacent grid points, by key. */
+  open: Map<string, boolean>;
+}
+
+function key(x: number, y: number): string {
+  return `${x},${y}`;
+}
+
+interface HeapEntry {
+  state: string;
+  cost: number;
+  estimate: number;
+}
+
+/** Binary heap; ties broken by insertion order for determinism. */
+class Heap {
+  private items: Array<HeapEntry & { order: number }> = [];
+  private counter = 0;
+
+  push(entry: HeapEntry): void {
+    this.items.push({ ...entry, order: this.counter++ });
+    let index = this.items.length - 1;
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (this.before(this.items[index], this.items[parent])) {
+        [this.items[index], this.items[parent]] = [this.items[parent], this.items[index]];
+        index = parent;
+      } else break;
+    }
+  }
+
+  pop(): HeapEntry | undefined {
+    const first = this.items[0];
+    const last = this.items.pop();
+    if (this.items.length && last) {
+      this.items[0] = last;
+      let index = 0;
+      for (;;) {
+        const left = index * 2 + 1;
+        const right = left + 1;
+        let smallest = index;
+        if (left < this.items.length && this.before(this.items[left], this.items[smallest])) smallest = left;
+        if (right < this.items.length && this.before(this.items[right], this.items[smallest])) smallest = right;
+        if (smallest === index) break;
+        [this.items[index], this.items[smallest]] = [this.items[smallest], this.items[index]];
+        index = smallest;
+      }
+    }
+    return first;
+  }
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  private before(a: HeapEntry & { order: number }, b: HeapEntry & { order: number }): boolean {
+    return a.estimate < b.estimate || (a.estimate === b.estimate && a.order < b.order);
+  }
+}
+
+type Side = "left" | "right" | "top" | "bottom";
+
+/**
+ * A* over grid points, with direction in the state so a turn can cost more.
+ * The caller tries the four sides and keeps the cheapest complete path.
+ */
+function search(
+  grid: Grid,
+  start: BoardPoint,
+  goal: BoardPoint,
+  startSide: Side,
+): BoardPoint[] | undefined {
+  /*
+   * Snap the escape points onto the grid. They were added as candidates, so an
+   * exact match exists unless two boxes share an edge exactly; rounding keeps
+   * that case working instead of returning no route.
+   */
+  const snap = (point: BoardPoint): BoardPoint => ({
+    x: grid.xs.reduce((best, value) => (Math.abs(value - point.x) < Math.abs(best - point.x) ? value : best), grid.xs[0]),
+    y: grid.ys.reduce((best, value) => (Math.abs(value - point.y) < Math.abs(best - point.y) ? value : best), grid.ys[0]),
+  });
+  const from = snap(start);
+  const to = snap(goal);
+  const goalId = key(to.x, to.y);
+  const initial = key(from.x, from.y);
+  const h = (point: BoardPoint): number => Math.abs(point.x - to.x) + Math.abs(point.y - to.y);
+  const best = new Map<string, number>();
+  const cameFrom = new Map<string, string>();
+  const heap = new Heap();
+  const dirs: Array<{ dx: number; dy: number; side: Side }> = [
+    { dx: 1, dy: 0, side: "right" },
+    { dx: -1, dy: 0, side: "left" },
+    { dx: 0, dy: 1, side: "bottom" },
+    { dx: 0, dy: -1, side: "top" },
+  ];
+  const stateKey = (id: string, side: Side): string => `${id}:${side}`;
+  for (const dir of dirs) {
+    if (dir.side !== startSide) continue;
+    const state = stateKey(initial, dir.side);
+    best.set(state, 0);
+    heap.push({ state, cost: 0, estimate: h(from) });
+  }
+  if (heap.size === 0) {
+    best.set(stateKey(initial, startSide), 0);
+    heap.push({ state: stateKey(initial, startSide), cost: 0, estimate: h(from) });
+  }
+  const pointOf = (id: string): BoardPoint => {
+    const index = grid.index.get(id)!;
+    const yi = index % grid.ys.length;
+    const xi = (index - yi) / grid.ys.length;
+    return { x: grid.xs[xi], y: grid.ys[yi] };
+  };
+  let found: { state: string; cost: number } | undefined;
+  let guard = 0;
+  while (heap.size && guard++ < 200_000) {
+    const entry = heap.pop()!;
+    if (entry.cost !== best.get(entry.state)) continue;
+    const [id, side] = entry.state.split(":") as [string, Side];
+    if (id === goalId) {
+      if (!found || entry.cost < found.cost) found = { state: entry.state, cost: entry.cost };
+      break;
+    }
+    const point = pointOf(id);
+    const xi = grid.xs.indexOf(point.x);
+    const yi = grid.ys.indexOf(point.y);
+    for (const dir of dirs) {
+      const nx = xi + dir.dx;
+      const ny = yi + dir.dy;
+      if (nx < 0 || ny < 0 || nx >= grid.xs.length || ny >= grid.ys.length) continue;
+      const nextPoint = { x: grid.xs[nx], y: grid.ys[ny] };
+      const nextId = key(nextPoint.x, nextPoint.y);
+      const segment = id < nextId ? `${id}|${nextId}` : `${nextId}|${id}`;
+      if (!grid.open.get(segment)) continue;
+      const step = Math.abs(nextPoint.x - point.x) + Math.abs(nextPoint.y - point.y);
+      const cost = entry.cost + step + (dir.side === side ? 0 : BEND_COST);
+      const nextState = stateKey(nextId, dir.side);
+      if (cost >= (best.get(nextState) ?? Infinity)) continue;
+      best.set(nextState, cost);
+      cameFrom.set(nextState, entry.state);
+      heap.push({ state: nextState, cost, estimate: cost + h(nextPoint) });
+    }
+  }
+  if (!found) return undefined;
+  const path: BoardPoint[] = [];
+  let cursor: string | undefined = found.state;
+  const seen = new Set<string>();
+  while (cursor && !seen.has(cursor)) {
+    seen.add(cursor);
+    path.push(pointOf(cursor.split(":")[0]));
+    cursor = cameFrom.get(cursor);
+  }
+  path.reverse();
+  return path.length >= 2 ? path : undefined;
 }

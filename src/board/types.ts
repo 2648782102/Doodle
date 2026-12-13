@@ -37,6 +37,7 @@ export type {
   BoardTextAlign,
   BoardVariant,
   DiagramEdgeInput,
+  DiagramGroupInput,
   DiagramInput,
   DiagramLayout,
   DiagramMode,
@@ -73,7 +74,7 @@ export {
   VARIANTS,
 } from "./model/limits.js";
 
-export { makeId, now } from "./model/fingerprint.js";
+export { makeId, now } from "./model/clock.js";
 
 export { normalizeItem, parseBoard } from "./model/validate.js";
 
@@ -94,6 +95,8 @@ export {
 
 export { boardVisualDigest } from "./model/digest.js";
 
+export { analyzeStrokeTargets, type StrokeGestureKind, type StrokeSpatialAnalysis } from "./model/spatial.js";
+
 export { diagnoseBoard } from "./model/diagnose.js";
 
 export { layoutBoardItems } from "./layout/arrange.js";
@@ -101,3 +104,5 @@ export { layoutBoardItems } from "./layout/arrange.js";
 export { placeDiagramBeside, resolveDiagramLayout } from "./diagram/layout.js";
 
 export { diagramToBoardItems, diagramTruncations } from "./diagram/generate.js";
+
+export { boardToPng, extractBoardImageContents } from "./svg/raster.js";

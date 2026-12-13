@@ -7,7 +7,7 @@
  */
 
 import { createEmptyBoard, parseBoard, type SimpleBoard } from "../types.js";
-import { makeId, now } from "../model/fingerprint.js";
+import { makeId, now } from "../model/clock.js";
 
 export interface BoardLibraryEntry {
   id: string;

@@ -8,7 +8,6 @@
 
 import type { BoardItem } from "../model/types.js";
 import { edgeLength, pointOnEdge, spreadStackedAnchors, type EdgeSide } from "../model/size.js";
-import type { ExcalidrawLikeElement } from "./types.js";
 
 export function round(value: number): number {
   return Math.round(value * 10) / 10;
@@ -266,40 +265,13 @@ export interface NormalizedLine {
 export function normalizeLineGeometry(element: {
   x?: unknown;
   y?: unknown;
-  width?: unknown;
-  height?: unknown;
   points?: Array<[number, number]> | Array<{ x: number; y: number }>;
 }): NormalizedLine {
-  /*
-   * The inset is a render constant, so it is removed before the box is read.
-   *
-   * Excalidraw's arrow builder pulls both ends half a unit inward, so a
-   * connector stored as `(0,0) → (74,0)` arrives as `(0.5,0) → (73.5,0)`.
-   * Reading that as the board's geometry shortened the connector by 0.5px per
-   * load, and because the difference is genuine in the scene the canvas wrote
-   * the whole board and bumped the revision every time the page opened.
-   *
-   * `lineWithinInset` covers the same half pixel, but only for a board that
-   * already has a stored line to compare against: a freshly drawn arrow has no
-   * `previous`, so it fell through to the inset value and the first save
-   * recorded it. Unsnapping here keeps both layers honest.
-   */
-  const width = Math.abs(finite(element.width, 0));
-  const height = Math.abs(finite(element.height, 0));
   const raw = (element.points ?? []).map((point) => Array.isArray(point)
     ? { x: finite(point[0]), y: finite(point[1]) }
     : { x: finite(point.x), y: finite(point.y) });
-  const head = raw[0] ?? { x: 0, y: 0 };
-  const tail = raw[raw.length - 1] ?? { x: 0, y: 0 };
-  const [headX, tailX] = raw.length >= 2 ? unsnapAxis(head.x, tail.x, width) : [head.x, tail.x];
-  const [headY, tailY] = raw.length >= 2 ? unsnapAxis(head.y, tail.y, height) : [head.y, tail.y];
-  const unsnapped = raw.map((point, index) => {
-    if (index === 0) return { x: headX, y: headY };
-    if (index === raw.length - 1) return { x: tailX, y: tailY };
-    return point;
-  });
-  const first = unsnapped[0] ?? { x: 0, y: 0 };
-  const points = unsnapped.map((point) => ({ x: point.x - first.x, y: point.y - first.y }));
+  const first = raw[0] ?? { x: 0, y: 0 };
+  const points = raw.map((point) => ({ x: point.x - first.x, y: point.y - first.y }));
   const last = points[points.length - 1] ?? { x: 0, y: 0 };
   return {
     x: finite(element.x) + first.x,
@@ -366,58 +338,87 @@ export function arrowTargetAt(
   return best?.id;
 }
 
-
-export interface BoardPointLike {
-  x: number;
-  y: number;
+/**
+ * Fold a connector's standalone caption back into the line it names.
+ *
+ * A caption with a stored `labelAt` is projected as its own text element so it
+ * can sit off the arrow's midpoint. Reading the canvas back must reunite them,
+ * or the caption would persist as a second standalone text and the connector
+ * would lose it on the next edit. The text element's centre becomes `labelAt`;
+ * its `fontSize` is kept because Excalidraw stores the size on the text, not on
+ * the arrow it belongs to.
+ */
+export function foldLineCaption(
+  line: BoardItem,
+  caption: { text: string; x: number; y: number; width: number; height: number; fontSize?: number },
+): void {
+  line.text = caption.text;
+  line.labelAt = { x: round(caption.x + caption.width / 2), y: round(caption.y + caption.height / 2) };
+  if (typeof caption.fontSize === "number") line.style = { ...line.style, fontSize: caption.fontSize };
 }
-
-export function elementPoints(element: ExcalidrawLikeElement): BoardPointLike[] {
-  return (element.points ?? []).map((point) => Array.isArray(point)
-    ? { x: finite(point[0]), y: finite(point[1]) }
-    : { x: finite(point.x), y: finite(point.y) });
+/**
+ * A connector's live points as absolute Board v1 waypoints.
+ *
+ * Without this the first canvas edit rebuilt a routed arrow from its last point
+ * and silently straightened it, so the waypoints the layout engine computed
+ * disappeared. Two points stays implicit, which keeps old boards byte-identical.
+ */
+export function absoluteRoute(
+  points: ReadonlyArray<{ x: number; y: number }>,
+  originX: number,
+  originY: number,
+): Array<{ x: number; y: number }> {
+  return points.map((point) => ({ x: round(originX + point.x), y: round(originY + point.y) }));
+}
+/** A caption element's geometry as `foldLineCaption` wants it. */
+export function captionBox(element: {
+  x?: unknown; y?: unknown; width?: unknown; height?: unknown; fontSize?: unknown;
+}): { x: number; y: number; width: number; height: number; fontSize?: number } {
+  return {
+    x: finite(element.x), y: finite(element.y),
+    width: finite(element.width, 0), height: finite(element.height, 0),
+    ...(typeof element.fontSize === "number" ? { fontSize: element.fontSize } : {}),
+  };
+}
+/** True when a `customData.doodle.id` names a connector's standalone caption. */
+export function isLineCaptionId(id: unknown): boolean {
+  return typeof id === "string" && id.endsWith("_label");
 }
 
 /**
- * Excalidraw's arrow builder pulls every endpoint half a unit inward.
+ * Reunite every standalone connector caption with the line it names.
  *
- * `convertToExcalidrawElements` normalises an arrow path to start at 0.5 and
- * stop `width - 0.5`, on each axis the arrow travels. A Doodle connector stored
- * as `(0,0) → (74,0)` therefore comes back as `(0.5,0) → (73.5,0)`. Reading
- * that back as the board's `w`/`h` shortened the connector by 0.5px per load,
- * and — because the difference is genuine in the scene — the canvas wrote the
- * whole board and bumped the revision every time the page opened. Two reloads
- * were enough to make geometry depend on how often it had been looked at, and
- * it relabelled every object as `human` along the way.
- *
- * The inset is a render constant nobody drew, so it is undone before the value
- * reaches Board v1.
+ * A caption with a stored `labelAt` is projected as its own text element so it
+ * can sit off the arrow's midpoint; reading the canvas back must fold them
+ * together, or the caption would persist as a second standalone text.
  */
-const ARROW_ENDPOINT_INSET = 0.5;
-
-/**
- * Snap an axis whose arrow span is inset at both ends back to its true extent.
- *
- * Both ends must match, so a genuine sub-pixel drag is left alone. Magnitudes
- * are compared because a diagonal arrow heading up stores its tail at
- * `-(height - 0.5)`; anchoring on the raw value missed that edge.
- */
-function unsnapAxis(head: number, tail: number, magnitude: number): [number, number] {
-  const reaches = magnitude > ARROW_ENDPOINT_INSET
-    && Math.abs(Math.abs(head) - ARROW_ENDPOINT_INSET) < 1e-6
-    && Math.abs(Math.abs(tail) - (magnitude - ARROW_ENDPOINT_INSET)) < 1e-6;
-  return reaches ? [0, Math.sign(tail) * magnitude] : [head, tail];
+export function foldLineCaptions<T extends {
+  type?: unknown; customData?: unknown;
+  x?: unknown; y?: unknown; width?: unknown; height?: unknown; fontSize?: unknown;
+}>(
+  elements: readonly T[],
+  items: BoardItem[],
+  textOf: (element: T) => string,
+): void {
+  for (const element of elements) {
+    const id = (element.customData as { doodle?: { id?: unknown } } | undefined)?.doodle?.id;
+    if (element.type !== "text" || !isLineCaptionId(id)) continue;
+    const line = items.find((item) => item.id === String(id).replace(/_label$/, ""));
+    if (line?.type === "line") foldLineCaption(line, { text: textOf(element), ...captionBox(element) });
+  }
 }
-
-export function arrowPoints(element: ExcalidrawLikeElement): BoardPointLike[] {
-  const points = elementPoints(element);
-  if (points.length < 2) return points;
-  const width = Math.abs(finite(element.width, 0));
-  const height = Math.abs(finite(element.height, 0));
-  const [headX, tailX] = unsnapAxis(points[0].x, points.at(-1)!.x, width);
-  const [headY, tailY] = unsnapAxis(points[0].y, points.at(-1)!.y, height);
-  const fixed = [...points];
-  fixed[0] = { x: headX, y: headY };
-  fixed[fixed.length - 1] = { x: tailX, y: tailY };
-  return fixed;
+/**
+ * A Board v1 `route` as Excalidraw's local points.
+ *
+ * Two route sources exist and neither replaces the other: `scene.element.points`
+ * is a bend the person dragged (read by `routedLinePoints`, whose guards stay
+ * untouched), and `route` is the diagram generator's *declaration* of where the
+ * line should go. The person's drag is the later, more specific statement, so
+ * this only answers while nobody has touched the line.
+ */
+export function declaredLinePoints(item: BoardItem): Array<[number, number]> | undefined {
+  const declared = item.route ?? [];
+  return declared.length >= 2
+    ? declared.map((point) => [point.x - item.x, point.y - item.y] as [number, number])
+    : undefined;
 }

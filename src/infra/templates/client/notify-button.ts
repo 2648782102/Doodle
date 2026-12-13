@@ -161,19 +161,6 @@ export function bindNotifyButton(deps: NotifyButtonDeps): { refresh(): void } {
         }
         showNotice(copiedDeltaNotice(message.summary, copied));
         button.textContent = copied ? "已复制" : "摘要已显示";
-        /*
-         * A copy that reached the clipboard is a delivery: the person is
-         * about to paste it, so the next click must describe only what came
-         * after this one.
-         *
-         * The anchor used to advance on the send path alone, and this page can
-         * never send. Every click therefore restated everything since the page
-         * opened: the third copy told the agent "新增 3 处" when two of them
-         * were changes it had already answered, and the text grew until it hit
-         * the message limit. A copy that failed keeps the anchor, because
-         * nothing left the page and the same delta still has to be reported.
-         */
-        if (copied) deps.advanceBaseline(snapshot);
       }
       window.setTimeout(() => {
         if (button.textContent === "已发送 ✓" || button.textContent === "已复制" || button.textContent === "摘要已显示") {

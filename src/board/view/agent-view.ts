@@ -1,16 +1,10 @@
 /**
- * Agent-facing projections of the shared board, and the write report built on them.
+ * Agent-facing projections of the shared board.
  *
  * The persisted board carries canvas-fidelity metadata (`scene`) that only the
  * Excalidraw canvas needs. The agent cannot draw with it and must not edit it,
  * so agent context carries a marker instead of the payload. Everything here is
  * pure: the persisted board is never mutated.
- *
- * `changeReport` lives here rather than beside the tool that calls it: it is
- * `boardAgentDelta` and `summarizeAgentBoard` formatted for a reply, and a tool
- * reply that only says "updated" forces the agent to issue another `get_board`
- * just to explain its own action. Deriving the text and the structured
- * snapshot from the same delta is what stops the two disagreeing.
  */
 
 import type { BoardItem, SimpleBoard } from "../types.js";
@@ -24,9 +18,12 @@ import { stableStringify } from "../model/fingerprint.js";
  * item payload (1,850 of 6,514 bytes on a 25-object board) that no reader used.
  * Board-level `updatedAt` still tells the agent when anything last moved.
  */
-export type AgentBoardItem = Omit<BoardItem, "scene" | "createdAt" | "updatedAt"> & {
+export type AgentBoardItem = Omit<BoardItem, "scene" | "src" | "createdAt" | "updatedAt"> & {
   /** True when the persisted item carries Excalidraw fidelity the agent does not need. */
   canvasFidelity?: true;
+  /** True when an image item's base64 bytes are withheld from JSON (use include_image for multimodal blocks). */
+  hasImage?: true;
+  imageBytes?: number;
 };
 
 export interface AgentBoardView {
@@ -47,6 +44,7 @@ export interface AgentBoardSummary {
   itemCount: number;
   byType: Record<string, number>;
   byAuthor: Record<string, number>;
+  byCreator?: Record<string, number>;
   groups: string[];
   connections: Array<{ id: string; from: string | null; to: string | null }>;
   focus: string[];
@@ -63,8 +61,12 @@ export interface AgentBoardDelta {
 
 /** Fields the agent must see to draw and to reason about a board. */
 function agentItem(item: BoardItem): AgentBoardItem {
-  const { scene, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = item;
-  return scene ? { ...rest, canvasFidelity: true } : rest;
+  const { scene, src, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = item;
+  return {
+    ...rest,
+    ...(scene ? { canvasFidelity: true as const } : {}),
+    ...(src ? { hasImage: true as const, imageBytes: src.length } : {}),
+  };
 }
 
 function countBy(values: string[]): Record<string, number> {
@@ -88,12 +90,14 @@ function agentFingerprint(item: BoardItem): string {
 
 export function summarizeAgentBoard(board: SimpleBoard): AgentBoardSummary {
   const items = board.items;
+  const hasDualAuthorship = items.some((item) => item.createdBy && item.createdBy !== item.author);
   return {
     revision: board.revision,
     itemCount: items.length,
     byType: countBy(items.map((item) => item.type)),
     byAuthor: countBy(items.map((item) => item.author)),
-    groups: [...new Set(items.map((item) => item.groupId).filter((id): id is string => Boolean(id)))],
+    ...(hasDualAuthorship ? { byCreator: countBy(items.map((item) => item.createdBy ?? item.author)) } : {}),
+    groups: [...new Set(items.flatMap((item) => item.groupIds?.length ? item.groupIds : (item.groupId ? [item.groupId] : [])))],
     connections: items
       .filter((item) => item.startItemId || item.endItemId)
       .map((item) => ({ id: item.id, from: item.startItemId ?? null, to: item.endItemId ?? null })),
@@ -155,44 +159,4 @@ export function boardAgentDelta(
 /** Drop canvas fidelity from a board without mutating the input. */
 export function stripCanvasFidelity<T extends { items: BoardItem[] }>(board: T): Omit<T, "items"> & { items: AgentBoardItem[] } {
   return { ...board, items: board.items.map(agentItem) };
-}
-
-/**
- * Human- and model-readable report of what a write changed.
- *
- * A tool reply that only says "updated" forces the agent to issue another
- * `get_board` just to explain its own action. This report is derived from the
- * before/after board with the same delta logic used by `get_board`, so the text
- * and the structured snapshot cannot disagree.
- */
-
-
-function short(item: { id: string; type: string; text?: string; title?: string }): string {
-  const label = (item.title || item.text || item.type).replace(/\s+/g, " ").trim();
-  return label.length > 40 ? `${label.slice(0, 39)}…` : label;
-}
-
-export function changeReport(before: SimpleBoard, after: SimpleBoard): Record<string, unknown> {
-  const delta = boardAgentDelta(after, before);
-  return {
-    baseRevision: delta.baseRevision,
-    revision: delta.revision,
-    added: delta.added.map((item) => `${item.type}:${short(item)}`),
-    updated: delta.updated.map((item) => `${item.type}:${short(item)}`),
-    removed: delta.removed,
-    summary: summarizeAgentBoard(after),
-    note: "Final-state change report; an operation summary, not an operation log.",
-  };
-}
-
-export function changeReportText(report: Record<string, unknown>): string {
-  const added = report.added as string[];
-  const updated = report.updated as string[];
-  const removed = report.removed as string[];
-  return [
-    // Compact on purpose: the same report is already in `structuredContent`,
-    // so the text copy only needs to be parseable, not pretty.
-    `CHANGE_JSON: ${JSON.stringify(report)}`,
-    `CHANGED: 新增 ${added.length} · 更新 ${updated.length} · 删除 ${removed.length}`,
-  ].join("\n");
 }

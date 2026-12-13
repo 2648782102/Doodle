@@ -92,7 +92,6 @@ describe("post-cleanup repository shape", () => {
       "scripts/build.mjs",
       "scripts/doctor.mjs",
       "scripts/eval-board-loop.mjs",
-      "scripts/eval-grader.mjs",
       "scripts/open-board.mjs",
       "scripts/plugin-check.mjs",
       "scripts/preview-board.mjs",
@@ -162,7 +161,7 @@ describe("post-cleanup repository shape", () => {
   it("uses one product name and one npm package name", async () => {
     const packageJson = JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8"));
     expect(packageJson.name).toBe("doodle-mcp");
-    expect(packageJson.version).toBe("0.9.2");
+    expect(packageJson.version).toBe("0.10.0");
     expect(packageJson.bin["doodle-mcp"]).toBe("dist/index.js");
     expect(packageJson.repository.url).toContain("/Doodle.git");
     const strictFiles = [
@@ -269,7 +268,7 @@ describe("post-cleanup repository shape", () => {
     const mcp = JSON.parse(await fs.readFile(path.join(root, "plugins", "doodle", ".mcp.json"), "utf8"));
     const marketplace = JSON.parse(await fs.readFile(path.join(root, ".agents", "plugins", "marketplace.json"), "utf8"));
     const gitignore = await fs.readFile(path.join(root, ".gitignore"), "utf8");
-    expect(manifest.version).toBe("0.9.2");
+    expect(manifest.version).toBe("0.10.0");
     expect(manifest.requires_local_executor).toBe(true);
     expect(manifest.mcpServers).toBe("./.mcp.json");
     expect(mcp.mcpServers.doodle.type).toBe("stdio");
@@ -351,69 +350,5 @@ describe("editor rules", () => {
       expect(rule, `Cursor rule still references removed path ${stale}`).not.toContain(stale);
     }
     expect(rule).toContain("src/board/mcp/tools/");
-  });
-});
-
-/*
- * Prose contracts, moved out of scripts/repo-check.mjs.
- *
- * These assert what a document must say, not whether the repo is shippable,
- * so they belong with the tests: a failure names the file and line instead of
- * one CLI message. The offline guard keeps only structure, packaging, and
- * CI-gate assertions.
- */
-describe("documentation prose contracts", () => {
-  const read = (relative) => fs.readFile(path.join(root, relative), "utf8");
-
-  it("keeps the plugin skill on the current board workflow", async () => {
-    const skill = await read("plugins/doodle/skills/doodle/SKILL.md");
-    expect(skill).toContain("get_board");
-    expect(skill).toContain("show_board");
-    expect(skill).not.toContain("reply_on_board");
-  });
-
-  it("keeps product direction naming the plugin and the four-tool surface", async () => {
-    const direction = await read("docs/PRODUCT_DIRECTION.md");
-    expect(direction).toContain("Codex 插件");
-    expect(direction).toContain("四个工具");
-  });
-
-  it("keeps the releasing guide on automation and the npm gates", async () => {
-    const releasing = await read("RELEASING.md");
-    expect(releasing).toContain("publish workflow");
-    expect(releasing).not.toContain("does not create a Release automatically");
-    expect(releasing).toContain("npm stage approve");
-    expect(releasing).toContain("npm view doodle-mcp@<version> version");
-  });
-
-  it("keeps both READMEs on the current npm status and canonical description", async () => {
-    const packageJson = JSON.parse(await read("package.json"));
-    const version = packageJson.version;
-    const readme = await read("README.md");
-    const readmeEn = await read("README.en.md");
-    expect(readme).not.toContain("尚未更新");
-    expect(readmeEn).not.toContain("until `npm view doodle-mcp version`");
-    expect(readme).toContain(`\`latest\` 指向 \`${version}\``);
-    expect(readmeEn).toContain(`\`latest\` points at \`${version}\``);
-    expect(readme).toContain(`\`${version}\` 已发布到 npm`);
-    expect(readmeEn).toContain(`\`${version}\` is published to npm`);
-    expect(readmeEn).toContain(`> ${packageJson.description}`);
-  });
-
-  it("keeps the public policy documents complete", async () => {
-    const privacy = await read("PRIVACY.md");
-    for (const heading of ["Retention", "Recipients", "User controls"]) {
-      expect(privacy, `PRIVACY.md missing ${heading}`).toContain(heading);
-    }
-    expect(await read("SUPPORT.md")).toContain("GitHub Issue");
-    expect(await read("TERMS.md")).toContain("MIT License");
-    expect(await read("docs/FAQ.md")).toContain("plugin directory");
-    expect(await read("docs/SUBMISSION.md")).toContain("Required outside this repository");
-  });
-
-  it("keeps troubleshooting honest about PANEL_URL lifetime", async () => {
-    const troubleshooting = await read("docs/TROUBLESHOOTING.md");
-    expect(troubleshooting).toContain("npm run preview:board");
-    expect(troubleshooting).toContain("current MCP server process");
   });
 });

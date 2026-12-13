@@ -171,7 +171,7 @@ function renderItem(item: BoardItem): string {
        */
       const labelPlate = lines.length
         ? (() => {
-          const widest = Math.max(...lines.map((line) => [...line].reduce((sum, character) => sum + (/[\u3000-\u9fff\uff00-\uffef]/.test(character) ? fontSize : fontSize * 0.55), 0))) + 10;
+          const widest = Math.max(...lines.map((line) => line.length)) * fontSize * 0.6 + 8;
           const tall = lines.length * fontSize * 1.25 + 4;
           const midX = anchorX;
           const midY = centreY - (lines.length - 1) * fontSize * 0.62;

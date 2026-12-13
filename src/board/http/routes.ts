@@ -20,8 +20,8 @@ import { BoardRevisionConflictError, BoardValidationError, EmptyWriteRefusedErro
 import { boardLibraryIndexText, libraryWritesActiveBoard, type BoardLibrary, type BoardLibraryAction } from "../library.js";
 import type { BoardRevisionCache } from "../state/revision-cache.js";
 import type { BoardStore } from "../state/store.js";
-import { conflictPayload } from "../write/commit.js";
-import { isAllowedHost, isAllowedOrigin, validationErrorBody } from "./assets.js";
+import { conflictPayload } from "../write/conflict.js";
+import { isAllowedHost, isAllowedOrigin, validationErrorBody } from "./security.js";
 import { commitBoardWrite } from "../write/commit.js";
 import { projectSnapshotText, scanProject, type ProjectScanOptions } from "../project/scan.js";
 import { readAsset } from "./templates.js";

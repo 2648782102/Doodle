@@ -149,16 +149,15 @@ npm run doodle
 
 Starts the local board and opens your browser, printing the address and a few gestures. Closing the terminal stops it. A dismissible card explains the basics on a first, empty board.
 
-## Four tools
+## Three tools
 
 | Tool | Annotations | Purpose |
 |---|---|---|
-| `get_board` | Read-only | Reads the shared canvas. The first read returns the full guide, later reads stay concise; `since_revision` returns only changed objects plus `HANDOFF` (what the person changed, never the agent's own writes). Read-only, the default first step. |
-| `show_board` | Read-only | Opens the interactive canvas beside the conversation and includes `PANEL_URL` in its reply so text-only hosts can open the local board. Use it when the user wants to see or edit the board. |
-| `draw_board` | Write (destructive) | The write surface: add, precise updates, removals, deterministic layout, connected lines, variants/roles/styles/z-order, and `library` actions. `diagram` appends one diagram from semantic nodes and edges; `replace: true` redraws the whole board. |
-| `scan_project` | Read-only | Optional read-only project scan returning bounded relative paths, `file:line` evidence, and a `DIAGRAM_DRAFT_JSON` draft. It never writes files and never draws. |
+| `get_board` | Read-only | Reads the shared canvas. The first read returns the full guide, later reads stay concise; `since_revision` returns changed objects plus `HANDOFF` (multi-dimensional human edits and 2D spatial stroke targets); `include_image: true` attaches native multimodal `ImageContent` (rendered board PNG + pasted images). |
+| `show_board` | Read-only | Reports the interactive local canvas `PANEL_URL` when the user wants to see or edit the board. |
+| `draw_board` | Write (destructive) | The write surface: add, precise updates, removals, deterministic layout, connected lines, variants/roles/styles/z-order, and `library` actions. `diagram` appends one diagram with optional nested `groups` (swimlanes/subgraphs), cycle-safe layering, barycenter crossing reduction, and obstacle-avoiding labelled edges; `replace: true` redraws the whole board. |
 
-`show_board` and `scan_project` create no library, change no session, and grant no code-change authority.
+`show_board` creates no library, changes no session, and grants no code-change authority.
 
 ## Install and configure
 
@@ -166,7 +165,7 @@ Starts the local board and opens your browser, printing the address and a few ge
 
 **Direct MCP stdio** — published installs use `npx -y doodle-mcp`; a local checkout can use `node dist/index.js` after `npm run build`. The server picks a free loopback port, an isolated state directory, and the launched workspace by default; set `DOODLE_WORKSPACE_ROOT` only when the host starts outside the project that `scan_project` should inspect.
 
-> `0.9.2` is published to npm and `latest` points at `0.9.2`; `npx -y doodle-mcp` starts the four tools directly. The Codex plugin is also available through `npm run setup:codex` above.
+> As of `0.10.0`, npm's `latest` is still `0.9.2`: `npx -y doodle-mcp` starts the published `0.9.2`. For `0.10.0`, install the Codex plugin with `npm run setup:codex` above, or build from a local checkout; npm publication needs a maintainer to finish 2FA.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -189,7 +188,7 @@ npm run doctor
 npm run preview:board
 ```
 
-Adding or removing an MCP tool, protocol field, plugin packaging step, or safety boundary requires updating `AGENTS.md`, the architecture and decision records, tests, examples, CI, and both offline guards together. All four tools carry explicit MCP annotations: `get_board`, `show_board`, and `scan_project` are read-only, non-destructive, and local-scope; `draw_board` is a destructive local write.
+Adding or removing an MCP tool, protocol field, plugin packaging step, or safety boundary requires updating `AGENTS.md`, the architecture and decision records, tests, examples, CI, and both offline guards together. All three tools carry explicit MCP annotations: `get_board` and `show_board` are read-only, non-destructive, and local-scope; `draw_board` is a destructive local write.
 
 ## Documentation
 

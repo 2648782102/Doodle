@@ -14,7 +14,7 @@ import {
   MAX_STROKE_POINTS, MAX_TEXT, MAX_TITLE, ROLES, VARIANTS,
 } from "./limits.js";
 import type { BoardItem, BoardItemInput, BoardLineShape } from "./types.js";
-import { makeId } from "./fingerprint.js";
+import { makeId } from "./clock.js";
 import { resolveGeometry } from "./size.js";
 import { BoardValidationError } from "../errors.js";
 import {
@@ -84,6 +84,15 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
       "author",
       `"human" or "ai"`,
       `Set author once at the draw_board top level; do not put custom names inside items.`,
+    );
+  }
+  if (input.createdBy !== undefined && !isAuthor(input.createdBy)) {
+    throw new BoardValidationError(
+      "Item createdBy must be human or ai",
+      "INVALID_AUTHOR",
+      "items[].createdBy",
+      `"human" or "ai"`,
+      `Keep createdBy as "human" or "ai", or omit it so the board derives it from initial creation.`,
     );
   }
   const author = input.author ?? "human";
@@ -265,6 +274,9 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
   }
   const title = input.title?.trim().slice(0, MAX_TITLE) || undefined;
   const groupId = input.groupId?.trim().slice(0, MAX_GROUP_ID) || undefined;
+  const groupIds = Array.isArray(input.groupIds)
+    ? input.groupIds.map((g) => String(g).trim()).filter((g) => g.length > 0 && g.length <= MAX_GROUP_ID).slice(0, 8)
+    : undefined;
   return {
     id: input.id?.trim() || makeId("item"),
     type: input.type,
@@ -276,6 +288,7 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
     text,
     color,
     author,
+    ...(input.createdBy && input.createdBy !== author ? { createdBy: input.createdBy } : {}),
     ...(title ? { title } : {}),
     ...(input.type === "line" ? { shape: isLineShape(input.shape) ? input.shape : "straight" as BoardLineShape } : {}),
     ...(input.type === "line" && input.route ? { route: input.route.map((point) => ({ x: point.x, y: point.y })) } : {}),
@@ -285,6 +298,7 @@ export function normalizeItem(input: BoardItemInput): Omit<BoardItem, "createdAt
     // Validated above, so the value is kept verbatim.
     ...(input.mime ? { mime: input.mime } : {}),
     ...(groupId ? { groupId } : {}),
+    ...(groupIds && groupIds.length > 1 ? { groupIds } : {}),
     ...(isEmphasis(input.emphasis) ? { emphasis: input.emphasis } : {}),
     ...(isVariant(input.variant) ? { variant: input.variant } : {}),
     ...(isRole(input.role) ? { role: input.role } : {}),

@@ -544,8 +544,6 @@ describe("first-try repair contract", () => {
       });
 
       const cases = [
-        ["scan_project", { max_depth: 99 }, "SCAN_RANGE_OUT_OF_RANGE", "max_depth"],
-        ["scan_project", { max_files: 0 }, "SCAN_RANGE_OUT_OF_RANGE", "max_files"],
         ["get_board", { since_revision: -1 }, "INVALID_SINCE_REVISION", "since_revision"],
         ["get_board", { view: "ultra" }, "INVALID_VIEW", "view"],
         ["draw_board", { library: { type: "switch", id: "ghost" } }, "BOARD_NOT_FOUND", "library.id"],

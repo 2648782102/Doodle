@@ -15,7 +15,7 @@
 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { gradeHumanReport, setHandoffImplementation } from "./eval-grader.mjs";
+import { gradeHumanReport, setHandoffImplementation } from "../bench/human-loop.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const key = process.env.DOODLE_EVAL_API_KEY;
