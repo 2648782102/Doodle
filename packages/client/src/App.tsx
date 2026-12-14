@@ -50,7 +50,6 @@ export default function App() {
             onClick={() => {
               board.clearError();
               board.clearConflict();
-              location.reload();
             }}
           >
             载入最新

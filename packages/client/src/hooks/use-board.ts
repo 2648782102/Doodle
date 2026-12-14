@@ -93,19 +93,42 @@ export function useBoard() {
 
   useEffect(() => {
     load().catch(() => undefined);
-    const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?board=${BOARD_ID}`);
-    socket.onmessage = (event) => {
-      if (typeof event.data !== "string") return;
-      try {
-        const next = JSON.parse(event.data) as { revision?: number; state?: BoardState };
-        if (typeof next.revision === "number" && next.state) {
-          applyRemoteState({ revision: next.revision, state: next.state });
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryDelay = 500;
+
+    const connect = () => {
+      if (disposed) return;
+      socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?board=${BOARD_ID}`);
+      socket.onmessage = (event) => {
+        if (typeof event.data !== "string") return;
+        try {
+          const next = JSON.parse(event.data) as { revision?: number; state?: BoardState };
+          if (typeof next.revision === "number" && next.state) {
+            applyRemoteState({ revision: next.revision, state: next.state });
+            retryDelay = 500;
+          }
+        } catch {
+          // ignore malformed socket messages
         }
-      } catch {
-        // ignore malformed socket messages
-      }
+      };
+      socket.onclose = () => {
+        if (disposed) return;
+        retryTimer = setTimeout(() => {
+          void load().catch(() => undefined);
+          connect();
+        }, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 5000);
+      };
     };
-    return () => socket.close();
+
+    connect();
+    return () => {
+      disposed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      socket?.close();
+    };
   }, []);
 
   async function commit(
