@@ -1,0 +1,39 @@
+import type http from "node:http";
+import { WebSocketServer, type WebSocket } from "ws";
+import { BoardService } from "../services/board-service.js";
+import { invalidBoardIdError, isValidBoardId } from "../board-id.js";
+
+export interface BoardBroadcaster {
+  broadcast(id: string, message: string): void;
+  close(): void;
+}
+
+export function setupBoardSocket(server: http.Server, service: BoardService): BoardBroadcaster {
+  const wss = new WebSocketServer({ server, path: "/ws" });
+  const socketBoards = new WeakMap<WebSocket, string>();
+
+  wss.on("connection", async (socket, request) => {
+    const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
+    const id = url.searchParams.get("board") ?? "default";
+    if (!isValidBoardId(id)) {
+      socket.send(JSON.stringify({ ERROR_JSON: invalidBoardIdError() }));
+      socket.close();
+      return;
+    }
+    socketBoards.set(socket, id);
+    socket.send(JSON.stringify(await service.encodeEnvelope(id)));
+  });
+
+  return {
+    broadcast(id, message) {
+      for (const client of wss.clients) {
+        if (client.readyState !== 1) continue;
+        if (socketBoards.get(client) !== id) continue;
+        client.send(message);
+      }
+    },
+    close() {
+      wss.close();
+    },
+  };
+}

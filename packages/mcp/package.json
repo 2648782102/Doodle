@@ -7,6 +7,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
+    "@doodle/contracts": "workspace:*",
     "zod": "^4.1.0"
   }
 }

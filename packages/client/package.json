@@ -7,6 +7,7 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@doodle/contracts": "workspace:*",
     "@doodle/core": "workspace:*",
     "@doodle/crdt": "workspace:*",
     "react": "^19.1.0",

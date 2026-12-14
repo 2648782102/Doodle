@@ -1,26 +1,7 @@
 node_modules/
-# A worktree links node_modules instead of copying it, and a symlink is a file:
-# `node_modules/` does not match it, so `git add -A` staged the link itself.
-node_modules
 dist/
-.doodle-plugin/
-.doodle-data/
-doodle-plugin-submission/
-output/*.svg
-output/*.png
-output/diagrams.json
-output/manifest.json
-!output/.gitkeep
+data/
 *.log
 .env
 .DS_Store
-.codex/
-output/.ai-draw/
-output/.doodle/
 test-results/
-data/
-
-output/*.html
-
-# Scratch probes: never part of the project.
-.probe/

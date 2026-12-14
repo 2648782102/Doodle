@@ -190,6 +190,9 @@ importers:
 
   packages/client:
     dependencies:
+      '@doodle/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@doodle/core':
         specifier: workspace:*
         version: link:../core
@@ -219,7 +222,17 @@ importers:
         specifier: ^7.0.0
         version: 7.3.8(@types/node@22.20.8)(tsx@4.23.16)
 
-  packages/core: {}
+  packages/contracts:
+    dependencies:
+      zod:
+        specifier: ^4.1.0
+        version: 4.6.7
+
+  packages/core:
+    dependencies:
+      '@doodle/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/crdt:
     dependencies:
@@ -232,6 +245,9 @@ importers:
 
   packages/mcp:
     dependencies:
+      '@doodle/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.0
         version: 1.32.2(zod@4.6.7)
@@ -241,6 +257,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@doodle/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@doodle/core':
         specifier: workspace:*
         version: link:../core
