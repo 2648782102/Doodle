@@ -150,25 +150,45 @@ describe("agent view summary", () => {
 });
 
 describe("revision cache backs incremental rereads", () => {
-  it("returns the board for a revision it saw", () => {
+  it("returns seen and reconstructible revisions", () => {
     const cache = new BoardRevisionCache();
     const current = board(7, [item()]);
 
     cache.remember(current);
 
     expect(cache.get(7)).toBe(current);
-    expect(cache.get(6)).toBeUndefined();
+    expect(cache.get(6)?.revision).toBe(6);
+    expect(cache.get(8)).toBeUndefined();
   });
 
-  it("stays bounded and drops the oldest revision", () => {
+  it("keeps full snapshots bounded but reconstructs older revisions from the change journal", () => {
     const cache = new BoardRevisionCache(3);
     for (let revision = 1; revision <= 5; revision += 1) cache.remember(board(revision, [item()]));
 
     expect(cache.get(5)).toBeDefined();
     expect(cache.get(4)).toBeDefined();
     expect(cache.get(3)).toBeDefined();
-    expect(cache.get(2)).toBeUndefined();
-    expect(cache.get(1)).toBeUndefined();
+    expect(cache.get(2)?.revision).toBe(2);
+    expect(cache.get(1)?.revision).toBe(1);
+  });
+
+  it("reconstructs a handoff base older than the full-snapshot window", () => {
+    const cache = new BoardRevisionCache(3);
+    let current = board(0, [item({ id: "keep", text: "原句", author: "ai" })]);
+    cache.remember(current, "ai");
+    const baseRevision = current.revision;
+
+    for (let revision = 1; revision <= 40; revision += 1) {
+      const before = current;
+      const humanEdit = revision === 20;
+      current = board(revision, [
+        item({ id: "keep", text: humanEdit ? "人改过" : "原句", author: humanEdit ? "human" : "ai" }),
+      ]);
+      cache.remember(current, humanEdit ? "human" : "ai", before);
+    }
+
+    expect(cache.get(baseRevision)?.revision).toBe(baseRevision);
+    expect([...cache.personTouchedIds(baseRevision, current)]).toEqual(["keep"]);
   });
 
   it("names an object a person restored even when the author stays ai", () => {
@@ -197,6 +217,18 @@ describe("revision cache backs incremental rereads", () => {
     cache.remember(next, "human");
 
     expect([...cache.personTouchedIds(1, next)].sort()).toEqual(["b"]);
+  });
+
+  it("keeps attribution when a read re-remembers the current revision", () => {
+    const cache = new BoardRevisionCache();
+    const base = board(1, [item({ id: "a", text: "原句", author: "ai" })]);
+    const edited = board(2, [item({ id: "a", text: "人改过", author: "human" })]);
+    cache.remember(base, "ai");
+    cache.remember(edited, "human", base);
+
+    cache.remember(edited);
+
+    expect([...cache.personTouchedIds(1, edited)]).toEqual(["a"]);
   });
 
   it("forgets everything on clear", () => {

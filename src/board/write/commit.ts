@@ -126,7 +126,7 @@ export async function commitBoardWrite(options: CommitBoardWriteOptions): Promis
     board = locked.board;
   }
 
-  revisions?.remember(board);
+  revisions?.remember(board, undefined, before);
   revisions?.markWriter(board.revision, author);
   return { before, board, ...(mergedFrom === undefined ? {} : { mergedFrom }) };
 }

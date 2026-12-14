@@ -298,7 +298,7 @@ check(
   "diagram edges are not normalised: an omitted `edges` field crashes the generator",
 );
 check(
-  (writePipeline.includes("revisions?.remember(board)") && http.includes("commitBoardWrite"))
+  (writePipeline.includes("revisions?.remember(board,") && http.includes("commitBoardWrite"))
     && (await read("src/server.ts")).includes("new BoardHttpServer(board, config, revisions)"),
   "browser writes are not recorded in the shared revision cache",
 );

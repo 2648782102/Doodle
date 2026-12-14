@@ -1,3 +1,9 @@
+## Unreleased
+
+### Changed
+
+- `BoardRevisionCache` now keeps 32 full board snapshots for conflict rebasing plus a bounded object-level change journal in `.doodle/revisions.json`. An old `since_revision` can still be reconstructed for `HANDOFF` instead of degrading to a full board read after only 32 revisions.
+
 ## 0.10.0 — 2026-12-09
 
 ### Added

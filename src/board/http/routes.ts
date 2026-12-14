@@ -130,7 +130,7 @@ export interface BoardRoutesContext {
             ? touchBoard(result.board)
             : { ...result.board, revision: current.revision + 1 }, current.revision);
         }
-        ctx.revisions?.remember(shown);
+        ctx.revisions?.remember(shown, undefined, current);
         ctx.broadcast({ type: "board_library_updated", activeId: result.index.activeId, revision: shown.revision });
         res.json({
           ok: true,

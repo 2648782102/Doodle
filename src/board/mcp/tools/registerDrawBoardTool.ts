@@ -129,7 +129,7 @@ server.registerTool(
       };
       const commit = async (candidate: SimpleBoard, from: SimpleBoard): Promise<SimpleBoard> => {
         const board = await ctx.board.replaceIfRevision(candidate, from.revision);
-        ctx.revisions?.remember(board, writeAuthor);
+        ctx.revisions?.remember(board, writeAuthor, from);
         return board;
       };
       /*
