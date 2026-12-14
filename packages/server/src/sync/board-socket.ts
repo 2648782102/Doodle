@@ -4,7 +4,7 @@ import { BoardService } from "../services/board-service.js";
 import { invalidBoardIdError, isValidBoardId } from "../board-id.js";
 
 export interface BoardBroadcaster {
-  broadcast(id: string, message: string): void;
+  broadcast(id: string, message: { revision: number; state: unknown }): void;
   close(): void;
 }
 
@@ -21,15 +21,16 @@ export function setupBoardSocket(server: http.Server, service: BoardService): Bo
       return;
     }
     socketBoards.set(socket, id);
-    socket.send(JSON.stringify(await service.encodeEnvelope(id)));
+    const state = await service.getState(id);
+    socket.send(JSON.stringify({ revision: state.revision, state }));
   });
 
   return {
-    broadcast(id, message) {
+    broadcast(id, state) {
       for (const client of wss.clients) {
         if (client.readyState !== 1) continue;
         if (socketBoards.get(client) !== id) continue;
-        client.send(message);
+        client.send(JSON.stringify(state));
       }
     },
     close() {

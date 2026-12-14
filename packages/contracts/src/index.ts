@@ -79,6 +79,26 @@ export interface RepairError {
   fix: string;
 }
 
+export type ExpectedRevisionResult =
+  | { success: true; revision: number | undefined }
+  | { success: false; error: RepairError };
+
+export function parseExpectedRevision(value: unknown): ExpectedRevisionResult {
+  if (value === undefined) return { success: true, revision: undefined };
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    return { success: true, revision: value };
+  }
+  return {
+    success: false,
+    error: {
+      code: "INVALID_REVISION",
+      path: "expected_revision",
+      expected: "a non-negative integer",
+      fix: "use the revision from board_get, or omit expected_revision",
+    },
+  };
+}
+
 export interface BoardWarning {
   code: string;
   message: string;

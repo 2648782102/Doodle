@@ -1,12 +1,12 @@
 import type { FastifyInstance } from "fastify";
-import { parseCommands } from "@doodle/contracts";
+import { parseCommands, parseExpectedRevision } from "@doodle/contracts";
 import type { BoardCommand } from "@doodle/contracts";
 import { BoardService } from "../services/board-service.js";
 import { renderBoardPng } from "../render.js";
 import { invalidBoardIdError, isValidBoardId } from "../board-id.js";
 
 export interface Broadcaster {
-  broadcast(id: string, message: string): void;
+  broadcast(id: string, state: { revision: number; state: unknown }): void;
 }
 
 export function registerBoardRoutes(app: FastifyInstance, service: BoardService, broadcaster: Broadcaster): void {
@@ -40,7 +40,7 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
   app.post("/api/boards/:id/commands", async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
-    const body = request.body as { commands?: unknown } | unknown;
+    const body = request.body as { commands?: unknown; expected_revision?: unknown } | unknown;
     const rawCommands =
       body && typeof body === "object" && "commands" in body
         ? (body as { commands: unknown }).commands
@@ -48,8 +48,17 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
     const parsed = parseCommands(rawCommands);
     if (!parsed.success) return reply.code(400).send({ ERROR_JSON: parsed.error });
 
-    const result = await service.apply(id, parsed.commands as BoardCommand[]);
-    broadcaster.broadcast(id, JSON.stringify(await service.encodeEnvelope(id)));
+    const expected = parseExpectedRevision(
+      body && typeof body === "object" && "expected_revision" in body
+        ? (body as { expected_revision?: unknown }).expected_revision
+        : undefined,
+    );
+    if (!expected.success) return reply.code(400).send({ ERROR_JSON: expected.error });
+
+    const result = await service.apply(id, parsed.commands as BoardCommand[], expected.revision);
+    if (result.error) return reply.code(409).send({ ERROR_JSON: result.error });
+
+    broadcaster.broadcast(id, { revision: result.state.revision, state: result.state });
     return {
       ...result.state,
       diagnosis: result.diagnosis,

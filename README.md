@@ -1,6 +1,6 @@
 # Doodle
 
-本地优先、基于 Command + CRDT 的人机协作画板。
+本地优先、基于 Command 与服务器权威状态的人机协作画板。
 
 ## 启动
 
@@ -30,7 +30,6 @@ pnpm mcp
 ## 架构
 
 - `packages/core`：纯领域层，Command 与 reducer
-- `packages/crdt`：Yjs 文档封装
 - `packages/server`：Fastify + WebSocket 同步服务
 - `packages/client`：React + SVG 画板
 - `packages/mcp`：MCP 工具入口

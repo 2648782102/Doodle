@@ -9,10 +9,8 @@
   "dependencies": {
     "@doodle/contracts": "workspace:*",
     "@doodle/core": "workspace:*",
-    "@doodle/crdt": "workspace:*",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "yjs": "^13.6.20"
+    "react-dom": "^19.1.0"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",

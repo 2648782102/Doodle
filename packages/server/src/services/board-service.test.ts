@@ -47,4 +47,14 @@ describe("BoardService", () => {
     const events = await fs.readFile(path.join(dir, "b.events.jsonl"), "utf8");
     expect(events.trim().split("\n")).toHaveLength(1);
   });
+
+  it("rejects a stale expected revision without changing the board", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-service-"));
+    const service = new BoardService(new BoardRepository(dir));
+    await service.apply("b", [add("a")]);
+
+    const stale = await service.apply("b", [add("b")], 0);
+    expect(stale.error?.code).toBe("REVISION_CONFLICT");
+    expect(Object.keys((await service.getState("b")).items)).toHaveLength(1);
+  });
 });

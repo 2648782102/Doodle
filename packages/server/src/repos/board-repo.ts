@@ -15,12 +15,22 @@ export class BoardRepository {
     return path.join(this.dataDir, `${id}.events.jsonl`);
   }
 
+  private async quarantine(target: string): Promise<void> {
+    try {
+      await fs.rename(target, `${target}.corrupt-${Date.now()}`);
+    } catch {
+      // Nothing to quarantine.
+    }
+  }
+
   async load(id: string): Promise<{ snapshot: BoardSnapshot | null; history: HistoryEntry[] }> {
     let snapshot: BoardSnapshot | null = null;
     let history: HistoryEntry[] = [];
+    let corrupt = false;
 
     try {
-      const raw = JSON.parse(await fs.readFile(this.snapshotPath(id), "utf8")) as
+      const target = this.snapshotPath(id);
+      const raw = JSON.parse(await fs.readFile(target, "utf8")) as
         | BoardSnapshot
         | { state: BoardSnapshot; history?: unknown };
       if ("state" in raw && raw.state) {
@@ -29,16 +39,29 @@ export class BoardRepository {
       } else {
         snapshot = raw as BoardSnapshot;
       }
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        corrupt = true;
+        await this.quarantine(this.snapshotPath(id));
+        console.error(`Doodle snapshot ${id} is corrupt and was quarantined`);
+      }
       snapshot = null;
     }
+
+    if (corrupt) return { snapshot: null, history: [] };
 
     try {
       const text = await fs.readFile(this.eventsPath(id), "utf8");
       history = text
         .split("\n")
         .filter(Boolean)
-        .map((line) => JSON.parse(line) as HistoryEntry)
+        .flatMap((line) => {
+          try {
+            return [JSON.parse(line) as HistoryEntry];
+          } catch {
+            return [];
+          }
+        })
         .filter((entry) => (snapshot ? entry.revision <= snapshot.revision : true));
     } catch {
       // no event log yet
@@ -50,7 +73,7 @@ export class BoardRepository {
   async saveSnapshot(id: string, snapshot: BoardSnapshot): Promise<void> {
     await fs.mkdir(this.dataDir, { recursive: true });
     const target = this.snapshotPath(id);
-    const temp = `${target}.${process.pid}.tmp`;
+    const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
     await fs.writeFile(temp, JSON.stringify(snapshot, null, 2), "utf8");
     await fs.rename(temp, target);
   }

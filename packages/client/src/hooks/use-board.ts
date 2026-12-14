@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
 import type { BoardCommand, BoardItem, BoardState, HistoryEntry, NodeKind } from "@doodle/contracts";
-import { YBoard } from "@doodle/crdt";
 import { BOARD_ID, fetchBoard, fetchHistory, sendCommands } from "../api.js";
 import { inverseCommands } from "../board-history.js";
 import {
@@ -31,8 +30,6 @@ export function useBoard() {
   const revisionRef = useRef(0);
   const undoRef = useRef<UndoEntry[]>([]);
   const redoRef = useRef<UndoEntry[]>([]);
-  const yBoardRef = useRef<YBoard | null>(null);
-  if (!yBoardRef.current) yBoardRef.current = new YBoard();
 
   const [items, setItems] = useState<Record<string, BoardItem>>({});
   const [preview, setPreviewState] = useState<Record<string, BoardItem>>({});
@@ -61,25 +58,26 @@ export function useBoard() {
   }
 
   function syncFromState(next: { items: Record<string, BoardItem>; revision: number }) {
-    yBoardRef.current!.setItems(next.items);
-    itemsRef.current = yBoardRef.current!.getItems();
+    itemsRef.current = next.items;
     revisionRef.current = next.revision;
     setItems(itemsRef.current);
     setRevision(next.revision);
   }
 
-  function applyEnvelope(envelope: { revision: number; update: string }) {
-    if (dragRef.current && envelope.revision > revisionRef.current) {
+  function resolveConflict() {
+    setConflict(null);
+    void load();
+  }
+
+  function applyRemoteState(next: { revision: number; state: BoardState }) {
+    if (next.revision < revisionRef.current) return;
+    if (dragRef.current && next.revision > revisionRef.current) {
       dragRef.current = null;
       setPreview({});
       setIsPanning(false);
       setConflict("画板已被其他人更新，当前操作已取消。请载入最新后重试。");
     }
-    const binary = atob(envelope.update);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-    yBoardRef.current!.applyUpdate(bytes);
-    syncFromState({ items: yBoardRef.current!.getItems(), revision: envelope.revision });
+    syncFromState({ items: next.state.items, revision: next.revision });
   }
 
   async function load() {
@@ -99,9 +97,9 @@ export function useBoard() {
     socket.onmessage = (event) => {
       if (typeof event.data !== "string") return;
       try {
-        const envelope = JSON.parse(event.data) as { revision?: number; update?: string };
-        if (typeof envelope.revision === "number" && typeof envelope.update === "string") {
-          applyEnvelope({ revision: envelope.revision, update: envelope.update });
+        const next = JSON.parse(event.data) as { revision?: number; state?: BoardState };
+        if (typeof next.revision === "number" && next.state) {
+          applyRemoteState({ revision: next.revision, state: next.state });
         }
       } catch {
         // ignore malformed socket messages
@@ -117,7 +115,7 @@ export function useBoard() {
   ): Promise<BoardState | null> {
     const before = itemsRef.current;
     try {
-      const state = await sendCommands(commands);
+      const state = await sendCommands(commands, revisionRef.current);
       const inverse = inverseCommands(before, state.items);
       if (options.record !== false && inverse.length) {
         undoRef.current.push({ commands, inverse, label });
@@ -128,7 +126,12 @@ export function useBoard() {
       setError(null);
       return state;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "写入失败");
+      const code = (cause as Error & { code?: string }).code;
+      if (code === "REVISION_CONFLICT") {
+        setConflict("画板已被其他人更新，当前操作没有保存。");
+      } else {
+        setError(cause instanceof Error ? cause.message : "写入失败");
+      }
       return null;
     }
   }
@@ -423,7 +426,7 @@ export function useBoard() {
     revision, isPanning, snapEnabled, setSnapEnabled, error, conflict, canUndo, canRedo,
     send, commit, undo, redo, updateText, deleteSelected, runAiPrompt, focusItem,
     clearError: () => setError(null),
-    clearConflict: () => setConflict(null),
+    clearConflict: resolveConflict,
     onWheel, onBackgroundDown, onItemDown, onResizeDown, onMove, onUp,
   };
 }

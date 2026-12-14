@@ -39,7 +39,11 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function errorPayload(error: unknown): unknown {
-  return error instanceof DoodleApiError ? error.payload : { code: "UNKNOWN_ERROR", message: String(error) };
+  if (!(error instanceof DoodleApiError)) {
+    return { code: "UNKNOWN_ERROR", message: String(error) };
+  }
+  const payload = error.payload as { ERROR_JSON?: unknown } | undefined;
+  return payload?.ERROR_JSON ?? error.payload;
 }
 
 function toolResult(payload: Record<string, unknown>) {
@@ -113,14 +117,17 @@ server.registerTool(
   "board_apply",
   {
     description:
-      "批量提交意图命令。优先用 diagram 表达结构，系统会自动布局；item.add/update 用于精修。返回 CHANGE_JSON 和 DIAGNOSIS_JSON；失败时返回可修复的 ERROR_JSON。AI 不需要写 actor，默认 ai。",
-    inputSchema: z.object({ commands: commandsSchema }),
+      "批量提交意图命令。优先用 diagram 表达结构，系统会自动布局；item.add/update 用于精修。expected_revision 来自 board_get，可以防止覆盖人的新改动。返回 CHANGE_JSON 和 DIAGNOSIS_JSON；失败时返回可修复的 ERROR_JSON。AI 不需要写 actor，默认 ai。",
+    inputSchema: z.object({
+      commands: commandsSchema,
+      expected_revision: z.number().int().min(0).optional(),
+    }),
   },
-  async ({ commands }) => {
+  async ({ commands, expected_revision }) => {
     try {
       const state = await api<BoardState & { diagnosis?: unknown[] }>(`/api/boards/${BOARD_ID}/commands`, {
         method: "POST",
-        body: JSON.stringify({ commands }),
+        body: JSON.stringify({ commands, expected_revision }),
       });
       return toolResult({
         CHANGE_JSON: { revision: state.revision, applied: commands.length },

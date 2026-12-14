@@ -196,18 +196,12 @@ importers:
       '@doodle/core':
         specifier: workspace:*
         version: link:../core
-      '@doodle/crdt':
-        specifier: workspace:*
-        version: link:../crdt
       react:
         specifier: ^19.1.0
         version: 19.3.1
       react-dom:
         specifier: ^19.1.0
         version: 19.3.1(react@19.3.1)
-      yjs:
-        specifier: ^13.6.20
-        version: 13.6.33
     devDependencies:
       '@types/react':
         specifier: ^19.1.0
@@ -234,15 +228,6 @@ importers:
         specifier: workspace:*
         version: link:../contracts
 
-  packages/crdt:
-    dependencies:
-      '@doodle/core':
-        specifier: workspace:*
-        version: link:../core
-      yjs:
-        specifier: ^13.6.20
-        version: 13.6.33
-
   packages/mcp:
     dependencies:
       '@doodle/contracts':
@@ -263,9 +248,6 @@ importers:
       '@doodle/core':
         specifier: workspace:*
         version: link:../core
-      '@doodle/crdt':
-        specifier: workspace:*
-        version: link:../crdt
       '@fastify/static':
         specifier: ^8.0.0
         version: 8.3.0
@@ -1227,9 +1209,6 @@ packages:
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
 
-  isomorphic.js@0.2.5:
-    resolution: {integrity: sha512-PIeMbHqMt4DnUP3MA/Flc0HElYjMXArsw1qwJZcm9sqR8mq3l8NYizFMty0pWwE/tzIGH3EKK5+jes5mAr85yw==}
-
   jackspeak@4.2.3:
     resolution: {integrity: sha512-ykkVRwrYvFm1nb2AJfKKYPr0emF6IiXDYUaFx4Zn9ZuIH7MrzEZ3sD5RlqGXNRpHtvUHJyOnCEFxOlNDtGo7wg==}
     engines: {node: 20 || >=22}
@@ -1260,11 +1239,6 @@ packages:
   json5@2.2.3:
     resolution: {integrity: sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==}
     engines: {node: '>=6'}
-    hasBin: true
-
-  lib0@0.2.121:
-    resolution: {integrity: sha512-w86wgI9XTeaTaqkl7SRAKE18in8zsPsYXmAEZZddCNj2LiqPk8x76w8ukr6Y4SroVdPJ35Bq2JqG+rJW3GR+tQ==}
-    engines: {node: '>=16'}
     hasBin: true
 
   light-my-request@6.8.4:
@@ -1726,10 +1700,6 @@ packages:
 
   yallist@3.1.1:
     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
-
-  yjs@13.6.33:
-    resolution: {integrity: sha512-q/UYvr1gOk4XII+Cu1CW2dINjYqJJFifTzogEaIARznrvX7uOlHsdTEXcnOBMuIsrCGEEKdNxi74kyMLZlKVfw==}
-    engines: {node: '>=16.0.0', npm: '>=8.0.0'}
 
   zod-to-json-schema@3.25.2:
     resolution: {integrity: sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA==}
@@ -2634,8 +2604,6 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isomorphic.js@0.2.5: {}
-
   jackspeak@4.2.3:
     dependencies:
       '@isaacs/cliui': 9.0.0
@@ -2657,10 +2625,6 @@ snapshots:
   json-schema-typed@8.0.2: {}
 
   json5@2.2.3: {}
-
-  lib0@0.2.121:
-    dependencies:
-      isomorphic.js: 0.2.5
 
   light-my-request@6.8.4:
     dependencies:
@@ -3099,10 +3063,6 @@ snapshots:
   ws@8.23.2: {}
 
   yallist@3.1.1: {}
-
-  yjs@13.6.33:
-    dependencies:
-      lib0: 0.2.121
 
   zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:

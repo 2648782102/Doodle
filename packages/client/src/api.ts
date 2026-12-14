@@ -19,15 +19,20 @@ export async function sendCommand(command: BoardCommand): Promise<BoardState> {
   return sendCommands([command]);
 }
 
-export async function sendCommands(commands: BoardCommand[]): Promise<BoardState> {
+export async function sendCommands(commands: BoardCommand[], expectedRevision?: number): Promise<BoardState> {
   const response = await fetch(`${API}/commands`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ commands }),
+    body: JSON.stringify({ commands, expected_revision: expectedRevision }),
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload?.ERROR_JSON?.message ?? `写入失败：${response.status}`);
+    const error = payload?.ERROR_JSON;
+    const cause = new Error(error?.expected ?? error?.message ?? `写入失败：${response.status}`) as Error & {
+      code?: string;
+    };
+    cause.code = error?.code;
+    throw cause;
   }
   return response.json();
 }

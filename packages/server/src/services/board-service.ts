@@ -1,10 +1,9 @@
-import { YBoard } from "@doodle/crdt";
 import { applyCommandsToItems, diagnoseBoard } from "@doodle/core";
-import type { BoardCommand, BoardState, BoardWarning, HistoryEntry } from "@doodle/contracts";
+import type { BoardCommand, BoardItems, BoardState, BoardWarning, HistoryEntry, RepairError } from "@doodle/contracts";
 import { BoardRepository } from "../repos/board-repo.js";
 
 interface BoardRecord {
-  board: YBoard;
+  items: BoardItems;
   revision: number;
   updatedAt: number;
   history: HistoryEntry[];
@@ -14,6 +13,7 @@ export interface ApplyResult {
   state: BoardState;
   touched: string[];
   diagnosis: BoardWarning[];
+  error?: RepairError;
 }
 
 export class BoardService {
@@ -27,11 +27,9 @@ export class BoardService {
     if (existing) return existing;
 
     const { snapshot, history } = await this.repo.load(id);
-    const board = new YBoard(id);
-    if (snapshot) board.setItems(snapshot.items);
 
     const record: BoardRecord = {
-      board,
+      items: snapshot?.items ?? {},
       revision: snapshot?.revision ?? 0,
       updatedAt: snapshot?.updatedAt ?? Date.now(),
       history,
@@ -55,25 +53,29 @@ export class BoardService {
     return record.history;
   }
 
-  async encodeState(id: string): Promise<Uint8Array> {
-    const record = await this.get(id);
-    return record.board.encodeState();
-  }
-
-  async encodeEnvelope(id: string): Promise<{ revision: number; update: string }> {
-    const record = await this.get(id);
-    return {
-      revision: record.revision,
-      update: Buffer.from(record.board.encodeState()).toString("base64"),
-    };
-  }
-
-  async apply(id: string, commands: BoardCommand[]): Promise<ApplyResult> {
+  async apply(
+    id: string,
+    commands: BoardCommand[],
+    expectedRevision?: number,
+  ): Promise<ApplyResult> {
     return this.withWriteLock(id, async () => {
       const record = await this.get(id);
       const currentState = this.toState(id, record);
+      if (expectedRevision !== undefined && expectedRevision !== record.revision) {
+        return {
+          state: currentState,
+          touched: [],
+          diagnosis: diagnoseBoard(currentState),
+          error: {
+            code: "REVISION_CONFLICT",
+            path: "expected_revision",
+            expected: `revision ${record.revision}`,
+            fix: "call board_get again and resend with the current revision",
+          },
+        };
+      }
       const timestamp = Date.now();
-      const result = applyCommandsToItems(record.board.getItems(), commands, timestamp);
+      const result = applyCommandsToItems(record.items, commands, timestamp);
 
       if (!result.touched.length) {
         return { state: currentState, touched: [], diagnosis: diagnoseBoard(currentState) };
@@ -102,7 +104,7 @@ export class BoardService {
       } catch {
         // Event log is an audit trail; the snapshot is authoritative.
       }
-      record.board.setItems(result.items);
+      record.items = result.items;
       record.revision = revision;
       record.updatedAt = timestamp;
 
@@ -136,7 +138,7 @@ export class BoardService {
     return {
       id,
       revision: record.revision,
-      items: record.board.getItems(),
+      items: record.items,
       updatedAt: record.updatedAt,
     };
   }
