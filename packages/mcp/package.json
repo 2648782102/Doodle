@@ -1,0 +1,12 @@
+{
+  "name": "@doodle/mcp",
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "zod": "^4.1.0"
+  }
+}

@@ -18,9 +18,9 @@ output/manifest.json
 output/.ai-draw/
 output/.doodle/
 test-results/
+data/
 
 output/*.html
 
 # Scratch probes: never part of the project.
 .probe/
-

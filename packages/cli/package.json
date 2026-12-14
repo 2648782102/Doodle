@@ -1,0 +1,14 @@
+{
+  "name": "@doodle/cli",
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts"
+  },
+  "bin": {
+    "doodle-v2": "./src/main.ts"
+  },
+  "dependencies": {
+    "@doodle/server": "workspace:*"
+  }
+}

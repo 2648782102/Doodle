@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "doodle": {
-      "command": "npx",
-      "args": ["-y", "doodle-mcp"]
-    }
-  }
-}
