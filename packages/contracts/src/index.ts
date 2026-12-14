@@ -68,7 +68,7 @@ export interface DiagramInput {
 
 export type BoardCommand =
   | { type: "item.add"; actor: Actor; item: Omit<BoardItem, "id" | "createdAt" | "updatedAt" | "author"> & { id?: string } }
-  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation">> }
+  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points">> }
   | { type: "item.remove"; actor: Actor; ids: string[] }
   | { type: "diagram"; actor: Actor; diagram: DiagramInput };
 
@@ -122,6 +122,7 @@ const patchSchema = z
     color: z.string(),
     kind: z.enum(NODE_KINDS),
     relation: z.string(),
+    points: z.array(pointSchema),
   })
   .partial();
 

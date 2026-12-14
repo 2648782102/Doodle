@@ -1,14 +1,36 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
-import type { BoardCommand, BoardItem, HistoryEntry, NodeKind } from "@doodle/contracts";
+import type { BoardCommand, BoardItem, BoardState, HistoryEntry, NodeKind } from "@doodle/contracts";
 import { YBoard } from "@doodle/crdt";
-import { BOARD_ID, fetchBoard, fetchHistory, sendCommand } from "../api.js";
-import { boundsOf, clamp, NODE_KINDS, type Drag, type Tool, type Viewport } from "../board-model.js";
+import { BOARD_ID, fetchBoard, fetchHistory, sendCommands } from "../api.js";
+import { inverseCommands } from "../board-history.js";
+import {
+  connectionPoints,
+  resizeItem,
+  snap,
+} from "../board-geometry.js";
+import {
+  clamp,
+  NODE_KINDS,
+  type Drag,
+  type Tool,
+  type Viewport,
+} from "../board-model.js";
+
+interface UndoEntry {
+  commands: BoardCommand[];
+  inverse: BoardCommand[];
+  label: string;
+}
 
 export function useBoard() {
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<Drag | null>(null);
   const previewRef = useRef<Record<string, BoardItem>>({});
+  const itemsRef = useRef<Record<string, BoardItem>>({});
+  const revisionRef = useRef(0);
+  const undoRef = useRef<UndoEntry[]>([]);
+  const redoRef = useRef<UndoEntry[]>([]);
   const yBoardRef = useRef<YBoard | null>(null);
   if (!yBoardRef.current) yBoardRef.current = new YBoard();
 
@@ -22,31 +44,53 @@ export function useBoard() {
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, scale: 1 });
   const [revision, setRevision] = useState(0);
   const [isPanning, setIsPanning] = useState(false);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
 
   function setPreview(next: Record<string, BoardItem>) {
     previewRef.current = next;
     setPreviewState(next);
   }
 
+  function updateUndoState() {
+    setCanUndo(undoRef.current.length > 0);
+    setCanRedo(redoRef.current.length > 0);
+  }
+
   function syncFromState(next: { items: Record<string, BoardItem>; revision: number }) {
     yBoardRef.current!.setItems(next.items);
-    setItems(yBoardRef.current!.getItems());
+    itemsRef.current = yBoardRef.current!.getItems();
+    revisionRef.current = next.revision;
+    setItems(itemsRef.current);
     setRevision(next.revision);
   }
 
   function applyEnvelope(envelope: { revision: number; update: string }) {
+    if (dragRef.current && envelope.revision > revisionRef.current) {
+      dragRef.current = null;
+      setPreview({});
+      setIsPanning(false);
+      setConflict("画板已被其他人更新，当前操作已取消。请载入最新后重试。");
+    }
     const binary = atob(envelope.update);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
     yBoardRef.current!.applyUpdate(bytes);
-    setItems(yBoardRef.current!.getItems());
-    setRevision(envelope.revision);
+    syncFromState({ items: yBoardRef.current!.getItems(), revision: envelope.revision });
   }
 
   async function load() {
-    const [state, entries] = await Promise.all([fetchBoard(), fetchHistory()]);
-    syncFromState(state);
-    setHistory(entries);
+    try {
+      const [state, entries] = await Promise.all([fetchBoard(), fetchHistory()]);
+      syncFromState(state);
+      setHistory(entries);
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "加载画板失败");
+    }
   }
 
   useEffect(() => {
@@ -66,10 +110,113 @@ export function useBoard() {
     return () => socket.close();
   }, []);
 
+  async function commit(
+    commands: BoardCommand[],
+    label: string,
+    options: { record?: boolean } = {},
+  ): Promise<BoardState | null> {
+    const before = itemsRef.current;
+    try {
+      const state = await sendCommands(commands);
+      const inverse = inverseCommands(before, state.items);
+      if (options.record !== false && inverse.length) {
+        undoRef.current.push({ commands, inverse, label });
+        redoRef.current = [];
+        updateUndoState();
+      }
+      syncFromState(state);
+      setError(null);
+      return state;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "写入失败");
+      return null;
+    }
+  }
+
   async function send(command: BoardCommand) {
-    const state = await sendCommand(command);
-    syncFromState(state);
-    setHistory(await fetchHistory());
+    return commit([command], "编辑画板");
+  }
+
+  async function undo() {
+    const action = undoRef.current.pop();
+    if (!action) return;
+    const state = await commit(action.inverse, "撤销", { record: false });
+    if (state) {
+      redoRef.current.push(action);
+      updateUndoState();
+    }
+  }
+
+  async function redo() {
+    const action = redoRef.current.pop();
+    if (!action) return;
+    const state = await commit(action.commands, "重做", { record: false });
+    if (state) {
+      undoRef.current.push(action);
+      updateUndoState();
+    }
+  }
+
+  async function updateText(id: string, text: string) {
+    await send({ type: "item.update", actor: "human", id, patch: { text } });
+  }
+
+  async function deleteSelected() {
+    if (!selected.length) return;
+    await send({ type: "item.remove", actor: "human", ids: selected });
+    setSelected([]);
+  }
+
+  async function runAiPrompt(prompt: string) {
+    const value = prompt.trim();
+    if (!value) return;
+    if (value.includes("整理")) {
+      const nodes = Object.values(itemsRef.current).filter((item) => item.kind);
+      const commands: BoardCommand[] = nodes.map((item, index) => ({
+        type: "item.update",
+        actor: "ai",
+        id: item.id,
+        patch: { x: snap(80 + (index % 3) * 260), y: snap(100 + Math.floor(index / 3) * 150) },
+      }));
+      await commit(commands, "AI 整理布局", { record: false });
+      return;
+    }
+    if (value.includes("风险")) {
+      await commit(
+        [{
+          type: "item.add",
+          actor: "ai",
+          item: {
+            type: "rect", kind: "risk", x: snap(120), y: snap(120), w: 180, h: 80,
+            text: value.replace(/.*风险[:：]?\s*/, "") || "风险", color: NODE_KINDS.risk.color,
+          },
+        }],
+        "AI 新增风险",
+        { record: false },
+      );
+      return;
+    }
+    await commit(
+      [{
+        type: "item.add",
+        actor: "ai",
+        item: { type: "note", x: snap(120), y: snap(120), w: 220, h: 100, text: value, color: "#fde68a" },
+      }],
+      "AI 添加便签",
+      { record: false },
+    );
+  }
+
+  function focusItem(id: string) {
+    const item = itemsRef.current[id];
+    const svg = svgRef.current;
+    if (!item || !svg) return;
+    setSelected([id]);
+    setViewport((current) => ({
+      ...current,
+      x: svg.clientWidth / 2 - (item.x + item.w / 2) * current.scale,
+      y: svg.clientHeight / 2 - (item.y + item.h / 2) * current.scale,
+    }));
   }
 
   function boardPoint(event: ReactPointerEvent) {
@@ -119,7 +266,10 @@ export function useBoard() {
       void send({
         type: "item.add",
         actor: "human",
-        item: { type: "rect", x: point.x, y: point.y, w: 180, h: 80, text: kind.label, color: kind.color, kind: nodeKind },
+        item: {
+          type: "rect", x: snap(point.x), y: snap(point.y), w: 180, h: 80,
+          text: kind.label, color: kind.color, kind: nodeKind,
+        },
       });
       return;
     }
@@ -134,6 +284,7 @@ export function useBoard() {
       return;
     }
     setSelected([]);
+    setConnectFrom(null);
   }
 
   function onItemDown(event: ReactPointerEvent, item: BoardItem) {
@@ -152,12 +303,9 @@ export function useBoard() {
         setSelected([item.id]);
         return;
       }
-      const from = items[connectFrom];
+      const from = itemsRef.current[connectFrom];
       if (from && from.id !== item.id) {
-        const a = boundsOf(from);
-        const b = boundsOf(item);
-        const start = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
-        const end = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+        const { start, end } = connectionPoints(from, item);
         void send({
           type: "item.add",
           actor: "human",
@@ -172,15 +320,13 @@ export function useBoard() {
     }
     if (tool !== "select") return;
     const ids = event.shiftKey
-      ? selected.includes(item.id)
-        ? selected.filter((id) => id !== item.id)
-        : [...selected, item.id]
+      ? selected.includes(item.id) ? selected.filter((id) => id !== item.id) : [...selected, item.id]
       : [item.id];
     setSelected(ids);
     dragRef.current = {
       mode: "move",
       start: boardPoint(event),
-      origins: ids.map((id) => [id, { x: items[id].x, y: items[id].y }] as [string, { x: number; y: number }]),
+      origins: ids.map((id) => [id, { x: itemsRef.current[id].x, y: itemsRef.current[id].y }] as [string, { x: number; y: number }]),
     };
   }
 
@@ -217,18 +363,22 @@ export function useBoard() {
       const dy = point.y - drag.start.y;
       const next: Record<string, BoardItem> = {};
       for (const [id, origin] of drag.origins) {
-        next[id] = { ...items[id], x: origin.x + dx, y: origin.y + dy };
+        next[id] = {
+          ...itemsRef.current[id],
+          x: snap(origin.x + dx, snapEnabled),
+          y: snap(origin.y + dy, snapEnabled),
+        };
       }
       setPreview(next);
       return;
     }
     if (drag.mode === "resize") {
       setPreview({
-        [drag.id]: {
-          ...drag.origin,
-          w: Math.max(40, drag.origin.w + point.x - drag.start.x),
-          h: Math.max(40, drag.origin.h + point.y - drag.start.y),
-        },
+        [drag.id]: resizeItem(
+          drag.origin,
+          snap(drag.origin.w + point.x - drag.start.x, snapEnabled),
+          snap(drag.origin.h + point.y - drag.start.y, snapEnabled),
+        ),
       });
     }
   }
@@ -241,22 +391,28 @@ export function useBoard() {
     const currentPreview = previewRef.current;
     setPreview({});
     if (drag.mode === "move") {
+      const commands: BoardCommand[] = [];
       for (const [id] of drag.origins) {
         const item = currentPreview[id];
-        if (item) await send({ type: "item.update", actor: "human", id, patch: { x: item.x, y: item.y } });
+        const original = itemsRef.current[id];
+        if (item && original && (item.x !== original.x || item.y !== original.y)) {
+          commands.push({ type: "item.update", actor: "human", id, patch: { x: item.x, y: item.y } });
+        }
       }
+      if (commands.length) await commit(commands, "移动对象");
     } else if (drag.mode === "resize") {
       const item = currentPreview[drag.id];
-      if (item) await send({ type: "item.update", actor: "human", id: drag.id, patch: { w: item.w, h: item.h } });
+      if (item && JSON.stringify(item) !== JSON.stringify(drag.origin)) {
+        await send({ type: "item.update", actor: "human", id: drag.id, patch: { w: item.w, h: item.h, points: item.points } });
+      }
     } else if (drag.mode === "stroke") {
       const stroke = currentPreview.temp;
       if (stroke?.points && stroke.points.length > 1) {
-        const box = boundsOf(stroke);
-        await send({
+        await commit([{
           type: "item.add",
           actor: "human",
-          item: { type: "stroke", ...box, text: "", color: "#64748b", points: stroke.points },
-        });
+          item: { type: "stroke", x: 0, y: 0, w: 1, h: 1, text: "", color: "#64748b", points: stroke.points },
+        }], "手绘");
       }
     }
   }
@@ -264,7 +420,11 @@ export function useBoard() {
   return {
     svgRef, items, preview, history, tool, setTool, nodeKind, setNodeKind,
     selected, setSelected, connectFrom, setConnectFrom, viewport, setViewport,
-    revision, isPanning, send, onWheel, onBackgroundDown, onItemDown, onResizeDown, onMove, onUp,
+    revision, isPanning, snapEnabled, setSnapEnabled, error, conflict, canUndo, canRedo,
+    send, commit, undo, redo, updateText, deleteSelected, runAiPrompt, focusItem,
+    clearError: () => setError(null),
+    clearConflict: () => setConflict(null),
+    onWheel, onBackgroundDown, onItemDown, onResizeDown, onMove, onUp,
   };
 }
 

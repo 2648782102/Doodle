@@ -1,6 +1,7 @@
 import type { NodeKind, Point } from "@doodle/core";
 
 export type Tool = "select" | "hand" | "node" | "connect" | "stroke" | "erase";
+export type DrawerTab = "ai" | "handoff" | "inspect";
 export type Viewport = { x: number; y: number; scale: number };
 export type Drag =
   | { mode: "pan"; start: Point; origin: { x: number; y: number } }

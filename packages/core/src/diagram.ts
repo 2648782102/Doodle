@@ -21,10 +21,10 @@ export const RELATION_KINDS = [
   "关联",
 ] as const;
 
-const NODE_W = 190;
-const NODE_H = 76;
-const GAP_X = 110;
-const GAP_Y = 90;
+const NODE_W = 200;
+const NODE_H = 96;
+const GAP_X = 60;
+const GAP_Y = 72;
 
 const NODE_COLORS: Record<NodeKind, string> = {
   idea: "#fde68a",
