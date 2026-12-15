@@ -51,18 +51,43 @@ function portPoint(rect: Rect, side: ConnectorSide): Point {
   return { x: rect.x + rect.w, y: rect.y + rect.h / 2 };
 }
 
-function sidesFor(from: Rect, to: Rect, sameGroup: boolean): [ConnectorSide, ConnectorSide] {
+function sideBlocked(rect: Rect, side: ConnectorSide, all: Rect[]): boolean {
+  if (side === "left" || side === "right") {
+    const row = all.filter((r) => r !== rect && Math.abs(r.y - rect.y) < Math.max(r.h, rect.h));
+    return side === "left" ? row.some((r) => r.x < rect.x) : row.some((r) => r.x > rect.x);
+  }
+  const column = all.filter((r) => r !== rect && r.x < rect.x + rect.w && r.x + r.w > rect.x);
+  return side === "top" ? column.some((r) => r.y < rect.y) : column.some((r) => r.y > rect.y);
+}
+
+function sidesFor(from: Rect, to: Rect, sameGroup: boolean, all: Rect[]): [ConnectorSide, ConnectorSide] {
   const dx = to.x + to.w / 2 - (from.x + from.w / 2);
   const dy = to.y + to.h / 2 - (from.y + from.h / 2);
+  const far = Math.abs(dy) > (Math.max(from.h, to.h) + 64) * 1.5;
+  if (sameGroup && Math.abs(dy) >= Math.abs(dx) && far) {
+    // Long intra-group verticals hug a free margin channel.
+    const side: ConnectorSide = sideBlocked(from, "left", all) ? "right" : "left";
+    return [side, side];
+  }
+  let fromSide: ConnectorSide;
+  let toSide: ConnectorSide;
   if (Math.abs(dx) >= Math.abs(dy)) {
-    return dx >= 0 ? ["right", "left"] : ["left", "right"];
+    fromSide = dx >= 0 ? "right" : "left";
+    toSide = dx >= 0 ? "left" : "right";
+  } else {
+    fromSide = dy >= 0 ? "bottom" : "top";
+    toSide = dy >= 0 ? "top" : "bottom";
   }
-  // Long intra-group verticals hug the left margin so they never cross the
-  // inter-group horizontals that attach on the right side.
-  if (sameGroup && Math.abs(dy) > Math.max(from.h, to.h) * 1.6) {
-    return ["left", "left"];
+  // A horizontal port whose straight approach sweeps a same-row sibling must
+  // attach vertically instead; the obstacle router takes the row gap.
+  // Vertical ports escape into the row gap, which siblings never block.
+  if ((fromSide === "left" || fromSide === "right") && sideBlocked(from, fromSide, all)) {
+    fromSide = sideBlocked(from, "bottom", all) ? "top" : "bottom";
   }
-  return dy >= 0 ? ["bottom", "top"] : ["top", "bottom"];
+  if ((toSide === "left" || toSide === "right") && sideBlocked(to, toSide, all)) {
+    toSide = sideBlocked(to, "top", all) ? "bottom" : "top";
+  }
+  return [fromSide, toSide];
 }
 
 /** Legacy simple grids for flow / timeline / compare. */
@@ -143,6 +168,45 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
 
   const nodeObstacles = [...rects.values()];
   const usedStyles = new Set<"solid" | "dashed">();
+  const sideOf = new Map<(typeof edges)[number], [ConnectorSide, ConnectorSide]>();
+  for (const edge of edges) {
+    const from = rects.get(resolve(edge.from));
+    const to = rects.get(resolve(edge.to));
+    if (!from || !to) continue;
+    sideOf.set(edge, sidesFor(from, to, groupOf.get(resolve(edge.from)) === groupOf.get(resolve(edge.to)), nodeObstacles));
+  }
+  // Long intra-group verticals pick the margin crossed by fewer inter-group
+  // attachments within their span.
+  for (const edge of edges) {
+    const from = rects.get(resolve(edge.from));
+    const to = rects.get(resolve(edge.to));
+    if (!from || !to) continue;
+    const sides = sideOf.get(edge)!;
+    if (sides[0] !== sides[1] || (sides[0] !== "left" && sides[0] !== "right")) continue;
+    if (groupOf.get(resolve(edge.from)) !== groupOf.get(resolve(edge.to))) continue;
+    const lo = Math.min(from.y + from.h / 2, to.y + to.h / 2);
+    const hi = Math.max(from.y + from.h / 2, to.y + to.h / 2);
+    const count = (side: ConnectorSide) => {
+      let n = 0;
+      for (const other of edges) {
+        if (other === edge) continue;
+        const a = resolve(other.from);
+        const b = resolve(other.to);
+        if (groupOf.get(a) === groupOf.get(b)) continue;
+        const [fa, ta] = sideOf.get(other)!;
+        for (const [id, s] of [[a, fa], [b, ta]] as Array<[string, ConnectorSide]>) {
+          if (s !== side) continue;
+          const y = rects.get(id)!.y + rects.get(id)!.h / 2;
+          if (y > lo && y < hi) n += 1;
+        }
+      }
+      return n;
+    };
+    const left = count("left");
+    const right = count("right");
+    const pick: ConnectorSide = right < left ? "right" : "left";
+    sideOf.set(edge, [pick, pick]);
+  }
   edges.forEach((edge) => {
     const fromId = resolve(edge.from);
     const toId = resolve(edge.to);
@@ -150,7 +214,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     const to = rects.get(toId);
     if (!from || !to) return;
     const sameGroup = groupOf.get(fromId) === groupOf.get(toId);
-    const [fromSide, toSide] = sidesFor(from, to, sameGroup);
+    const [fromSide, toSide] = sideOf.get(edge)!;
     const start = portPoint(from, fromSide);
     const end = portPoint(to, toSide);
     const fromGroup = groupOf.get(fromId);
