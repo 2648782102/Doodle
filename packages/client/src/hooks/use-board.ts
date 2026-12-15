@@ -652,38 +652,45 @@ export function useBoard() {
     setIsPanning(false);
     if (!drag) return;
     const currentPreview = previewRef.current;
-    setPreview({});
-    if (drag.mode === "move") {
-      const commands: BoardCommand[] = [];
-      for (const [id] of drag.origins) {
-        const item = currentPreview[id];
-        const original = itemsRef.current[id];
-        if (item && original && (item.x !== original.x || item.y !== original.y)) {
-          commands.push({ type: "item.update", actor: "human", id, patch: { x: item.x, y: item.y } });
-        }
-      }
-      if (commands.length) await commit(commands, "移动对象");
-    } else if (drag.mode === "resize") {
-      const item = currentPreview[drag.id];
-      if (item && JSON.stringify(item) !== JSON.stringify(drag.origin)) {
-        await send({ type: "item.update", actor: "human", id: drag.id, patch: { w: item.w, h: item.h, points: item.points } });
-      }
-    } else if (drag.mode === "stroke") {
-      const stroke = currentPreview.temp;
-      if (stroke?.points && stroke.points.length > 1) {
-        await commit([{
-          type: "item.add",
-          actor: "human",
-          item: { type: "stroke", x: 0, y: 0, w: 1, h: 1, text: "", color: "#64748b", points: stroke.points },
-        }], "手绘");
-      }
-    } else if (drag.mode === "marquee") {
+    if (drag.mode === "marquee") {
       const rect = normalizeRect(drag.start, drag.current);
       const ids = Object.values(itemsRef.current)
         .filter((item) => rectsIntersect(rect, boundsOf(item)))
         .map((item) => item.id);
       setSelected(ids);
       setMarquee(null);
+      setPreview({});
+      return;
+    }
+
+    try {
+      if (drag.mode === "move") {
+        const commands: BoardCommand[] = [];
+        for (const [id] of drag.origins) {
+          const item = currentPreview[id];
+          const original = itemsRef.current[id];
+          if (item && original && (item.x !== original.x || item.y !== original.y)) {
+            commands.push({ type: "item.update", actor: "human", id, patch: { x: item.x, y: item.y } });
+          }
+        }
+        if (commands.length) await commit(commands, "移动对象");
+      } else if (drag.mode === "resize") {
+        const item = currentPreview[drag.id];
+        if (item && JSON.stringify(item) !== JSON.stringify(drag.origin)) {
+          await send({ type: "item.update", actor: "human", id: drag.id, patch: { w: item.w, h: item.h, points: item.points } });
+        }
+      } else if (drag.mode === "stroke") {
+        const stroke = currentPreview.temp;
+        if (stroke?.points && stroke.points.length > 1) {
+          await commit([{
+            type: "item.add",
+            actor: "human",
+            item: { type: "stroke", x: 0, y: 0, w: 1, h: 1, text: "", color: "#64748b", points: stroke.points },
+          }], "手绘");
+        }
+      }
+    } finally {
+      setPreview({});
     }
   }
 
