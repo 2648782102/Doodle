@@ -28,11 +28,13 @@ function boundsOf(item: BoardItem) {
     return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) };
   }
   if (item.type === "line") {
+    const xs = item.route?.length ? item.route.map((point) => point.x) : [item.x, item.x + item.w];
+    const ys = item.route?.length ? item.route.map((point) => point.y) : [item.y, item.y + item.h];
     return {
-      x1: Math.min(item.x, item.x + item.w),
-      y1: Math.min(item.y, item.y + item.h),
-      x2: Math.max(item.x, item.x + item.w),
-      y2: Math.max(item.y, item.y + item.h),
+      x1: Math.min(...xs),
+      y1: Math.min(...ys),
+      x2: Math.max(...xs),
+      y2: Math.max(...ys),
     };
   }
   return { x1: item.x, y1: item.y, x2: item.x + item.w, y2: item.y + item.h };
