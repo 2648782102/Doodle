@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { BoardItem, Point } from "@doodle/contracts";
-import { isNodeLike, wrapText, HANDLE_CURSORS, HANDLE_IDS, handlePoints } from "../board-geometry.js";
+import { labelAnchor, wrapLabel } from "@doodle/core";
+import { isNodeLike, HANDLE_CURSORS, HANDLE_IDS, handlePoints } from "../board-geometry.js";
 import { boundsOf, NODE_KINDS, selectionPortPoint } from "../board-model.js";
 import type { BoardController } from "../hooks/use-board.js";
 
@@ -42,8 +43,7 @@ function arrowHead(points: Point[]): string {
 
 function textLines(item: BoardItem, padX = 24): { lines: string[]; fontSize: number } {
   const fontSize = item.fontSize ?? 16;
-  const maxChars = Math.max(4, Math.floor((item.w - padX) / (fontSize * 0.92)));
-  return { lines: wrapText(item.text, maxChars, 6), fontSize };
+  return { lines: wrapLabel(item.text, item.w - padX, fontSize, 6), fontSize };
 }
 
 function BlockText({ item, y, anchor = "start" }: { item: BoardItem; y: number; anchor?: "start" | "middle" }) {
@@ -59,7 +59,7 @@ function BlockText({ item, y, anchor = "start" }: { item: BoardItem; y: number; 
 }
 
 function CenterText({ item }: { item: BoardItem }) {
-  const { lines, fontSize } = textLines(item, 32);
+  const { lines, fontSize } = textLines(item, 40);
   const lineHeight = fontSize * 1.3;
   const startY = item.y + item.h / 2 - ((lines.length - 1) * lineHeight) / 2 + fontSize * 0.35;
   const cx = item.x + item.w / 2;
@@ -90,13 +90,13 @@ const BoardShape = memo(function BoardShape({
     onContextMenu: (event: ReactMouseEvent) => { event.stopPropagation(); onContextMenu(event, item); },
     style: { cursor },
   };
-  const badge = item.kind ? NODE_KINDS[item.kind]?.label : null;
+  const badge = item.role || (item.kind ? NODE_KINDS[item.kind]?.label : null);
   const fontSize = item.fontSize ?? 16;
 
   let shape;
   if (item.type === "line") {
     const points = linePoints(item);
-    const labelPoint = points[Math.floor(Math.max(0, points.length - 2) / 2)] ?? points[0];
+    const labelPoint = item.labelAt ?? labelAnchor(points);
     const label = item.relation || item.text;
     const labelWidth = Math.max(36, label.length * 13 + 14);
     shape = (
@@ -104,6 +104,7 @@ const BoardShape = memo(function BoardShape({
         <polyline
           points={points.map((point) => `${point.x},${point.y}`).join(" ")}
           fill="none" stroke={item.color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
+          strokeDasharray={item.style === "dashed" ? "8 6" : undefined}
         />
         <polyline
           points={points.map((point) => `${point.x},${point.y}`).join(" ")}
@@ -200,6 +201,16 @@ const BoardShape = memo(function BoardShape({
         <path d={`M${item.x + item.w - fold},${item.y + item.h - fold} h${fold} l-${fold},${fold} z`} fill="rgba(38,50,61,0.14)" />
         {badge ? <text x={item.x + 12} y={item.y + 22} fontSize={11} fontWeight={700} fill="#6f7c88" pointerEvents="none">{badge}</text> : null}
         <BlockText item={item} y={item.y + (badge ? 46 : 32)} />
+      </g>
+    );
+  } else if (item.type === "frame") {
+    shape = (
+      <g {...common}>
+        <rect
+          x={item.x} y={item.y} width={item.w} height={item.h} rx={12}
+          fill="rgba(38,50,61,0.035)" stroke={item.color} strokeWidth={1.5} strokeDasharray="7 5"
+        />
+        <text x={item.x + 14} y={item.y + 26} fontSize={14} fontWeight={700} fill={item.color} pointerEvents="none">{item.text}</text>
       </g>
     );
   } else {

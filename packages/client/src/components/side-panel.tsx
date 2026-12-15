@@ -7,7 +7,7 @@ import { IconLock, IconSpark } from "./icons.js";
 const TYPE_LABELS: Record<string, string> = {
   note: "便签", rect: "方框", ellipse: "椭圆", decision: "判定", text: "文字",
   line: "连线", stroke: "笔迹", class: "类", interface: "接口", actor: "参与者",
-  usecase: "用例", component: "组件", package: "包",
+  usecase: "用例", component: "组件", package: "包", frame: "分组",
 };
 
 const TABS: Array<{ id: DrawerTab; label: string }> = [

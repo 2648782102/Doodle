@@ -75,6 +75,56 @@ describe("render", () => {
     expect(svg).toContain("依赖");
   });
 
+  it("renders frame as a dashed container with its title", () => {
+    const svg = boardToSvg(
+      state([item({ id: "f", type: "frame", x: 40, y: 40, w: 420, h: 300, text: "支付子系统", color: "#6f7c88", z: 1 })]),
+    );
+    expect(svg).toContain('stroke-dasharray="7 5"');
+    expect(svg).toContain("支付子系统");
+    expect(svg).toContain('font-size="14" font-weight="700" fill="#6f7c88"');
+  });
+
+  it("renders dashed connectors with stroke-dasharray, solid ones without", () => {
+    const dashed = boardToSvg(
+      state([item({ id: "e", type: "line", w: 120, h: 0, color: "#4c8dff", relation: "数据流向", style: "dashed" })]),
+    );
+    expect(dashed).toContain('stroke-dasharray="8 6"');
+    expect(dashed).toContain("数据流向");
+
+    const solid = boardToSvg(
+      state([item({ id: "e", type: "line", w: 120, h: 0, color: "#64748b", relation: "调用", style: "solid" })]),
+    );
+    expect(solid).not.toContain("stroke-dasharray");
+  });
+
+  it("places the relation chip at labelAt, falling back to the longest-segment midpoint", () => {
+    const labelAt = { x: 500, y: 240 };
+    const svg = boardToSvg(
+      state([item({
+        id: "e", type: "line", x: 0, y: 0, w: 300, h: 0, color: "#64748b", relation: "调用",
+        route: [{ x: 0, y: 0 }, { x: 300, y: 0 }], labelAt,
+      })]),
+    );
+    const labelWidth = Math.max(36, "调用".length * 14 + 12);
+    expect(svg).toContain(`<rect x="${labelAt.x - labelWidth / 2}" y="${labelAt.y - 22}"`);
+    expect(svg).toContain(`<text x="${labelAt.x}" y="${labelAt.y - 8}"`);
+
+    const fallback = boardToSvg(
+      state([item({
+        id: "e", type: "line", x: 0, y: 0, w: 400, h: 200, color: "#64748b", relation: "调用",
+        route: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 400, y: 200 }],
+      })]),
+    );
+    // longest segment (100,200)->(400,200), midpoint (250,200)
+    expect(fallback).toContain('<text x="250" y="192"');
+  });
+
+  it("prefers the role badge over the kind badge", () => {
+    const svg = boardToSvg(state([item({ id: "n", type: "rect", text: "网关", kind: "task", role: "gate" })]));
+    expect(svg).toContain("gate");
+    expect(svg).not.toContain("任务");
+  });
+
   it("still renders a PNG buffer", () => {
     const png = renderBoardPng(state([item({ id: "n", type: "note", text: "你好", kind: "idea" })]));
     expect(png.length).toBeGreaterThan(100);

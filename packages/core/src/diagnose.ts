@@ -1,4 +1,5 @@
-import type { BoardItem, BoardState, BoardWarning, Point } from "./types.js";
+import type { BoardItem, BoardState, BoardWarning } from "./types.js";
+import { polylinesCross, polylineHitsRect, type Rect } from "./geometry.js";
 
 function boxOf(item: BoardItem) {
   if (item.type === "line") {
@@ -23,23 +24,12 @@ function overlaps(a: BoardItem, b: BoardItem): boolean {
   return minArea > 0 && area / minArea > 0.15;
 }
 
-function ccw(a: Point, b: Point, c: Point): number {
-  return (c.y - a.y) * (b.x - a.x) - (b.y - a.y) * (c.x - a.x);
+function routeOf(item: BoardItem) {
+  return item.route?.length ? item.route : [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
 }
 
-function segmentsCross(a: BoardItem, b: BoardItem): boolean {
-  if (a.id === b.id) return false;
-  const a1 = { x: a.x, y: a.y };
-  const a2 = { x: a.x + a.w, y: a.y + a.h };
-  const b1 = { x: b.x, y: b.y };
-  const b2 = { x: b.x + b.w, y: b.y + b.h };
-  if (a.startItemId && a.startItemId === b.endItemId) return false;
-  if (a.endItemId && a.endItemId === b.startItemId) return false;
-  const d1 = ccw(a1, a2, b1);
-  const d2 = ccw(a1, a2, b2);
-  const d3 = ccw(b1, b2, a1);
-  const d4 = ccw(b1, b2, a2);
-  return d1 * d2 < 0 && d3 * d4 < 0;
+function nodeRect(item: BoardItem): Rect {
+  return { x: item.x, y: item.y, w: item.w, h: item.h };
 }
 
 /** Soft diagnosis for AI. It reports quality issues without rejecting the write. */
@@ -62,7 +52,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
-  const rawRects = items.filter((item) => item.type === "rect" && !item.kind && item.text);
+  const rawRects = items.filter((item) => item.type === "rect" && !item.kind && !item.role && item.text);
   if (rawRects.length >= 3) {
     warnings.push({
       code: "NO_SEMANTIC_NODES",
@@ -71,7 +61,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
-  const unlabeledLines = items.filter((item) => item.type === "line" && !item.relation && !item.text);
+  const unlabeledLines = items.filter((item) => item.type === "line" && item.startItemId && !item.relation && !item.text);
   if (unlabeledLines.length >= 2) {
     warnings.push({
       code: "UNLABELED_CONNECTORS",
@@ -101,7 +91,12 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
   let crossings = 0;
   for (let i = 0; i < lines.length; i += 1) {
     for (let j = i + 1; j < lines.length; j += 1) {
-      if (segmentsCross(lines[i], lines[j])) crossings += 1;
+      const a = lines[i];
+      const b = lines[j];
+      if (!a.startItemId || !b.startItemId) continue; // legend samples etc.
+      if (a.startItemId && a.startItemId === b.endItemId) continue;
+      if (a.endItemId && a.endItemId === b.startItemId) continue;
+      if (polylinesCross(routeOf(a), routeOf(b))) crossings += 1;
     }
   }
   if (crossings > 0) {
@@ -109,6 +104,25 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       code: "LINE_CROSSING",
       message: `${crossings} 处连线交叉`,
       fix: "调整节点位置或改用 diagram(layout=architecture) 重新布局",
+    });
+  }
+
+  const nodes = items.filter((item) => item.type !== "line" && item.type !== "stroke" && item.type !== "frame" && item.type !== "text");
+  const through: string[] = [];
+  for (const line of lines) {
+    if (!line.startItemId) continue; // legend samples
+    const route = routeOf(line);
+    for (const node of nodes) {
+      if (node.id === line.startItemId || node.id === line.endItemId) continue;
+      if (polylineHitsRect(route, nodeRect(node))) through.push(line.id);
+    }
+  }
+  if (through.length) {
+    warnings.push({
+      code: "EDGE_THROUGH_NODE",
+      message: `${through.length} 条连线穿过无关节点`,
+      fix: "用 diagram 重新生成（自动避障布线），或 item.update 修正 route",
+      itemIds: [...new Set(through)].slice(0, 5),
     });
   }
 

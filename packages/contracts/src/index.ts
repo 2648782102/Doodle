@@ -8,6 +8,7 @@ export const ITEM_TYPES = [
   "line",
   "stroke",
   "text",
+  "frame",
   "class",
   "interface",
   "actor",
@@ -30,6 +31,8 @@ export const NODE_SHAPE_TYPES = [
   "decision",
 ] as const;
 export const EDGE_ROUTES = ["straight", "orthogonal"] as const;
+export const EDGE_STYLES = ["solid", "dashed"] as const;
+export const DIAGRAM_DIRECTIONS = ["LR", "TB"] as const;
 export const PORT_KINDS = ["default", "provided", "required", "dependency"] as const;
 export const NODE_KINDS = ["idea", "decision", "task", "risk", "question"] as const;
 export const DIAGRAM_LAYOUTS = ["flow", "timeline", "compare", "architecture"] as const;
@@ -41,6 +44,8 @@ export type Actor = (typeof ACTORS)[number];
 export type ItemType = (typeof ITEM_TYPES)[number];
 export type ConnectorSide = (typeof CONNECTOR_SIDES)[number];
 export type EdgeRouteMode = (typeof EDGE_ROUTES)[number];
+export type EdgeStyle = (typeof EDGE_STYLES)[number];
+export type DiagramDirection = (typeof DIAGRAM_DIRECTIONS)[number];
 export type PortKind = (typeof PORT_KINDS)[number];
 export type NodeShapeType = (typeof NODE_SHAPE_TYPES)[number];
 export type NodeKind = (typeof NODE_KINDS)[number];
@@ -86,6 +91,12 @@ export interface BoardItem {
   toPortId?: string;
   route?: Point[];
   routeMode?: EdgeRouteMode;
+  /** solid = call/dependency, dashed = data flow. */
+  style?: EdgeStyle;
+  /** Architectural role badge, e.g. service / module / store / gate. */
+  role?: string;
+  /** Explicit label anchor for connectors; renderers fall back to route midpoint. */
+  labelAt?: Point;
   /** Paint order; higher paints later. Assigned by the reducer when omitted. */
   z?: number;
   fontSize?: number;
@@ -122,6 +133,8 @@ export interface DiagramNodeInput {
   label: string;
   kind?: NodeKind;
   shape?: NodeShapeType;
+  group?: string;
+  role?: string;
 }
 
 export interface DiagramEdgeInput {
@@ -131,6 +144,12 @@ export interface DiagramEdgeInput {
   fromPort?: string;
   toPort?: string;
   routeMode?: EdgeRouteMode;
+  style?: EdgeStyle;
+}
+
+export interface DiagramGroup {
+  id: string;
+  title: string;
 }
 
 export interface DiagramInput {
@@ -138,11 +157,15 @@ export interface DiagramInput {
   edges?: DiagramEdgeInput[];
   layout?: DiagramLayout;
   origin?: Point;
+  title?: string;
+  description?: string;
+  direction?: DiagramDirection;
+  groups?: DiagramGroup[];
 }
 
 export type BoardCommand =
   | { type: "item.add"; actor: Actor; item: Omit<BoardItem, "id" | "createdAt" | "updatedAt" | "author"> & { id?: string } }
-  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked">> }
+  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked" | "style" | "role" | "labelAt">> }
   | { type: "item.remove"; actor: Actor; ids: string[] }
   | { type: "diagram"; actor: Actor; diagram: DiagramInput };
 
@@ -222,6 +245,9 @@ const itemInputSchema = z.object({
   z: z.number().optional(),
   fontSize: z.number().min(8).max(120).optional(),
   locked: z.boolean().optional(),
+  style: z.enum(EDGE_STYLES).optional(),
+  role: z.string().max(24).optional(),
+  labelAt: pointSchema.optional(),
 });
 
 const patchSchema = z
@@ -244,6 +270,9 @@ const patchSchema = z
         z: z.number(),
         fontSize: z.number().min(8).max(120),
         locked: z.boolean(),
+        style: z.enum(EDGE_STYLES),
+        role: z.string().max(24),
+        labelAt: pointSchema,
   })
   .partial();
 
@@ -255,7 +284,14 @@ export const commandSchema = z.discriminatedUnion("type", [
     type: z.literal("diagram"),
     actor: z.enum(ACTORS).default("ai"),
     diagram: z.object({
-      nodes: z.array(z.object({ id: z.string().optional(), label: z.string(), kind: z.enum(NODE_KINDS).optional(), shape: z.enum(NODE_SHAPE_TYPES).optional() })).min(1).max(30),
+      nodes: z.array(z.object({
+        id: z.string().optional(),
+        label: z.string(),
+        kind: z.enum(NODE_KINDS).optional(),
+        shape: z.enum(NODE_SHAPE_TYPES).optional(),
+        group: z.string().optional().describe("subsystem/container id; declare it in diagram.groups"),
+        role: z.string().max(24).optional().describe("architectural role badge: service / module / store / gate / client ..."),
+      })).min(1).max(30),
       edges: z.array(z.object({
         from: z.string(),
         to: z.string(),
@@ -263,9 +299,14 @@ export const commandSchema = z.discriminatedUnion("type", [
         fromPort: z.string().optional(),
         toPort: z.string().optional(),
         routeMode: z.enum(EDGE_ROUTES).optional(),
+        style: z.enum(EDGE_STYLES).optional().describe("solid = call/dependency (default), dashed = data flow; arrow points along the flow for dashed"),
       })).max(60).optional(),
       layout: z.enum(DIAGRAM_LAYOUTS).optional(),
       origin: pointSchema.optional(),
+      title: z.string().max(80).optional().describe("diagram title rendered as a title block"),
+      description: z.string().max(200).optional().describe("scope note rendered under the title"),
+      direction: z.enum(DIAGRAM_DIRECTIONS).optional().describe("LR = dependency flow left-to-right (default for architecture), TB = top-to-bottom"),
+      groups: z.array(z.object({ id: z.string(), title: z.string().max(40) })).max(12).optional().describe("subsystem containers; members reference group id; laid out as framed columns/rows"),
     }),
   }),
 ]);

@@ -56,6 +56,18 @@ pnpm mcp
 
 失败统一返回可修复的 `ERROR_JSON {code, path, expected, fix}`。
 
+### diagram 制图规范（引擎 v2）
+
+`board_apply` 的 `diagram` 命令一次生成高可用图，约定如下：
+
+- **分组**：`groups: [{id, title}]` + 节点 `group` 声明子系统容器（虚线框），引擎做组内分层 + 组间元布局，重心排序减交叉。
+- **流向**：`direction: "LR" | "TB"` 声明依赖流主方向。
+- **线型语义**：实线 = 调用/依赖（caller→callee）；`style: "dashed"` = 数据流，**箭头必须沿真实流向**（如快照服→客户端）。
+- **角色**：节点 `role`（service/module/store/gate/client/…）渲染为徽章；`kind` 保留语义色（想法/决策/任务/风险/问题）。
+- **标题与范围**：`title` / `description` 生成标题块；图例自动生成（线型、节点色、容器含义）。
+- **自适应**：节点尺寸按标签词感知换行自适应（拉丁单词不拦腰断）；连线避障正交布线；标签落在最长段中点（`labelAt`）。
+- **反馈闭环**：返回 `DIAGNOSIS_JSON` 含真实几何诊断（`LINE_CROSSING` 折线交叉、`EDGE_THROUGH_NODE` 穿节点），据此迭代 `item.update` 精修。
+
 ## CLI
 
 ```bash

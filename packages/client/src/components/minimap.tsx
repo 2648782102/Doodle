@@ -99,8 +99,8 @@ export function Minimap({ board }: { board: BoardController }) {
               width={Math.max(2, box.w * scale)}
               height={Math.max(2, box.h * scale)}
               rx={1}
-              fill={item.type === "line" || item.type === "stroke" ? item.color : item.color}
-              stroke="rgba(38,50,61,0.35)"
+              fill={item.type === "frame" ? "none" : item.color}
+              stroke={item.type === "frame" ? item.color : "rgba(38,50,61,0.35)"}
               strokeWidth={0.5}
             />
           );

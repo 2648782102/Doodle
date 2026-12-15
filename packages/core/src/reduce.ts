@@ -66,7 +66,9 @@ export function applyCommandToItems(
     case "diagram": {
       let z = nextZ(next);
       for (const item of diagramToItems(command.diagram, command.actor, timestamp)) {
-        next[item.id] = { ...item, z: item.z ?? z++ };
+        // Paint order follows emission order (frames → edges → nodes → legend),
+        // shifted above everything already on the board.
+        next[item.id] = { ...item, z: z++ };
         touched.push(item.id);
       }
       break;

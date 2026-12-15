@@ -1,0 +1,97 @@
+import type { Point } from "./types.js";
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function inflate(rect: Rect, margin: number): Rect {
+  return { x: rect.x - margin, y: rect.y - margin, w: rect.w + margin * 2, h: rect.h + margin * 2 };
+}
+
+export function pointInRect(point: Point, rect: Rect): boolean {
+  return point.x > rect.x && point.x < rect.x + rect.w && point.y > rect.y && point.y < rect.y + rect.h;
+}
+
+/** Proper segment/rect intersection (touching the boundary does not count). */
+export function segmentHitsRect(a: Point, b: Point, rect: Rect): boolean {
+  if (pointInRect(a, rect) || pointInRect(b, rect)) return true;
+  const corners: Point[] = [
+    { x: rect.x, y: rect.y },
+    { x: rect.x + rect.w, y: rect.y },
+    { x: rect.x + rect.w, y: rect.y + rect.h },
+    { x: rect.x, y: rect.y + rect.h },
+  ];
+  for (let i = 0; i < 4; i += 1) {
+    if (segmentsCross(a, b, corners[i], corners[(i + 1) % 4])) return true;
+  }
+  return false;
+}
+
+function ccw(a: Point, b: Point, c: Point): number {
+  return (c.y - a.y) * (b.x - a.x) - (b.y - a.y) * (c.x - a.x);
+}
+
+/** Proper crossing of two segments (shared endpoints / collinear touch do not count). */
+export function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
+  const d1 = ccw(a, b, c);
+  const d2 = ccw(a, b, d);
+  const d3 = ccw(c, d, a);
+  const d4 = ccw(c, d, b);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+export function polylinesCross(p: Point[], q: Point[]): boolean {
+  for (let i = 0; i < p.length - 1; i += 1) {
+    for (let j = 0; j < q.length - 1; j += 1) {
+      if (segmentsCross(p[i], p[i + 1], q[j], q[j + 1])) return true;
+    }
+  }
+  return false;
+}
+
+export function polylineHitsRect(points: Point[], rect: Rect): boolean {
+  for (let i = 0; i < points.length - 1; i += 1) {
+    if (segmentHitsRect(points[i], points[i + 1], rect)) return true;
+  }
+  return false;
+}
+
+/** Drop collinear middle points. */
+export function simplify(points: Point[]): Point[] {
+  if (points.length <= 2) return points;
+  const out: Point[] = [points[0]];
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const a = out[out.length - 1];
+    const b = points[i];
+    const c = points[i + 1];
+    const collinear = (a.x === b.x && b.x === c.x) || (a.y === b.y && b.y === c.y);
+    if (!collinear) out.push(b);
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+export function polylineLength(points: Point[]): number {
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    total += Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+  }
+  return total;
+}
+
+/** Midpoint of the longest segment — a stable, readable label anchor. */
+export function labelAnchor(points: Point[]): Point {
+  let best = points[0];
+  let bestLen = -1;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const len = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+    if (len > bestLen) {
+      bestLen = len;
+      best = { x: (points[i].x + points[i + 1].x) / 2, y: (points[i].y + points[i + 1].y) / 2 };
+    }
+  }
+  return best;
+}

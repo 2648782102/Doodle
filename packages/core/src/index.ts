@@ -5,3 +5,7 @@ export * from "./handoff.js";
 export * from "./diagnose.js";
 export * from "./diagram.js";
 export * from "./ports.js";
+export * from "./text.js";
+export * from "./geometry.js";
+export * from "./router.js";
+export * from "./layout.js";

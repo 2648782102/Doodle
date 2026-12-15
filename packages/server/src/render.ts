@@ -1,4 +1,5 @@
 import { Resvg } from "@resvg/resvg-js";
+import { labelAnchor, wrapLabel } from "@doodle/core";
 import type { BoardItem, BoardState, NodeKind } from "@doodle/core";
 
 const INK = "#26323d";
@@ -49,30 +50,6 @@ function paintOrder(items: BoardItem[]): BoardItem[] {
   });
 }
 
-function charWidth(char: string, fontSize: number): number {
-  return char.charCodeAt(0) > 0x2e7f ? fontSize : fontSize * 0.58;
-}
-
-function wrapText(text: string, maxWidth: number, fontSize: number): string[] {
-  const lines: string[] = [];
-  for (const paragraph of text.split("\n")) {
-    let line = "";
-    let width = 0;
-    for (const char of paragraph) {
-      const cw = charWidth(char, fontSize);
-      if (width + cw > maxWidth && line.length > 0) {
-        lines.push(line);
-        line = "";
-        width = 0;
-      }
-      line += char;
-      width += cw;
-    }
-    lines.push(line);
-  }
-  return lines;
-}
-
 function textLines(lines: string[], x: number, firstBaseline: number, fontSize: number, anchor: "start" | "middle" = "start", fill = INK): string {
   if (!lines.length || (lines.length === 1 && lines[0] === "")) return "";
   const lineHeight = fontSize * 1.3;
@@ -83,8 +60,8 @@ function textLines(lines: string[], x: number, firstBaseline: number, fontSize: 
 }
 
 function kindBadge(item: BoardItem): string {
-  if (!item.kind) return "";
-  const label = KIND_BADGES[item.kind];
+  const label = item.role || (item.kind ? KIND_BADGES[item.kind] : "");
+  if (!label) return "";
   const width = label.length * 11 + 12;
   return `<g>
     <rect x="${item.x + 6}" y="${item.y + 5}" width="${width}" height="16" rx="8" fill="${PAPER}" stroke="#d8d2c4" />
@@ -99,11 +76,11 @@ function renderItem(item: BoardItem): string {
       : [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
     const label = item.relation ?? "";
     const labelWidth = Math.max(36, label.length * 14 + 12);
-    const labelPoint = points[Math.floor(Math.max(0, points.length - 2) / 2)] ?? points[0];
+    const labelPoint = item.labelAt ?? labelAnchor(points);
     const mx = labelPoint.x;
     const my = labelPoint.y;
     return `
-      <polyline points="${points.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#png-arrow)" />
+      <polyline points="${points.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"${item.style === "dashed" ? ' stroke-dasharray="8 6"' : ""} marker-end="url(#png-arrow)" />
       ${label ? `<g>
         <rect x="${mx - labelWidth / 2}" y="${my - 22}" width="${labelWidth}" height="20" rx="8" fill="${PAPER}" stroke="#d8d2c4" />
         <text x="${mx}" y="${my - 8}" font-family="sans-serif" font-size="12" font-weight="700" fill="#475569" text-anchor="middle">${escapeXml(label)}</text>
@@ -115,14 +92,20 @@ function renderItem(item: BoardItem): string {
   }
   if (item.type === "text") {
     const fontSize = item.fontSize ?? 18;
-    const lines = item.text.split("\n");
+    const lines = wrapLabel(item.text, item.w - 8, fontSize, 6);
     return textLines(lines, item.x, item.y + fontSize, fontSize);
+  }
+  if (item.type === "frame") {
+    return `<g>
+      <rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="12" fill="rgba(38,50,61,0.035)" stroke="${item.color}" stroke-width="1.5" stroke-dasharray="7 5" />
+      <text x="${item.x + 14}" y="${item.y + 26}" font-family="sans-serif" font-size="14" font-weight="700" fill="${item.color}">${escapeXml(item.text)}</text>
+    </g>`;
   }
   if (item.type === "decision") {
     const fontSize = item.fontSize ?? 16;
     const cx = item.x + item.w / 2;
     const cy = item.y + item.h / 2;
-    const lines = wrapText(item.text, item.w * 0.6, fontSize);
+    const lines = wrapLabel(item.text, item.w * 0.6, fontSize, 6);
     const firstBaseline = cy - ((lines.length - 1) * fontSize * 1.3) / 2 + fontSize * 0.35;
     return `<g>
       <polygon points="${cx},${item.y} ${item.x + item.w},${cy} ${cx},${item.y + item.h} ${item.x},${cy}" fill="${item.color}" stroke="${INK}" stroke-width="2.5" stroke-linejoin="round" />
@@ -133,8 +116,8 @@ function renderItem(item: BoardItem): string {
   if (item.type === "note") {
     const fontSize = item.fontSize ?? 16;
     const fold = Math.min(18, item.w / 4, item.h / 4);
-    const lines = wrapText(item.text, item.w - 24, fontSize);
-    const firstBaseline = item.y + (item.kind ? 38 : 14) + fontSize;
+    const lines = wrapLabel(item.text, item.w - 24, fontSize, 6);
+    const firstBaseline = item.y + (item.role || item.kind ? 38 : 14) + fontSize;
     return `<g>
       <rect x="${item.x + 3}" y="${item.y + 4}" width="${item.w}" height="${item.h}" rx="10" fill="${INK}" opacity="0.08" />
       <rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="10" fill="${item.color}" stroke="#d8d2c4" stroke-width="1.5" />
@@ -147,7 +130,7 @@ function renderItem(item: BoardItem): string {
     const fontSize = item.fontSize ?? 16;
     const cx = item.x + item.w / 2;
     const cy = item.y + item.h / 2;
-    const lines = item.text ? wrapText(item.text, item.w * 0.7, fontSize) : [];
+    const lines = item.text ? wrapLabel(item.text, item.w * 0.7, fontSize, 6) : [];
     const firstBaseline = cy - ((lines.length - 1) * fontSize * 1.3) / 2 + fontSize * 0.35;
     return `<g>
       <ellipse cx="${cx}" cy="${cy}" rx="${item.w / 2}" ry="${item.h / 2}" fill="${item.color}" stroke="${INK}" stroke-width="2" />
@@ -185,8 +168,8 @@ function renderItem(item: BoardItem): string {
   }
   // rect and any remaining node shapes
   const fontSize = item.fontSize ?? 16;
-  const lines = wrapText(item.text, item.w - 24, fontSize);
-  const firstBaseline = item.y + (item.kind ? 38 : 14) + fontSize;
+  const lines = wrapLabel(item.text, item.w - 24, fontSize, 6);
+  const firstBaseline = item.y + (item.role || item.kind ? 38 : 14) + fontSize;
   return `
     <g>
       <rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="8" fill="${item.color}" stroke="#1f2937" />
