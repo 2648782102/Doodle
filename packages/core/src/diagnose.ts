@@ -137,7 +137,8 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     if (line.endItemId) connectedIds.add(line.endItemId);
   }
   const isolated = semanticNodes.filter((item) => !connectedIds.has(item.id));
-  if (semanticNodes.length >= 3 && isolated.length) {
+  const overviewLike = items.some((item) => item.type === "frame") && semanticNodes.every((item) => item.role);
+  if (!overviewLike && semanticNodes.length >= 3 && isolated.length) {
     warnings.push({
       code: "ISOLATED_NODE",
       message: `${isolated.length} 个语义节点没有连线`,

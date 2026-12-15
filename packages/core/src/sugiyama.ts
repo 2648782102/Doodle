@@ -1,7 +1,7 @@
 import type { DiagramInput, Point } from "./types.js";
 import type { Rect } from "./geometry.js";
 import { ranks, type Size } from "./layout.js";
-import { simplify } from "./geometry.js";
+import { segmentHitsRect, simplify } from "./geometry.js";
 
 const NODE_GAP = 44;
 const RANK_GAP = 72;
@@ -78,7 +78,61 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   const groupIndex = new Map(groupOrder.map((gid, index) => [gid, index]));
   const gapAfter = (gid: string) => Math.min(groupIndex.get(gid)!, groupOrder.length - 2); // gap index between gid and next
 
-  const rankOf = ranks(ids, edges);
+  // tiers mode: groups become horizontal bands ordered by dependency; nodes
+  // align across bands by barycenter so cross-band edges stay short verticals.
+  const tiers = input.layout === "tiers";
+  const rankGap = tiers ? 110 : RANK_GAP;
+  let rankOf = ranks(ids, edges);
+  if (tiers) {
+    // SCC condensation: peer subsystems (cycles) share a tier; tiers order by dependency
+    const index = new Map<string, number>();
+    const low = new Map<string, number>();
+    const onStack = new Set<string>();
+    const stack: string[] = [];
+    const sccOf = new Map<string, number>();
+    let counter = 0;
+    let sccCount = 0;
+    const adj = new Map<string, string[]>(groups.map((g) => [g, []]));
+    for (const edge of metaEdges) adj.get(groupOf.get(edge.from)!)!.push(groupOf.get(edge.to)!);
+    const strong = (v: string): void => {
+      index.set(v, counter);
+      low.set(v, counter);
+      counter += 1;
+      stack.push(v);
+      onStack.add(v);
+      for (const w of adj.get(v) ?? []) {
+        if (!index.has(w)) {
+          strong(w);
+          low.set(v, Math.min(low.get(v)!, low.get(w)!));
+        } else if (onStack.has(w)) {
+          low.set(v, Math.min(low.get(v)!, index.get(w)!));
+        }
+      }
+      if (low.get(v) === index.get(v)) {
+        for (;;) {
+          const w = stack.pop()!;
+          onStack.delete(w);
+          sccOf.set(w, sccCount);
+          if (w === v) break;
+        }
+        sccCount += 1;
+      }
+    };
+    for (const g of groups) if (!index.has(g)) strong(g);
+    const sccIds = [...new Set([...sccOf.values()])].map(String);
+    const sccEdges: ChainEdge[] = [];
+    for (const edge of metaEdges) {
+      const a = String(sccOf.get(groupOf.get(edge.from)!)!);
+      const b = String(sccOf.get(groupOf.get(edge.to)!)!);
+      if (a !== b) sccEdges.push({ from: a, to: b });
+    }
+    const sccRank = ranks(sccIds, sccEdges);
+    const tierOf = (gid: string) => sccRank.get(String(sccOf.get(gid)!)) ?? 0;
+    const maxTier = Math.max(0, ...[...sccRank.values()]);
+    // subject tier on top: invert dependency ranks for reading order
+    rankOf = new Map(ids.map((id) => [id, maxTier - tierOf(groupOf.get(id)!)]));
+    groupOrder = [...groups].sort((a, b) => tierOf(a) - tierOf(b) || ids.filter((id) => groupOf.get(id) === b).length - ids.filter((id) => groupOf.get(id) === a).length);
+  }
   const maxRank = Math.max(0, ...[...rankOf.values()]);
 
   // dummy chains
@@ -95,7 +149,7 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     }
     const step = rt > rf ? 1 : -1;
     const sameGroup = groupOf.get(edge.from) === groupOf.get(edge.to);
-    const column = sameGroup ? groupOf.get(edge.from)! : `gap:${gapAfter(groupOf.get(edge.from)!)}`;
+    const column = tiers ? "__all__" : sameGroup ? groupOf.get(edge.from)! : `gap:${gapAfter(groupOf.get(edge.from)!)}`;
     const chain: string[] = [];
     const dummyRanks: number[] = [];
     if (Math.abs(rf - rt) === 1) dummyRanks.push(Math.min(rf, rt));
@@ -117,11 +171,11 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   }
 
   const entityRank = (id: string) => rankOf.get(id) ?? dummyRank.get(id)!;
-  const entityColumn = (id: string) => dummyGroup.get(id) ?? groupOf.get(id)!;
+  const entityColumn = (id: string) => (tiers ? "__all__" : dummyGroup.get(id) ?? groupOf.get(id)!);
   const allEntities = [...ids, ...dummyGroup.keys()];
 
   // rows per column: entities at each rank, ordered by barycenter sweeps
-  const columns = [...groupOrder, ...groupOrder.slice(0, -1).map((_, i) => `gap:${i}`)];
+  const columns = tiers ? ["__all__"] : [...groupOrder, ...groupOrder.slice(0, -1).map((_, i) => `gap:${i}`)];
   const rowsByColumn = new Map<string, string[][]>();
   for (const column of columns) {
     const rows: string[][] = Array.from({ length: maxRank + 1 }, () => []);
@@ -165,7 +219,7 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   let cursorY = 0;
   for (let r = 0; r <= maxRank; r += 1) {
     rowY.push(cursorY);
-    cursorY += rowThickness[r] + RANK_GAP;
+    cursorY += rowThickness[r] + rankGap;
   }
   const columnWidth = new Map<string, number>();
   for (const column of columns) {
@@ -179,12 +233,16 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   }
   const columnX = new Map<string, number>();
   let cursorX = 0;
-  for (let i = 0; i < groupOrder.length; i += 1) {
-    columnX.set(groupOrder[i], cursorX);
-    cursorX += columnWidth.get(groupOrder[i])!;
-    if (i < groupOrder.length - 1) {
-      columnX.set(`gap:${i}`, cursorX);
-      cursorX += columnWidth.get(`gap:${i}`)!;
+  if (tiers) {
+    columnX.set("__all__", 0);
+  } else {
+    for (let i = 0; i < groupOrder.length; i += 1) {
+      columnX.set(groupOrder[i], cursorX);
+      cursorX += columnWidth.get(groupOrder[i])!;
+      if (i < groupOrder.length - 1) {
+        columnX.set(`gap:${i}`, cursorX);
+        cursorX += columnWidth.get(`gap:${i}`)!;
+      }
     }
   }
 
@@ -218,12 +276,27 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   const bounds = union([...nodes.values(), ...frames.values()]);
 
   // routes
-  const gapY = (r: number) => rowY[r] + rowThickness[r] + RANK_GAP / 2;
+  const gapY = (r: number) => rowY[r] + rowThickness[r] + rankGap / 2;
   const centerOf = (id: string): Point => {
     const rect = nodes.get(id) ?? dummyRect.get(id)!;
     return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
   };
   const routes = new Map<string, Point[]>();
+  const intraLane = new Map<string, number>();
+  {
+    const buckets = new Map<number, string[]>();
+    for (const edge of edges) {
+      const rf = rankOf.get(edge.from)!;
+      if (rf !== rankOf.get(edge.to)!) continue;
+      if (groupOf.get(edge.from) !== groupOf.get(edge.to)) continue;
+      buckets.set(rf, [...(buckets.get(rf) ?? []), `${edge.from}->${edge.to}`]);
+    }
+    for (const list of buckets.values()) {
+      [...list]
+        .sort((a, b) => Math.abs(centerOf(b.split("->")[0]).x - centerOf(b.split("->")[1]).x) - Math.abs(centerOf(a.split("->")[0]).x - centerOf(a.split("->")[1]).x))
+        .forEach((key, index) => intraLane.set(key, index));
+    }
+  }
   for (const edge of edges) {
     const rf = rankOf.get(edge.from)!;
     const rt = rankOf.get(edge.to)!;
@@ -236,10 +309,22 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
         const leftToRight = centerOf(edge.from).x < centerOf(edge.to).x;
         const start = { x: leftToRight ? from.x + from.w : from.x, y: from.y + from.h / 2 };
         const end = { x: leftToRight ? to.x : to.x + to.w, y: to.y + to.h / 2 };
-        routes.set(key, [start, end]);
+        const blocked = [...nodes.values()].some((rect) => rect !== from && rect !== to && segmentHitsRect(start, end, rect));
+        if (!blocked) {
+          routes.set(key, [start, end]);
+        } else {
+          // detour through a lane above the row so sibling nodes are never crossed
+          const lane = intraLane.get(key) ?? 0;
+          void lane;
+          // shared bus above the row: horizontals merge, verticals are drops
+          const gy = rowY[rf] - 80;
+          const s = { x: from.x + from.w / 2, y: from.y };
+          const e = { x: to.x + to.w / 2, y: to.y };
+          routes.set(key, simplify([s, { x: s.x, y: gy }, { x: e.x, y: gy }, e]));
+        }
       } else {
         // detour through the row gap above so intermediate containers are never crossed
-        const gy = rf === 0 ? rowY[0] - RANK_GAP / 2 : gapY(rf - 1);
+        const gy = rf === 0 ? rowY[0] - rankGap / 2 : gapY(rf - 1);
         const start = { x: from.x + from.w / 2, y: from.y };
         const end = { x: to.x + to.w / 2, y: to.y };
         routes.set(key, simplify([start, { x: start.x, y: gy }, { x: end.x, y: gy }, end]));

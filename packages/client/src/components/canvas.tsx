@@ -97,7 +97,7 @@ const BoardShape = memo(function BoardShape({
   if (item.type === "line") {
     const points = linePoints(item);
     const labelPoint = item.labelAt ?? labelAnchor(points);
-    const label = item.relation || item.text;
+    const label = item.text || item.relation || "";
     const labelWidth = Math.max(36, label.length * 13 + 14);
     shape = (
       <g {...common}>

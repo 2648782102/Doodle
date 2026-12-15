@@ -61,6 +61,9 @@ pnpm mcp
 `board_apply` 的 `diagram` 命令一次生成高可用图，约定如下：
 
 - **分组**：`groups: [{id, title}]` + 节点 `group` 声明子系统容器（虚线框），引擎做组内分层 + 组间元布局，重心排序减交叉。
+- **分层概览**：`layout: "tiers"` + `detail: "overview"` 产出可直接汇报的分层架构图——子系统按 SCC 缩点依赖序成为横向条带（主体层在上），
+  组间流聚合为每组对一条带关系/条数标签的边，组内不画线；`detail: "full"` 保留全部边用于钻取。
+  `layout: "architecture"` 为子系统竖列 + 全局分层布线（Sugiyama dummy 链），适合组件级细节图。
 - **流向**：`direction: "LR" | "TB"` 声明依赖流主方向。
 - **线型语义**：实线 = 调用/依赖（caller→callee）；`style: "dashed"` = 数据流，**箭头必须沿真实流向**（如快照服→客户端）。
 - **角色**：节点 `role`（service/module/store/gate/client/…）渲染为徽章；`kind` 保留语义色（想法/决策/任务/风险/问题）。

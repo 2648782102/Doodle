@@ -35,7 +35,7 @@ export const EDGE_STYLES = ["solid", "dashed"] as const;
 export const DIAGRAM_DIRECTIONS = ["LR", "TB"] as const;
 export const PORT_KINDS = ["default", "provided", "required", "dependency"] as const;
 export const NODE_KINDS = ["idea", "decision", "task", "risk", "question"] as const;
-export const DIAGRAM_LAYOUTS = ["flow", "timeline", "compare", "architecture"] as const;
+export const DIAGRAM_LAYOUTS = ["flow", "timeline", "compare", "architecture", "tiers"] as const;
 export const RELATION_KINDS = ["依赖", "导致", "属于", "对比", "下一步", "数据流向", "调用", "关联"] as const;
 export const VIEW_LEVELS = ["summary", "structure", "full"] as const;
 export const SNAPSHOT_VERSION = 1;
@@ -145,6 +145,8 @@ export interface DiagramEdgeInput {
   toPort?: string;
   routeMode?: EdgeRouteMode;
   style?: EdgeStyle;
+  /** display label override (e.g. aggregated flow); relation stays the semantic kind */
+  label?: string;
 }
 
 export interface DiagramGroup {
@@ -161,6 +163,8 @@ export interface DiagramInput {
   description?: string;
   direction?: DiagramDirection;
   groups?: DiagramGroup[];
+  /** overview = one aggregated flow per group pair, no intra-group edges (clean tiers); full = every edge */
+  detail?: "full" | "overview";
 }
 
 export type BoardCommand =
@@ -300,6 +304,7 @@ export const commandSchema = z.discriminatedUnion("type", [
         toPort: z.string().optional(),
         routeMode: z.enum(EDGE_ROUTES).optional(),
         style: z.enum(EDGE_STYLES).optional().describe("solid = call/dependency (default), dashed = data flow; arrow points along the flow for dashed"),
+        label: z.string().max(40).optional(),
       })).max(60).optional(),
       layout: z.enum(DIAGRAM_LAYOUTS).optional(),
       origin: pointSchema.optional(),
@@ -307,6 +312,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       description: z.string().max(200).optional().describe("scope note rendered under the title"),
       direction: z.enum(DIAGRAM_DIRECTIONS).optional().describe("LR = dependency flow left-to-right (default for architecture), TB = top-to-bottom"),
       groups: z.array(z.object({ id: z.string(), title: z.string().max(40) })).max(12).optional().describe("subsystem containers; members reference group id; laid out as framed columns/rows"),
+      detail: z.enum(["full", "overview"]).optional().describe("overview: aggregate to one labeled flow per group pair and drop intra-group edges — use for architecture overviews; full: draw every edge"),
     }),
   }),
 ]);

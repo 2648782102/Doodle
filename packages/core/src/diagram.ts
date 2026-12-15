@@ -102,7 +102,36 @@ function gridPositions(count: number, layout: DiagramLayout, origin: Point, cell
 
 export function diagramToItems(input: DiagramInput, author: "human" | "ai", timestamp: number): BoardItem[] {
   const origin = input.origin ?? { x: 100, y: 140 };
-  const edges = input.edges ?? [];
+  let edges = input.edges ?? [];
+  const rep = new Map<string, string>();
+  if (input.detail === "overview" && input.groups?.length) {
+    for (const node of input.nodes) {
+      const gid = node.group ?? "__solo__";
+      if (!rep.has(gid)) rep.set(gid, node.id ?? node.label);
+    }
+  }
+  if (input.detail === "overview" && input.groups?.length) {
+    const groupOfNode = new Map(input.nodes.map((node) => [node.id ?? node.label, node.group ?? "__solo__"]));
+    const agg = new Map<string, { from: string; to: string; relations: Set<string>; count: number; dashed: boolean }>();
+    for (const edge of edges) {
+      const a = groupOfNode.get(edge.from) ?? "__solo__";
+      const b = groupOfNode.get(edge.to) ?? "__solo__";
+      if (a === b) continue;
+      const key = `${a}->${b}`;
+      const entry = agg.get(key) ?? { from: a, to: b, relations: new Set<string>(), count: 0, dashed: false };
+      entry.relations.add(edge.relation);
+      entry.count += 1;
+      if (edge.style === "dashed") entry.dashed = true;
+      agg.set(key, entry);
+    }
+    edges = [...agg.values()].map((entry) => ({
+      from: rep.get(entry.from)!,
+      to: rep.get(entry.to)!,
+      relation: [...entry.relations][0],
+      label: [...entry.relations].slice(0, 2).join("/") + (entry.count > 1 ? ` ×${entry.count}` : ""),
+      style: entry.dashed ? ("dashed" as const) : ("solid" as const),
+    }));
+  }
   const ids = input.nodes.map((node, index) => node.id ?? createId(`n${index}`));
   const idOf = new Map(input.nodes.map((node, index) => [node.id ?? `__idx${index}`, ids[index]]));
   const resolve = (ref: string) => idOf.get(ref) ?? ref;
@@ -159,6 +188,34 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     for (const [gid, rect] of frames) frames.set(gid, { ...rect, x: rect.x + shiftX, y: rect.y + shiftY });
     for (const [key, route] of layout.routes) {
       sugRoutes.set(key, route.map((point) => ({ x: point.x + shiftX, y: point.y + shiftY })));
+    }
+    if (input.layout === "tiers" && input.detail === "overview") {
+      // few aggregated flows: obstacle-router with band-aware ports reads cleaner
+      sugRoutes = new Map();
+      const bandY = (id: string) => frames.get(groupOf.get(id)!)?.y ?? rects.get(id)!.y;
+      for (const edge of edges) {
+        const fromId = resolve(edge.from);
+        const toId = resolve(edge.to);
+        const from = rects.get(fromId);
+        const to = rects.get(toId);
+        if (!from || !to) continue;
+        const dy = bandY(toId) - bandY(fromId);
+        const dx = to.x - from.x;
+        if (dy === 0) {
+          const gy = (frames.get(groupOf.get(fromId)!)?.y ?? from.y) - 20;
+          const s = { x: from.x + from.w / 2, y: from.y };
+          const e = { x: to.x + to.w / 2, y: to.y };
+          sugRoutes.set(`${fromId}->${toId}`, [s, { x: s.x, y: gy }, { x: e.x, y: gy }, e]);
+        } else {
+          const fromSide: ConnectorSide = dy > 0 ? "bottom" : "top";
+          const toSide: ConnectorSide = dy > 0 ? "top" : "bottom";
+          const obstacles = [
+            ...[...rects.values()].filter((rect) => rect !== from && rect !== to),
+            ...[...frames.entries()].filter(([gid]) => gid !== groupOf.get(fromId) && gid !== groupOf.get(toId)).map(([, rect]) => rect),
+          ];
+          sugRoutes.set(`${fromId}->${toId}`, routeOrthogonal(portPoint(from, fromSide), fromSide, portPoint(to, toSide), toSide, obstacles));
+        }
+      }
     }
     bounds = { ...bounds, x: origin.x, y: origin.y };
   }
@@ -259,6 +316,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       h: end.y - start.y,
       text: edge.relation,
       relation: edge.relation,
+      ...(edge.label ? { text: edge.label } : {}),
       color: style === "dashed" ? DATA_INK : SOLID_INK,
       style,
       startItemId: fromId,

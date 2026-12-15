@@ -74,7 +74,7 @@ function renderItem(item: BoardItem): string {
     const points = item.route?.length
       ? item.route
       : [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
-    const label = item.relation ?? "";
+    const label = item.text || item.relation || "";
     const labelWidth = Math.max(36, label.length * 14 + 12);
     const labelPoint = item.labelAt ?? labelAnchor(points);
     const mx = labelPoint.x;

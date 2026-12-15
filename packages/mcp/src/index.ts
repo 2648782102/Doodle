@@ -118,7 +118,7 @@ server.registerTool(
   "board_apply",
   {
     description:
-      "批量提交意图命令。优先用 diagram 表达结构：声明 groups 划分子系统容器、direction 指定依赖流向(LR/TB)、title/description 写标题与范围、node.role 标架构角色(service/module/store/gate/client)、edge.style 区分实线调用与虚线数据流(虚线箭头必须沿真实流向)。引擎自动分层减交叉、避障布线、按词换行自适应节点尺寸、生成图例。item.add/update 用于精修。expected_revision 来自 board_get，防止覆盖人的新改动。返回 CHANGE_JSON 和 DIAGNOSIS_JSON(LINE_CROSSING/EDGE_THROUGH_NODE 等真实几何诊断，据此迭代)；失败返回可修复 ERROR_JSON。AI 不需要写 actor，默认 ai。",
+      "批量提交意图命令。优先用 diagram 表达结构：声明 groups 划分子系统容器、title/description 写标题与范围、node.role 标架构角色(service/module/store/gate/client)、edge.style 区分实线调用与虚线数据流(虚线箭头必须沿真实流向)。汇报级架构图用 layout=tiers + detail=overview(横向分层条带+组间聚合流, 线少层清)；组件级细节图用 layout=architecture + detail=full(Sugiyama 分层+dummy 链布线)。引擎自动减交叉、避障、按词换行自适应尺寸、生成图例。item.add/update 用于精修。expected_revision 来自 board_get，防止覆盖人的新改动。返回 CHANGE_JSON 和 DIAGNOSIS_JSON(LINE_CROSSING/EDGE_THROUGH_NODE 真实几何诊断+itemIds，据此布局级迭代)；失败返回可修复 ERROR_JSON。AI 不需要写 actor，默认 ai。",
     inputSchema: z.object({
       commands: commandsSchema,
       expected_revision: z.number().int().min(0),
