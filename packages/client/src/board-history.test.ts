@@ -32,4 +32,13 @@ describe("board history helpers", () => {
     }]);
     expect(changes[0]).toMatchObject({ id: "a", action: "修改" });
   });
+
+  it("describes move updates in human language", () => {
+    const changes = humanHandoff([{
+      actor: "human",
+      revision: 3,
+      commands: [{ type: "item.update", actor: "human", id: "a", patch: { x: 40, y: 60 } }],
+    }]);
+    expect(changes[0].text).toBe("移动了位置");
+  });
 });

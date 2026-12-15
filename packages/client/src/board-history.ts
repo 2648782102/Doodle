@@ -66,6 +66,18 @@ export interface HandoffItem {
   text: string;
 }
 
+function describeUpdate(command: Extract<BoardCommand, { type: "item.update" }>): string {
+  const patch = command.patch;
+  if (patch.text !== undefined) return `改文字为「${patch.text}」`;
+  if (patch.x !== undefined || patch.y !== undefined) return "移动了位置";
+  if (patch.w !== undefined || patch.h !== undefined) return "调整了大小";
+  if (patch.kind !== undefined) return "改了节点类型";
+  if (patch.relation !== undefined) return "改了连线关系";
+  if (patch.color !== undefined) return "改了颜色";
+  if (patch.points !== undefined) return "调整了手绘笔迹";
+  return "修改了对象";
+}
+
 export function humanHandoff(history: Array<{ actor: string; revision: number; commands: BoardCommand[] }>): HandoffItem[] {
   const items: HandoffItem[] = [];
   for (const entry of history) {
@@ -83,7 +95,7 @@ export function humanHandoff(history: Array<{ actor: string; revision: number; c
           id: command.id,
           revision: entry.revision,
           action: "修改",
-          text: command.patch.text ?? command.patch.kind ?? command.id,
+          text: describeUpdate(command),
         });
       } else if (command.type === "item.remove") {
         for (const id of command.ids) {

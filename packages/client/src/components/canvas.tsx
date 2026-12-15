@@ -236,7 +236,6 @@ export function Canvas({ board }: { board: BoardController }) {
       <svg
         ref={board.svgRef}
         className={`canvas ${board.isPanning ? "panning" : ""}`}
-        onWheel={board.onWheel}
         onPointerDown={board.onBackgroundDown}
         onPointerMove={handlePointerMove}
         onPointerUp={board.onUp}

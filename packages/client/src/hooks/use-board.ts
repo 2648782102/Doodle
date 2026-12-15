@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import type { BoardCommand, BoardItem, BoardState, HistoryEntry, ItemType, NodeKind, Point } from "@doodle/contracts";
 import { findNearestPort, getPorts, portPoint, routeEdge } from "@doodle/core";
 import { BOARD_ID, fetchBoard, fetchHistory, sendCommands } from "../api.js";
@@ -155,6 +155,25 @@ export function useBoard() {
     };
   }, []);
 
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const px = event.clientX - rect.left;
+      const py = event.clientY - rect.top;
+      const factor = event.deltaY > 0 ? 0.9 : 1.1;
+      setViewport((current) => {
+        const scale = clamp(current.scale * factor, 0.35, 2.5);
+        const ratio = scale / current.scale;
+        return { scale, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio };
+      });
+    };
+    svg.addEventListener("wheel", handleWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", handleWheel);
+  }, []);
+
   async function commit(
     commands: BoardCommand[],
     label: string,
@@ -287,19 +306,6 @@ export function useBoard() {
     event.preventDefault();
     dragRef.current = { mode: "pan", start: screenPoint(event), origin: { x: viewport.x, y: viewport.y } };
     setIsPanning(true);
-  }
-
-  function onWheel(event: ReactWheelEvent) {
-    event.preventDefault();
-    const rect = svgRef.current!.getBoundingClientRect();
-    const px = event.clientX - rect.left;
-    const py = event.clientY - rect.top;
-    const factor = event.deltaY > 0 ? 0.9 : 1.1;
-    setViewport((current) => {
-      const scale = clamp(current.scale * factor, 0.35, 2.5);
-      const ratio = scale / current.scale;
-      return { scale, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio };
-    });
   }
 
   function onBackgroundDown(event: ReactPointerEvent) {
@@ -546,7 +552,7 @@ export function useBoard() {
     send, commit, undo, redo, updateText, deleteSelected, runAiPrompt, focusItem,
     clearError: () => setError(null),
     clearConflict: resolveConflict,
-    onWheel, onBackgroundDown, onItemDown, onResizeDown, onMove, onUp,
+    onBackgroundDown, onItemDown, onResizeDown, onMove, onUp,
   };
 }
 
