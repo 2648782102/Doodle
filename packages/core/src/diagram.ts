@@ -1,6 +1,7 @@
 import { createId } from "./ids.js";
 import { labelBox } from "./text.js";
 import { layoutDiagram, type Size } from "./layout.js";
+import { layoutSugiyama } from "./sugiyama.js";
 import { routeOrthogonal } from "./router.js";
 import { labelAnchor, type Rect } from "./geometry.js";
 import type {
@@ -124,6 +125,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
   let bounds: Rect;
   let groupOf = new Map<string, string>();
   let groupOrder: string[] = [];
+  let sugRoutes = new Map<string, Point[]>();
 
   if (legacy) {
     const cell = {
@@ -144,10 +146,10 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       nodes: input.nodes.map((node, index) => ({ ...node, id: ids[index] })),
       edges: edges.map((edge) => ({ ...edge, from: resolve(edge.from), to: resolve(edge.to) })),
     };
-    const layout = layoutDiagram(layoutInput, sizes);
+    const layout = layoutSugiyama(layoutInput, sizes);
     for (const [id, rect] of layout.nodes) rects.set(id, rect);
     for (const [gid, rect] of layout.frames) frames.set(gid, rect);
-    groupOf = layout.groupOf;
+    for (const node of layoutInput.nodes) groupOf.set(node.id!, node.group ?? "__solo__");
     groupOrder = layout.order;
     bounds = layout.bounds;
     // normalize to requested origin
@@ -155,6 +157,9 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     const shiftY = origin.y - bounds.y;
     for (const [id, rect] of rects) rects.set(id, { ...rect, x: rect.x + shiftX, y: rect.y + shiftY });
     for (const [gid, rect] of frames) frames.set(gid, { ...rect, x: rect.x + shiftX, y: rect.y + shiftY });
+    for (const [key, route] of layout.routes) {
+      sugRoutes.set(key, route.map((point) => ({ x: point.x + shiftX, y: point.y + shiftY })));
+    }
     bounds = { ...bounds, x: origin.x, y: origin.y };
   }
 
@@ -214,16 +219,35 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     const to = rects.get(toId);
     if (!from || !to) return;
     const sameGroup = groupOf.get(fromId) === groupOf.get(toId);
-    const [fromSide, toSide] = sideOf.get(edge)!;
-    const start = portPoint(from, fromSide);
-    const end = portPoint(to, toSide);
-    const fromGroup = groupOf.get(fromId);
-    const toGroup = groupOf.get(toId);
-    const obstacles = [
-      ...nodeObstacles.filter((rect) => rect !== from && rect !== to),
-      ...[...frames.entries()].filter(([gid]) => gid !== fromGroup && gid !== toGroup).map(([, rect]) => rect),
-    ];
-    const route = routeOrthogonal(start, fromSide, end, toSide, obstacles);
+    const pre = sugRoutes.get(`${fromId}->${toId}`);
+    let fromSide: ConnectorSide;
+    let toSide: ConnectorSide;
+    let start: Point;
+    let end: Point;
+    let route: Point[];
+    if (pre) {
+      route = pre;
+      start = pre[0];
+      end = pre[pre.length - 1];
+      const sideAt = (rect: Rect, point: Point): ConnectorSide => {
+        if (point.y === rect.y + rect.h) return "bottom";
+        if (point.y === rect.y) return "top";
+        return point.x === rect.x + rect.w ? "right" : "left";
+      };
+      fromSide = sideAt(from, start);
+      toSide = sideAt(to, end);
+    } else {
+      [fromSide, toSide] = sideOf.get(edge)!;
+      start = portPoint(from, fromSide);
+      end = portPoint(to, toSide);
+      const fromGroup = groupOf.get(fromId);
+      const toGroup = groupOf.get(toId);
+      const obstacles = [
+        ...nodeObstacles.filter((rect) => rect !== from && rect !== to),
+        ...[...frames.entries()].filter(([gid]) => gid !== fromGroup && gid !== toGroup).map(([, rect]) => rect),
+      ];
+      route = routeOrthogonal(start, fromSide, end, toSide, obstacles);
+    }
     const style = edge.style ?? "solid";
     usedStyles.add(style);
     items.push({

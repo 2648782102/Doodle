@@ -31,7 +31,7 @@ interface Edge {
 }
 
 /** Longest-path ranks; back edges (cycles) are dropped for ranking only. */
-function ranks(ids: string[], edges: Edge[]): Map<string, number> {
+export function ranks(ids: string[], edges: Edge[]): Map<string, number> {
   const incoming = new Map(ids.map((id) => [id, [] as string[]]));
   const outgoing = new Map(ids.map((id) => [id, [] as string[]]));
   for (const edge of edges) {

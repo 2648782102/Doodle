@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createBoard, reduce } from "./reduce.js";
 import { diagramToItems } from "./diagram.js";
-import { polylineHitsRect } from "./geometry.js";
+import { polylineHitsRect, polylinesCross } from "./geometry.js";
 
 describe("diagram command", () => {
   it("creates semantic nodes and relations from a high-level diagram", () => {
@@ -68,5 +68,99 @@ describe("diagram command", () => {
       }
     }
     expect(items.find((item) => item.id === "ui")?.role).toBe("module");
+  });
+
+  it("keeps a hub-heavy architecture graph near-zero crossings and no through-node edges", () => {
+    const items = diagramToItems(
+      {
+        direction: "LR",
+        groups: [
+          { id: "client", title: "客户端" },
+          { id: "local", title: "本地" },
+          { id: "realm", title: "Realm" },
+          { id: "assets", title: "资产" },
+          { id: "ops", title: "发布" },
+        ],
+        nodes: [
+          { id: "ui", label: "UI 层", group: "client" },
+          { id: "backend", label: "backend 端口", group: "client" },
+          { id: "realmapi", label: "realmApi", group: "client" },
+          { id: "net", label: "net 协议", group: "client" },
+          { id: "core", label: "core 模拟", group: "client" },
+          { id: "physics", label: "physics", group: "client" },
+          { id: "render", label: "render", group: "client" },
+          { id: "perf", label: "perf", group: "client" },
+          { id: "local", label: "local 单机", group: "local" },
+          { id: "solo", label: "soloSave", group: "local" },
+          { id: "colyseus", label: "Colyseus", group: "local" },
+          { id: "lobby", label: "Lobby", group: "realm" },
+          { id: "roommgr", label: "RoomMgr", group: "realm" },
+          { id: "gamesvr", label: "GameSvr", group: "realm" },
+          { id: "economy", label: "Economy", group: "realm" },
+          { id: "gonet", label: "Go 网络", group: "realm" },
+          { id: "blender", label: "Blender", group: "assets" },
+          { id: "rustwasm", label: "RustWASM", group: "assets" },
+          { id: "registry", label: "registry", group: "assets" },
+          { id: "cdn", label: "CDN", group: "assets" },
+          { id: "site", label: "site", group: "ops" },
+          { id: "deploy", label: "deploy", group: "ops" },
+          { id: "native", label: "native", group: "ops" },
+          { id: "tools", label: "tools", group: "ops" },
+          { id: "ci", label: "CI", group: "ops" },
+        ],
+        edges: [
+          { from: "ui", to: "backend", relation: "调用" },
+          { from: "ui", to: "render", relation: "调用" },
+          { from: "backend", to: "net", relation: "调用" },
+          { from: "backend", to: "local", relation: "调用" },
+          { from: "backend", to: "realmapi", relation: "调用" },
+          { from: "net", to: "core", relation: "调用" },
+          { from: "net", to: "colyseus", relation: "调用" },
+          { from: "core", to: "physics", relation: "调用" },
+          { from: "core", to: "render", relation: "数据流向", style: "dashed" },
+          { from: "core", to: "perf", relation: "数据流向", style: "dashed" },
+          { from: "local", to: "core", relation: "调用" },
+          { from: "local", to: "solo", relation: "数据流向", style: "dashed" },
+          { from: "colyseus", to: "core", relation: "调用" },
+          { from: "realmapi", to: "lobby", relation: "调用" },
+          { from: "realmapi", to: "gamesvr", relation: "调用" },
+          { from: "lobby", to: "roommgr", relation: "调用" },
+          { from: "lobby", to: "economy", relation: "调用" },
+          { from: "gamesvr", to: "economy", relation: "调用" },
+          { from: "gamesvr", to: "core", relation: "调用" },
+          { from: "gamesvr", to: "gonet", relation: "依赖" },
+          { from: "gamesvr", to: "net", relation: "数据流向", style: "dashed" },
+          { from: "blender", to: "registry", relation: "数据流向", style: "dashed" },
+          { from: "rustwasm", to: "registry", relation: "数据流向", style: "dashed" },
+          { from: "registry", to: "cdn", relation: "数据流向", style: "dashed" },
+          { from: "cdn", to: "render", relation: "数据流向", style: "dashed" },
+          { from: "deploy", to: "cdn", relation: "调用" },
+          { from: "deploy", to: "site", relation: "关联" },
+          { from: "ci", to: "deploy", relation: "关联" },
+          { from: "native", to: "deploy", relation: "依赖" },
+          { from: "tools", to: "backend", relation: "调用" },
+        ],
+      },
+      "ai",
+      1,
+    );
+    const lines = items.filter((item) => item.type === "line" && item.startItemId);
+    const nodes = items.filter((item) => item.type === "rect" && !item.id.startsWith("legend"));
+    let crossings = 0;
+    for (let i = 0; i < lines.length; i += 1) {
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const a = lines[i];
+        const b = lines[j];
+        if (a.startItemId === b.endItemId || a.endItemId === b.startItemId) continue;
+        if (polylinesCross(a.route!, b.route!)) crossings += 1;
+      }
+    }
+    expect(crossings).toBeLessThanOrEqual(1);
+    for (const line of lines) {
+      for (const node of nodes) {
+        if (node.id === line.startItemId || node.id === line.endItemId) continue;
+        expect(polylineHitsRect(line.route!, node)).toBe(false);
+      }
+    }
   });
 });
