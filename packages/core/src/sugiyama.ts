@@ -84,54 +84,13 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   const rankGap = tiers ? 110 : RANK_GAP;
   let rankOf = ranks(ids, edges);
   if (tiers) {
-    // SCC condensation: peer subsystems (cycles) share a tier; tiers order by dependency
-    const index = new Map<string, number>();
-    const low = new Map<string, number>();
-    const onStack = new Set<string>();
-    const stack: string[] = [];
-    const sccOf = new Map<string, number>();
-    let counter = 0;
-    let sccCount = 0;
-    const adj = new Map<string, string[]>(groups.map((g) => [g, []]));
-    for (const edge of metaEdges) adj.get(groupOf.get(edge.from)!)!.push(groupOf.get(edge.to)!);
-    const strong = (v: string): void => {
-      index.set(v, counter);
-      low.set(v, counter);
-      counter += 1;
-      stack.push(v);
-      onStack.add(v);
-      for (const w of adj.get(v) ?? []) {
-        if (!index.has(w)) {
-          strong(w);
-          low.set(v, Math.min(low.get(v)!, low.get(w)!));
-        } else if (onStack.has(w)) {
-          low.set(v, Math.min(low.get(v)!, index.get(w)!));
-        }
-      }
-      if (low.get(v) === index.get(v)) {
-        for (;;) {
-          const w = stack.pop()!;
-          onStack.delete(w);
-          sccOf.set(w, sccCount);
-          if (w === v) break;
-        }
-        sccCount += 1;
-      }
-    };
-    for (const g of groups) if (!index.has(g)) strong(g);
-    const sccIds = [...new Set([...sccOf.values()])].map(String);
-    const sccEdges: ChainEdge[] = [];
-    for (const edge of metaEdges) {
-      const a = String(sccOf.get(groupOf.get(edge.from)!)!);
-      const b = String(sccOf.get(groupOf.get(edge.to)!)!);
-      if (a !== b) sccEdges.push({ from: a, to: b });
-    }
-    const sccRank = ranks(sccIds, sccEdges);
-    const tierOf = (gid: string) => sccRank.get(String(sccOf.get(gid)!)) ?? 0;
-    const maxTier = Math.max(0, ...[...sccRank.values()]);
-    // subject tier on top: invert dependency ranks for reading order
-    rankOf = new Map(ids.map((id) => [id, maxTier - tierOf(groupOf.get(id)!)]));
-    groupOrder = [...groups].sort((a, b) => tierOf(a) - tierOf(b) || ids.filter((id) => groupOf.get(id) === b).length - ids.filter((id) => groupOf.get(id) === a).length);
+    // Architecture tiers are author-defined: declaration order of groups is the
+    // top-to-bottom layer order (conceptual layers, not dependency SCCs).
+    const declaredOrder = (input.groups ?? []).map((group) => group.id).filter((gid) => groups.includes(gid));
+    const tierIndex = new Map(declaredOrder.map((gid, index) => [gid, index]));
+    for (const gid of groups) if (!tierIndex.has(gid)) tierIndex.set(gid, declaredOrder.length);
+    rankOf = new Map(ids.map((id) => [id, tierIndex.get(groupOf.get(id)!) ?? 0]));
+    groupOrder = [...groups].sort((a, b) => (tierIndex.get(a) ?? 0) - (tierIndex.get(b) ?? 0));
   }
   const maxRank = Math.max(0, ...[...rankOf.values()]);
 

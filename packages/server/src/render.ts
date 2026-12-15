@@ -56,7 +56,7 @@ function textLines(lines: string[], x: number, firstBaseline: number, fontSize: 
   const spans = lines
     .map((line, index) => `<tspan x="${x}" y="${firstBaseline + index * lineHeight}">${escapeXml(line)}</tspan>`)
     .join("");
-  return `<text font-family="sans-serif" font-size="${fontSize}" fill="${fill}" text-anchor="${anchor}">${spans}</text>`;
+  return `<text font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="${fontSize}" fill="${fill}" text-anchor="${anchor}">${spans}</text>`;
 }
 
 function kindBadge(item: BoardItem): string {
@@ -65,7 +65,7 @@ function kindBadge(item: BoardItem): string {
   const width = label.length * 11 + 12;
   return `<g>
     <rect x="${item.x + 6}" y="${item.y + 5}" width="${width}" height="16" rx="8" fill="${PAPER}" stroke="#d8d2c4" />
-    <text x="${item.x + 6 + width / 2}" y="${item.y + 17}" font-family="sans-serif" font-size="10" font-weight="700" fill="#8b8574" text-anchor="middle">${label}</text>
+    <text x="${item.x + 6 + width / 2}" y="${item.y + 17}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="10" font-weight="700" fill="#8b8574" text-anchor="middle">${label}</text>
   </g>`;
 }
 
@@ -83,7 +83,7 @@ function renderItem(item: BoardItem): string {
       <polyline points="${points.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"${item.style === "dashed" ? ' stroke-dasharray="8 6"' : ""} marker-end="url(#png-arrow)" />
       ${label ? `<g>
         <rect x="${mx - labelWidth / 2}" y="${my - 22}" width="${labelWidth}" height="20" rx="8" fill="${PAPER}" stroke="#d8d2c4" />
-        <text x="${mx}" y="${my - 8}" font-family="sans-serif" font-size="12" font-weight="700" fill="#475569" text-anchor="middle">${escapeXml(label)}</text>
+        <text x="${mx}" y="${my - 8}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#475569" text-anchor="middle">${escapeXml(label)}</text>
       </g>` : ""}`;
   }
   if (item.type === "stroke") {
@@ -98,7 +98,7 @@ function renderItem(item: BoardItem): string {
   if (item.type === "frame") {
     return `<g>
       <rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="12" fill="rgba(38,50,61,0.035)" stroke="${item.color}" stroke-width="1.5" stroke-dasharray="7 5" />
-      <text x="${item.x + 14}" y="${item.y + 26}" font-family="sans-serif" font-size="14" font-weight="700" fill="${item.color}">${escapeXml(item.text)}</text>
+      <text x="${item.x + 14}" y="${item.y + 26}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="700" fill="${item.color}">${escapeXml(item.text)}</text>
     </g>`;
   }
   if (item.type === "decision") {
@@ -142,7 +142,7 @@ function renderItem(item: BoardItem): string {
     const fontSize = item.fontSize ?? 16;
     const cx = item.x + item.w / 2;
     const cy = item.y + item.h / 2;
-    return `<g><ellipse cx="${cx}" cy="${cy}" rx="${item.w / 2}" ry="${item.h / 2}" fill="${item.color}" stroke="${INK}" stroke-width="3" /><text x="${cx}" y="${cy + fontSize * 0.35}" font-family="sans-serif" font-size="${fontSize}" fill="${INK}" text-anchor="middle">${escapeXml(item.text)}</text>${kindBadge(item)}</g>`;
+    return `<g><ellipse cx="${cx}" cy="${cy}" rx="${item.w / 2}" ry="${item.h / 2}" fill="${item.color}" stroke="${INK}" stroke-width="3" /><text x="${cx}" y="${cy + fontSize * 0.35}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="${fontSize}" fill="${INK}" text-anchor="middle">${escapeXml(item.text)}</text>${kindBadge(item)}</g>`;
   }
   if (item.type === "actor") {
     const cx = item.x + item.w / 2;
@@ -152,7 +152,7 @@ function renderItem(item: BoardItem): string {
       <line x1="${cx - 24}" y1="${item.y + 50}" x2="${cx + 24}" y2="${item.y + 50}" stroke="${INK}" stroke-width="3" />
       <line x1="${cx}" y1="${item.y + item.h - 25}" x2="${cx - 20}" y2="${item.y + item.h}" stroke="${INK}" stroke-width="3" />
       <line x1="${cx}" y1="${item.y + item.h - 25}" x2="${cx + 20}" y2="${item.y + item.h}" stroke="${INK}" stroke-width="3" />
-      <text x="${cx}" y="${item.y + item.h + 18}" font-family="sans-serif" font-size="${item.fontSize ?? 14}" fill="${INK}" text-anchor="middle">${escapeXml(item.text)}</text>
+      <text x="${cx}" y="${item.y + item.h + 18}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="${item.fontSize ?? 14}" fill="${INK}" text-anchor="middle">${escapeXml(item.text)}</text>
       ${kindBadge(item)}
     </g>`;
   }
@@ -162,7 +162,7 @@ function renderItem(item: BoardItem): string {
     return `<g>
       <rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="10" fill="${item.color}" stroke="${INK}" stroke-width="3" />
       ${item.type === "class" || item.type === "interface" ? `<line x1="${item.x}" y1="${item.y + 36}" x2="${item.x + item.w}" y2="${item.y + 36}" stroke="${INK}" stroke-width="2" />` : ""}
-      <text x="${item.x + 12}" y="${item.y + 28}" font-family="sans-serif" font-size="${fontSize}" fill="${INK}">${escapeXml(suffix + item.text)}</text>
+      <text x="${item.x + 12}" y="${item.y + 28}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="${fontSize}" fill="${INK}">${escapeXml(suffix + item.text)}</text>
       ${kindBadge(item)}
     </g>`;
   }
@@ -181,7 +181,7 @@ function renderItem(item: BoardItem): string {
 export function boardToSvg(state: BoardState): string {
   const items = paintOrder(Object.values(state.items));
   if (items.length === 0) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="800" height="400" fill="${PAPER}"/><text x="40" y="60" font-family="sans-serif" font-size="24" fill="#6b7280">空画板</text></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="800" height="400" fill="${PAPER}"/><text x="40" y="60" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="24" fill="#6b7280">空画板</text></svg>`;
   }
 
   const bounds = items.map(boundsOf);
