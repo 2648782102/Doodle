@@ -89,6 +89,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
 
   const lines = items.filter((item) => item.type === "line");
   let crossings = 0;
+  const crossingIds: string[] = [];
   for (let i = 0; i < lines.length; i += 1) {
     for (let j = i + 1; j < lines.length; j += 1) {
       const a = lines[i];
@@ -96,14 +97,18 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       if (!a.startItemId || !b.startItemId) continue; // legend samples etc.
       if (a.startItemId && a.startItemId === b.endItemId) continue;
       if (a.endItemId && a.endItemId === b.startItemId) continue;
-      if (polylinesCross(routeOf(a), routeOf(b))) crossings += 1;
+      if (polylinesCross(routeOf(a), routeOf(b))) {
+        crossings += 1;
+        crossingIds.push(a.id, b.id);
+      }
     }
   }
   if (crossings > 0) {
     warnings.push({
       code: "LINE_CROSSING",
       message: `${crossings} 处连线交叉`,
-      fix: "调整节点位置或改用 diagram(layout=architecture) 重新布局",
+      fix: "优先 item.update 移动交叉对端点节点的位置后重新 diagram（布局级消交叉）；单边改 route 只做局部避让，不保证全局交叉下降",
+      itemIds: [...new Set(crossingIds)].slice(0, 8),
     });
   }
 

@@ -67,6 +67,9 @@ pnpm mcp
 - **标题与范围**：`title` / `description` 生成标题块；图例自动生成（线型、节点色、容器含义）。
 - **自适应**：节点尺寸按标签词感知换行自适应（拉丁单词不拦腰断）；连线避障正交布线；标签落在最长段中点（`labelAt`）。
 - **反馈闭环**：返回 `DIAGNOSIS_JSON` 含真实几何诊断（`LINE_CROSSING` 折线交叉、`EDGE_THROUGH_NODE` 穿节点），据此迭代 `item.update` 精修。
+  `LINE_CROSSING` 带 `itemIds`（交叉边 id）。注意：消交叉应在**布局级**迭代（移动节点/调整分组后重新 `diagram`）；
+  单条边局部改 `route` 只做避让，实测朴素 margin 重路由会发散（交叉数上升），不要用它做全局修复。
+  枢纽型密集图的剩余交叉需要全局边路由（cluster-Sugiyama / dummy-node 坐标赋值），属引擎后续工作。
 
 ## CLI
 
