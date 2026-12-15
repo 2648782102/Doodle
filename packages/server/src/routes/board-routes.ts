@@ -54,6 +54,16 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
         : undefined,
     );
     if (!expected.success) return reply.code(400).send({ ERROR_JSON: expected.error });
+    if (expected.revision === undefined) {
+      return reply.code(400).send({
+        ERROR_JSON: {
+          code: "REVISION_REQUIRED",
+          path: "expected_revision",
+          expected: "a revision from board_get",
+          fix: "call board_get, then resend with expected_revision",
+        },
+      });
+    }
 
     const result = await service.apply(id, parsed.commands as BoardCommand[], expected.revision);
     if (result.error) return reply.code(409).send({ ERROR_JSON: result.error });

@@ -1,4 +1,4 @@
-import type { BoardItem, Point } from "@doodle/contracts";
+import type { BoardItem, ConnectorSide, Point } from "@doodle/contracts";
 
 export const GRID_SIZE = 20;
 
@@ -16,7 +16,65 @@ export function edgePoint(box: { x: number; y: number; w: number; h: number }, t
   return { x: center.x, y: dy >= 0 ? box.y + box.h : box.y };
 }
 
-export function connectionPoints(from: BoardItem, to: BoardItem) {
+export function isNodeLike(item: BoardItem): boolean {
+  return item.type !== "line" && item.type !== "stroke";
+}
+
+export function anchorPoint(
+  item: BoardItem,
+  side: ConnectorSide,
+): Point {
+  if (side === "top") return { x: item.x + item.w / 2, y: item.y };
+  if (side === "right") return { x: item.x + item.w, y: item.y + item.h / 2 };
+  if (side === "bottom") return { x: item.x + item.w / 2, y: item.y + item.h };
+  return { x: item.x, y: item.y + item.h / 2 };
+}
+
+export function anchorPoints(item: BoardItem): Record<ConnectorSide, Point> {
+  return {
+    top: anchorPoint(item, "top"),
+    right: anchorPoint(item, "right"),
+    bottom: anchorPoint(item, "bottom"),
+    left: anchorPoint(item, "left"),
+  };
+}
+
+export interface AnchorHit {
+  itemId: string;
+  side: ConnectorSide;
+  point: Point;
+  distance: number;
+}
+
+export function findNearestAnchor(
+  items: Record<string, BoardItem>,
+  point: Point,
+  threshold = 18,
+  excludeId?: string,
+): AnchorHit | null {
+  let best: AnchorHit | null = null;
+  for (const item of Object.values(items)) {
+    if (!isNodeLike(item) || item.id === excludeId) continue;
+    for (const side of ["top", "right", "bottom", "left"] as ConnectorSide[]) {
+      const candidate = anchorPoint(item, side);
+      const distance = Math.hypot(candidate.x - point.x, candidate.y - point.y);
+      if (distance <= threshold && (!best || distance < best.distance)) {
+        best = { itemId: item.id, side, point: candidate, distance };
+      }
+    }
+  }
+  return best;
+}
+
+export function connectionPoints(
+  from: BoardItem,
+  to: BoardItem,
+  fromSide?: ConnectorSide,
+  toSide?: ConnectorSide,
+) {
+  if (fromSide && toSide) {
+    return { start: anchorPoint(from, fromSide), end: anchorPoint(to, toSide) };
+  }
   const fromBox = { x: from.x, y: from.y, w: from.w, h: from.h };
   const toBox = { x: to.x, y: to.y, w: to.w, h: to.h };
   const fromCenter = { x: from.x + from.w / 2, y: from.y + from.h / 2 };

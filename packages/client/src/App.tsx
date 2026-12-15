@@ -30,6 +30,11 @@ export default function App() {
           board.setNodeKind(kind);
           board.setTool("node");
         }}
+        shapeType={board.shapeType}
+        onShapeTypeChange={(shape) => {
+          board.setShapeType(shape);
+          board.setTool("node");
+        }}
         activeDrawer={activeDrawer}
         onDrawerChange={setActiveDrawer}
         setScale={(delta) =>

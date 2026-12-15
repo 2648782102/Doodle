@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
-import type { BoardCommand, BoardItem, BoardState, HistoryEntry, NodeKind } from "@doodle/contracts";
+import type { BoardCommand, BoardItem, BoardState, HistoryEntry, ItemType, NodeKind, Point } from "@doodle/contracts";
+import { findNearestPort, getPorts, portPoint, routeEdge } from "@doodle/core";
 import { BOARD_ID, fetchBoard, fetchHistory, sendCommands } from "../api.js";
 import { inverseCommands } from "../board-history.js";
-import {
-  connectionPoints,
-  resizeItem,
-  snap,
-} from "../board-geometry.js";
+import { resizeItem, snap } from "../board-geometry.js";
 import {
   clamp,
   NODE_KINDS,
+  SHAPE_LABELS,
+  isShapeType,
+  selectionPortPoint,
   type Drag,
+  type ShapeType,
   type Tool,
   type Viewport,
 } from "../board-model.js";
@@ -22,6 +23,14 @@ interface UndoEntry {
   label: string;
 }
 
+interface ConnectDraft {
+  fromId: string;
+  fromPortId: string;
+  start: Point;
+  current: Point;
+  hit: { itemId: string; portId: string; point: Point } | null;
+}
+
 export function useBoard() {
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -30,14 +39,17 @@ export function useBoard() {
   const revisionRef = useRef(0);
   const undoRef = useRef<UndoEntry[]>([]);
   const redoRef = useRef<UndoEntry[]>([]);
+  const connectDraftRef = useRef<ConnectDraft | null>(null);
 
   const [items, setItems] = useState<Record<string, BoardItem>>({});
   const [preview, setPreviewState] = useState<Record<string, BoardItem>>({});
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [tool, setTool] = useState<Tool>("select");
   const [nodeKind, setNodeKind] = useState<NodeKind>("idea");
+  const [shapeType, setShapeType] = useState<ShapeType>("rect");
   const [selected, setSelected] = useState<string[]>([]);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
+  const [connectDraft, setConnectDraftState] = useState<ConnectDraft | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, scale: 1 });
   const [revision, setRevision] = useState(0);
   const [isPanning, setIsPanning] = useState(false);
@@ -50,6 +62,11 @@ export function useBoard() {
   function setPreview(next: Record<string, BoardItem>) {
     previewRef.current = next;
     setPreviewState(next);
+  }
+
+  function setConnectDraft(next: ConnectDraft | null) {
+    connectDraftRef.current = next;
+    setConnectDraftState(next);
   }
 
   function updateUndoState() {
@@ -69,6 +86,12 @@ export function useBoard() {
     void load();
   }
 
+  function refreshHistory() {
+    void fetchHistory()
+      .then(setHistory)
+      .catch(() => undefined);
+  }
+
   function applyRemoteState(next: { revision: number; state: BoardState }) {
     if (next.revision < revisionRef.current) return;
     if (dragRef.current && next.revision > revisionRef.current) {
@@ -78,6 +101,7 @@ export function useBoard() {
       setConflict("画板已被其他人更新，当前操作已取消。请载入最新后重试。");
     }
     syncFromState({ items: next.state.items, revision: next.revision });
+    refreshHistory();
   }
 
   async function load() {
@@ -147,6 +171,7 @@ export function useBoard() {
       }
       syncFromState(state);
       setError(null);
+      refreshHistory();
       return state;
     } catch (cause) {
       const code = (cause as Error & { code?: string }).code;
@@ -293,8 +318,14 @@ export function useBoard() {
         type: "item.add",
         actor: "human",
         item: {
-          type: "rect", x: snap(point.x), y: snap(point.y), w: 180, h: 80,
-          text: kind.label, color: kind.color, kind: nodeKind,
+          type: shapeType,
+          x: snap(point.x),
+          y: snap(point.y),
+          w: shapeType === "actor" ? 100 : 200,
+          h: shapeType === "actor" ? 120 : 96,
+          text: SHAPE_LABELS[shapeType],
+          color: kind.color,
+          kind: nodeKind,
         },
       });
       return;
@@ -311,6 +342,17 @@ export function useBoard() {
     }
     setSelected([]);
     setConnectFrom(null);
+  }
+
+  function onPortDown(event: ReactPointerEvent, item: BoardItem, portId: string) {
+    event.stopPropagation();
+    const side = (["top", "right", "bottom", "left"] as const).includes(portId as "top")
+      ? (portId as "top" | "right" | "bottom" | "left")
+      : getPorts(item).find((candidate) => candidate.id === portId)?.side;
+    const start = side
+      ? selectionPortPoint(item, { id: portId, side, offset: 0.5 })
+      : { x: item.x + item.w, y: item.y + item.h / 2 };
+    setConnectDraft({ fromId: item.id, fromPortId: portId, start, current: start, hit: null });
   }
 
   function onItemDown(event: ReactPointerEvent, item: BoardItem) {
@@ -331,13 +373,27 @@ export function useBoard() {
       }
       const from = itemsRef.current[connectFrom];
       if (from && from.id !== item.id) {
-        const { start, end } = connectionPoints(from, item);
+        const start = portPoint(from, "right") ?? { x: from.x + from.w, y: from.y + from.h / 2 };
+        const end = portPoint(item, "left") ?? { x: item.x, y: item.y + item.h / 2 };
+        const route = routeEdge(start, end, "orthogonal");
         void send({
           type: "item.add",
           actor: "human",
           item: {
-            type: "line", x: start.x, y: start.y, w: end.x - start.x, h: end.y - start.y,
-            text: "关联", color: "#64748b", relation: "关联", startItemId: from.id, endItemId: item.id,
+            type: "line",
+            x: start.x,
+            y: start.y,
+            w: end.x - start.x,
+            h: end.y - start.y,
+            text: "关联",
+            color: "#64748b",
+            relation: "关联",
+            startItemId: from.id,
+            endItemId: item.id,
+            fromPortId: "right",
+            toPortId: "left",
+            route,
+            routeMode: "orthogonal",
           },
         });
       }
@@ -362,6 +418,17 @@ export function useBoard() {
   }
 
   function onMove(event: ReactPointerEvent) {
+    const connect = connectDraftRef.current;
+    if (connect) {
+      const point = boardPoint(event);
+      const hit = findNearestPort(itemsRef.current, point, 20, connect.fromId);
+      setConnectDraft({
+        ...connect,
+        current: hit?.point ?? point,
+        hit: hit ? { itemId: hit.itemId, portId: hit.port.id, point: hit.point } : null,
+      });
+      return;
+    }
     const drag = dragRef.current;
     if (!drag) return;
     const point = boardPoint(event);
@@ -410,6 +477,34 @@ export function useBoard() {
   }
 
   async function onUp() {
+    const connect = connectDraftRef.current;
+    if (connect) {
+      setConnectDraft(null);
+      if (connect.hit && connect.hit.itemId !== connect.fromId) {
+        const route = routeEdge(connect.start, connect.hit.point, "orthogonal");
+        await commit([{
+          type: "item.add",
+          actor: "human",
+          item: {
+            type: "line",
+            x: connect.start.x,
+            y: connect.start.y,
+            w: connect.hit.point.x - connect.start.x,
+            h: connect.hit.point.y - connect.start.y,
+            text: "关联",
+            color: "#64748b",
+            relation: "关联",
+            startItemId: connect.fromId,
+            endItemId: connect.hit.itemId,
+            fromPortId: connect.fromPortId,
+            toPortId: connect.hit.portId,
+            route,
+            routeMode: "orthogonal",
+          },
+        }], "连接对象");
+      }
+      return;
+    }
     const drag = dragRef.current;
     dragRef.current = null;
     setIsPanning(false);
@@ -444,9 +539,10 @@ export function useBoard() {
   }
 
   return {
-    svgRef, items, preview, history, tool, setTool, nodeKind, setNodeKind,
+    svgRef, items, preview, history, tool, setTool, nodeKind, setNodeKind, shapeType, setShapeType,
     selected, setSelected, connectFrom, setConnectFrom, viewport, setViewport,
     revision, isPanning, snapEnabled, setSnapEnabled, error, conflict, canUndo, canRedo,
+    connectDraft, onPortDown,
     send, commit, undo, redo, updateText, deleteSelected, runAiPrompt, focusItem,
     clearError: () => setError(null),
     clearConflict: resolveConflict,

@@ -5,10 +5,13 @@ import type {
   DiagramInput,
   DiagramLayout,
   DiagramNodeInput,
+  EdgeRouteMode,
   NodeKind,
+  NodeShapeType,
   Point,
   RelationKind,
 } from "./types.js";
+import { portPoint, routeEdge } from "./ports.js";
 
 export const RELATION_KINDS = [
   "依赖",
@@ -84,16 +87,6 @@ function architecturePositions(nodes: DiagramNodeInput[], edges: DiagramEdgeInpu
   return positions;
 }
 
-function anchor(box: { x: number; y: number; w: number; h: number }, toward: Point): Point {
-  const center = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
-  const dx = toward.x - center.x;
-  const dy = toward.y - center.y;
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return { x: dx >= 0 ? box.x + box.w : box.x, y: center.y };
-  }
-  return { x: center.x, y: dy >= 0 ? box.y + box.h : box.y };
-}
-
 export function diagramToItems(input: DiagramInput, author: "human" | "ai", timestamp: number): BoardItem[] {
   const origin = input.origin ?? { x: 80, y: 120 };
   const edges = input.edges ?? [];
@@ -109,7 +102,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     const position = positions[index];
     items.push({
       id: ids[index],
-      type: "rect",
+      type: node.shape ?? "rect",
       x: position.x,
       y: position.y,
       w: NODE_W,
@@ -129,10 +122,19 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     if (fromIndex < 0 || toIndex < 0) return;
     const from = items[fromIndex];
     const to = items[toIndex];
-    const fromCenter = { x: from.x + from.w / 2, y: from.y + from.h / 2 };
-    const toCenter = { x: to.x + to.w / 2, y: to.y + to.h / 2 };
-    const start = anchor(from, toCenter);
-    const end = anchor(to, fromCenter);
+    const horizontal = (input.layout ?? "flow") !== "compare";
+    const fromPortId = edge.fromPort ?? (horizontal ? "right" : "bottom");
+    const toPortId = edge.toPort ?? (horizontal ? "left" : "top");
+    const start = portPoint(from, fromPortId) ?? {
+      x: from.x + from.w / 2,
+      y: from.y + from.h / 2,
+    };
+    const end = portPoint(to, toPortId) ?? {
+      x: to.x + to.w / 2,
+      y: to.y + to.h / 2,
+    };
+    const routeMode: EdgeRouteMode = edge.routeMode ?? "orthogonal";
+    const route = routeEdge(start, end, routeMode);
     items.push({
       id: createId("edge"),
       type: "line",
@@ -145,6 +147,10 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       relation: edge.relation,
       startItemId: from.id,
       endItemId: to.id,
+      fromPortId,
+      toPortId,
+      route,
+      routeMode,
       author,
       createdAt: timestamp,
       updatedAt: timestamp,

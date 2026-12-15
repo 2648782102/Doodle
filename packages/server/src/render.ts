@@ -29,16 +29,16 @@ function boundsOf(item: BoardItem) {
 
 function renderItem(item: BoardItem): string {
   if (item.type === "line") {
-    const x1 = item.x;
-    const y1 = item.y;
-    const x2 = item.x + item.w;
-    const y2 = item.y + item.h;
+    const points = item.route?.length
+      ? item.route
+      : [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
     const label = item.relation ?? "";
     const labelWidth = Math.max(36, label.length * 14 + 12);
-    const mx = (x1 + x2) / 2;
-    const my = (y1 + y2) / 2;
+    const labelPoint = points[Math.floor(Math.max(0, points.length - 2) / 2)] ?? points[0];
+    const mx = labelPoint.x;
+    const my = labelPoint.y;
     return `
-      <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" marker-end="url(#png-arrow)" />
+      <polyline points="${points.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#png-arrow)" />
       ${label ? `<g>
         <rect x="${mx - labelWidth / 2}" y="${my - 22}" width="${labelWidth}" height="20" rx="8" fill="#fffdf6" stroke="#d8d2c4" />
         <text x="${mx}" y="${my - 8}" font-family="sans-serif" font-size="12" font-weight="700" fill="#475569" text-anchor="middle">${escapeXml(label)}</text>
@@ -52,6 +52,30 @@ function renderItem(item: BoardItem): string {
     const cx = item.x + item.w / 2;
     const cy = item.y + item.h / 2;
     return `<ellipse cx="${cx}" cy="${cy}" rx="${item.w / 2}" ry="${item.h / 2}" fill="${item.color}" stroke="#1f2937" />`;
+  }
+  if (item.type === "usecase") {
+    const cx = item.x + item.w / 2;
+    const cy = item.y + item.h / 2;
+    return `<g><ellipse cx="${cx}" cy="${cy}" rx="${item.w / 2}" ry="${item.h / 2}" fill="${item.color}" stroke="#26323d" stroke-width="3" /><text x="${cx}" y="${cy + 5}" font-family="sans-serif" font-size="16" fill="#26323d" text-anchor="middle">${escapeXml(item.text)}</text></g>`;
+  }
+  if (item.type === "actor") {
+    const cx = item.x + item.w / 2;
+    return `<g>
+      <circle cx="${cx}" cy="${item.y + 22}" r="13" fill="${item.color}" stroke="#26323d" stroke-width="3" />
+      <line x1="${cx}" y1="${item.y + 35}" x2="${cx}" y2="${item.y + item.h - 25}" stroke="#26323d" stroke-width="3" />
+      <line x1="${cx - 24}" y1="${item.y + 50}" x2="${cx + 24}" y2="${item.y + 50}" stroke="#26323d" stroke-width="3" />
+      <line x1="${cx}" y1="${item.y + item.h - 25}" x2="${cx - 20}" y2="${item.y + item.h}" stroke="#26323d" stroke-width="3" />
+      <line x1="${cx}" y1="${item.y + item.h - 25}" x2="${cx + 20}" y2="${item.y + item.h}" stroke="#26323d" stroke-width="3" />
+      <text x="${cx}" y="${item.y + item.h + 18}" font-family="sans-serif" font-size="14" fill="#26323d" text-anchor="middle">${escapeXml(item.text)}</text>
+    </g>`;
+  }
+  if (item.type === "class" || item.type === "interface" || item.type === "component" || item.type === "package") {
+    const suffix = item.type === "interface" ? "«interface» " : "";
+    return `<g>
+      <rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="10" fill="${item.color}" stroke="#26323d" stroke-width="3" />
+      ${item.type === "class" || item.type === "interface" ? `<line x1="${item.x}" y1="${item.y + 36}" x2="${item.x + item.w}" y2="${item.y + 36}" stroke="#26323d" stroke-width="2" />` : ""}
+      <text x="${item.x + 12}" y="${item.y + 28}" font-family="sans-serif" font-size="16" fill="#26323d">${escapeXml(suffix + item.text)}</text>
+    </g>`;
   }
   return `
     <g>

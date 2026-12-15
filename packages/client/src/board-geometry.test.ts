@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BoardItem } from "@doodle/contracts";
-import { edgePoint, resizeItem, snap, wrapText } from "./board-geometry.js";
+import { edgePoint, findNearestAnchor, resizeItem, snap, wrapText } from "./board-geometry.js";
 
 const stroke = (): BoardItem => ({
   id: "s",
@@ -35,5 +35,14 @@ describe("board geometry", () => {
 
   it("wraps long text", () => {
     expect(wrapText("abcdefghij", 4, 3)).toEqual(["abcd", "efgh", "ij"]);
+  });
+
+  it("snaps to the nearest anchor on a node side", () => {
+    const node: BoardItem = {
+      id: "a", type: "class", x: 100, y: 100, w: 200, h: 96,
+      text: "A", color: "#fff", author: "ai", createdAt: 1, updatedAt: 1,
+    };
+    const hit = findNearestAnchor({ a: node }, { x: 205, y: 100 });
+    expect(hit).toMatchObject({ itemId: "a", side: "top" });
   });
 });

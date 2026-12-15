@@ -6,12 +6,15 @@
   "packageManager": "pnpm@12.15.0",
   "scripts": {
     "dev": "pnpm --filter @doodle/client build && pnpm --filter @doodle/server dev",
-    "start": "pnpm --filter @doodle/client build && pnpm --filter @doodle/server dev",
-    "mcp": "pnpm --filter @doodle/mcp start",
+    "build": "pnpm --filter @doodle/client build && pnpm build:runtime",
+    "build:runtime": "node scripts/build-runtime.mjs",
+    "start": "node packages/server/dist/main.js",
+    "mcp": "pnpm build:runtime && node packages/mcp/dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "@types/node": "^22.15.0",
     "@types/ws": "^8.18.1",
     "tsx": "^4.20.0",

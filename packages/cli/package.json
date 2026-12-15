@@ -6,7 +6,7 @@
     "start": "tsx src/main.ts"
   },
   "bin": {
-    "doodle": "./src/main.ts"
+    "doodle": "./dist/main.js"
   },
   "dependencies": {
     "@doodle/server": "workspace:*"

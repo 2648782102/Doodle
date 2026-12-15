@@ -42,4 +42,15 @@ describe("command contract", () => {
     ]);
     expect(result.success).toBe(true);
   });
+
+  it("accepts UML shape types", () => {
+    const result = parseCommands([
+      {
+        type: "item.add",
+        actor: "ai",
+        item: { type: "class", x: 0, y: 0, w: 200, h: 96, text: "User", color: "#fff" },
+      },
+    ]);
+    expect(result.success).toBe(true);
+  });
 });

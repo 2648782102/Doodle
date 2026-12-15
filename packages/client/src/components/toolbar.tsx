@@ -1,5 +1,5 @@
 import type { NodeKind } from "@doodle/core";
-import { clamp, NODE_KINDS, type DrawerTab, type Tool } from "../board-model.js";
+import { clamp, NODE_KINDS, SHAPE_LABELS, SHAPE_TYPES, type DrawerTab, type ShapeType, type Tool } from "../board-model.js";
 
 const TOOL_LABELS: Record<Tool, string> = {
   select: "选择",
@@ -21,6 +21,8 @@ export function Toolbar({
   setTool,
   nodeKind,
   onNodeKindChange,
+  shapeType,
+  onShapeTypeChange,
   activeDrawer,
   onDrawerChange,
   setScale,
@@ -35,6 +37,8 @@ export function Toolbar({
   setTool: (tool: Tool) => void;
   nodeKind: NodeKind;
   onNodeKindChange: (kind: NodeKind) => void;
+  shapeType: ShapeType;
+  onShapeTypeChange: (shape: ShapeType) => void;
   activeDrawer: DrawerTab | null;
   onDrawerChange: (tab: DrawerTab | null) => void;
   setScale: (scale: number) => void;
@@ -72,6 +76,18 @@ export function Toolbar({
           >
             {(Object.keys(NODE_KINDS) as NodeKind[]).map((kind) => (
               <option key={kind} value={kind}>{NODE_KINDS[kind].label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="kind-picker">
+          形状
+          <select
+            value={shapeType}
+            onChange={(event) => onShapeTypeChange(event.target.value as ShapeType)}
+            aria-label="基础形状"
+          >
+            {SHAPE_TYPES.map((shape) => (
+              <option key={shape} value={shape}>{SHAPE_LABELS[shape]}</option>
             ))}
           </select>
         </label>

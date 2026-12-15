@@ -120,7 +120,7 @@ server.registerTool(
       "批量提交意图命令。优先用 diagram 表达结构，系统会自动布局；item.add/update 用于精修。expected_revision 来自 board_get，可以防止覆盖人的新改动。返回 CHANGE_JSON 和 DIAGNOSIS_JSON；失败时返回可修复的 ERROR_JSON。AI 不需要写 actor，默认 ai。",
     inputSchema: z.object({
       commands: commandsSchema,
-      expected_revision: z.number().int().min(0).optional(),
+      expected_revision: z.number().int().min(0),
     }),
   },
   async ({ commands, expected_revision }) => {

@@ -1,14 +1,45 @@
 import { z } from "zod";
 
 export const ACTORS = ["human", "ai"] as const;
-export const ITEM_TYPES = ["note", "rect", "ellipse", "line", "stroke"] as const;
+export const ITEM_TYPES = [
+  "note",
+  "rect",
+  "ellipse",
+  "line",
+  "stroke",
+  "class",
+  "interface",
+  "actor",
+  "usecase",
+  "component",
+  "package",
+  "decision",
+] as const;
+export const CONNECTOR_SIDES = ["top", "right", "bottom", "left"] as const;
+export const NODE_SHAPE_TYPES = [
+  "rect",
+  "class",
+  "interface",
+  "actor",
+  "usecase",
+  "component",
+  "package",
+  "decision",
+] as const;
+export const EDGE_ROUTES = ["straight", "orthogonal"] as const;
+export const PORT_KINDS = ["default", "provided", "required", "dependency"] as const;
 export const NODE_KINDS = ["idea", "decision", "task", "risk", "question"] as const;
 export const DIAGRAM_LAYOUTS = ["flow", "timeline", "compare", "architecture"] as const;
 export const RELATION_KINDS = ["依赖", "导致", "属于", "对比", "下一步", "数据流向", "调用", "关联"] as const;
 export const VIEW_LEVELS = ["summary", "structure", "full"] as const;
+export const SNAPSHOT_VERSION = 1;
 
 export type Actor = (typeof ACTORS)[number];
 export type ItemType = (typeof ITEM_TYPES)[number];
+export type ConnectorSide = (typeof CONNECTOR_SIDES)[number];
+export type EdgeRouteMode = (typeof EDGE_ROUTES)[number];
+export type PortKind = (typeof PORT_KINDS)[number];
+export type NodeShapeType = (typeof NODE_SHAPE_TYPES)[number];
 export type NodeKind = (typeof NODE_KINDS)[number];
 export type DiagramLayout = (typeof DIAGRAM_LAYOUTS)[number];
 export type RelationKind = (typeof RELATION_KINDS)[number];
@@ -17,6 +48,15 @@ export type ViewLevel = (typeof VIEW_LEVELS)[number];
 export interface Point {
   x: number;
   y: number;
+}
+
+export interface NodePort {
+  id: string;
+  side: ConnectorSide;
+  offset: number;
+  label?: string;
+  role?: "in" | "out" | "both";
+  kind?: PortKind;
 }
 
 export interface BoardItem {
@@ -36,6 +76,13 @@ export interface BoardItem {
   relation?: string;
   startItemId?: string;
   endItemId?: string;
+  startSide?: ConnectorSide;
+  endSide?: ConnectorSide;
+  ports?: NodePort[];
+  fromPortId?: string;
+  toPortId?: string;
+  route?: Point[];
+  routeMode?: EdgeRouteMode;
 }
 
 export type BoardItems = Record<string, BoardItem>;
@@ -47,16 +94,25 @@ export interface BoardState {
   updatedAt: number;
 }
 
+export interface BoardSnapshotFile {
+  schemaVersion: number;
+  state: BoardState;
+}
+
 export interface DiagramNodeInput {
   id?: string;
   label: string;
   kind?: NodeKind;
+  shape?: NodeShapeType;
 }
 
 export interface DiagramEdgeInput {
   from: string;
   to: string;
   relation: string;
+  fromPort?: string;
+  toPort?: string;
+  routeMode?: EdgeRouteMode;
 }
 
 export interface DiagramInput {
@@ -68,7 +124,7 @@ export interface DiagramInput {
 
 export type BoardCommand =
   | { type: "item.add"; actor: Actor; item: Omit<BoardItem, "id" | "createdAt" | "updatedAt" | "author"> & { id?: string } }
-  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points">> }
+  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route">> }
   | { type: "item.remove"; actor: Actor; ids: string[] }
   | { type: "diagram"; actor: Actor; diagram: DiagramInput };
 
@@ -116,6 +172,14 @@ export interface HistoryEntry {
 }
 
 const pointSchema = z.object({ x: z.number(), y: z.number() });
+const portSchema = z.object({
+  id: z.string(),
+  side: z.enum(CONNECTOR_SIDES),
+  offset: z.number(),
+  label: z.string().optional(),
+  role: z.enum(["in", "out", "both"]).optional(),
+  kind: z.enum(PORT_KINDS).optional(),
+});
 
 const itemInputSchema = z.object({
   type: z.enum(ITEM_TYPES),
@@ -130,6 +194,13 @@ const itemInputSchema = z.object({
   relation: z.string().optional(),
   startItemId: z.string().optional(),
   endItemId: z.string().optional(),
+  startSide: z.enum(CONNECTOR_SIDES).optional(),
+  endSide: z.enum(CONNECTOR_SIDES).optional(),
+  ports: z.array(portSchema).optional(),
+  fromPortId: z.string().optional(),
+  toPortId: z.string().optional(),
+  route: z.array(pointSchema).optional(),
+  routeMode: z.enum(EDGE_ROUTES).optional(),
 });
 
 const patchSchema = z
@@ -139,10 +210,16 @@ const patchSchema = z
     w: z.number(),
     h: z.number(),
     text: z.string(),
-    color: z.string(),
-    kind: z.enum(NODE_KINDS),
-    relation: z.string(),
-    points: z.array(pointSchema),
+        color: z.string(),
+        kind: z.enum(NODE_KINDS),
+        relation: z.string(),
+        startSide: z.enum(CONNECTOR_SIDES),
+        endSide: z.enum(CONNECTOR_SIDES),
+        fromPortId: z.string(),
+        toPortId: z.string(),
+        route: z.array(pointSchema),
+        routeMode: z.enum(EDGE_ROUTES),
+        points: z.array(pointSchema),
   })
   .partial();
 
@@ -154,8 +231,15 @@ export const commandSchema = z.discriminatedUnion("type", [
     type: z.literal("diagram"),
     actor: z.enum(ACTORS).default("ai"),
     diagram: z.object({
-      nodes: z.array(z.object({ id: z.string().optional(), label: z.string(), kind: z.enum(NODE_KINDS).optional() })).min(1).max(30),
-      edges: z.array(z.object({ from: z.string(), to: z.string(), relation: z.enum(RELATION_KINDS) })).max(60).optional(),
+      nodes: z.array(z.object({ id: z.string().optional(), label: z.string(), kind: z.enum(NODE_KINDS).optional(), shape: z.enum(NODE_SHAPE_TYPES).optional() })).min(1).max(30),
+      edges: z.array(z.object({
+        from: z.string(),
+        to: z.string(),
+        relation: z.enum(RELATION_KINDS),
+        fromPort: z.string().optional(),
+        toPort: z.string().optional(),
+        routeMode: z.enum(EDGE_ROUTES).optional(),
+      })).max(60).optional(),
       layout: z.enum(DIAGRAM_LAYOUTS).optional(),
       origin: pointSchema.optional(),
     }),

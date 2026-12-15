@@ -15,11 +15,7 @@ export async function fetchHistory(): Promise<HistoryEntry[]> {
   return response.json();
 }
 
-export async function sendCommand(command: BoardCommand): Promise<BoardState> {
-  return sendCommands([command]);
-}
-
-export async function sendCommands(commands: BoardCommand[], expectedRevision?: number): Promise<BoardState> {
+export async function sendCommands(commands: BoardCommand[], expectedRevision: number): Promise<BoardState> {
   const response = await fetch(`${API}/commands`, {
     method: "POST",
     headers: { "content-type": "application/json" },
