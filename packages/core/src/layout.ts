@@ -193,9 +193,9 @@ export function layoutDiagram(input: DiagramInput, sizes: Map<string, Size>): La
     let bestScore = Infinity;
     const permute = (prefix: string[], rest: string[]) => {
       if (!rest.length) {
-        // Primary: total inter-group span. Secondary: keep the largest group
-        // (the subject) first so the diagram reads subject-outward.
-        const score = span(prefix) * 100 + (prefix[0] === bySize[0] ? 0 : 1);
+        // Primary: keep the largest group (the subject) first so the diagram
+        // reads subject-outward; secondary: total inter-group span.
+        const score = (prefix[0] === bySize[0] ? 0 : 100000) + span(prefix) * 100;
         if (score < bestScore) {
           bestScore = score;
           bestOrder = prefix;
