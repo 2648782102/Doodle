@@ -8,7 +8,8 @@ export type Drag =
   | { mode: "pan"; start: Point; origin: { x: number; y: number } }
   | { mode: "move"; start: Point; origins: Array<[string, Point]> }
   | { mode: "resize"; start: Point; id: string; origin: import("@doodle/core").BoardItem }
-  | { mode: "stroke"; points: Point[] };
+  | { mode: "stroke"; points: Point[] }
+  | { mode: "marquee"; start: Point; current: Point };
 
 export const NODE_KINDS: Record<NodeKind, { label: string; color: string }> = {
   idea: { label: "想法", color: "#fde68a" },

@@ -40,6 +40,7 @@ export default function App() {
         setScale={(delta) =>
           board.setViewport((current) => ({ ...current, scale: zoomDelta(current.scale, delta) }))
         }
+        onZoomFit={board.zoomToFit}
         canUndo={board.canUndo}
         canRedo={board.canRedo}
         onUndo={() => void board.undo()}

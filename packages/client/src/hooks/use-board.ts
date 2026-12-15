@@ -4,12 +4,13 @@ import type { BoardCommand, BoardItem, BoardState, HistoryEntry, ItemType, NodeK
 import { findNearestPort, getPorts, portPoint, routeEdge } from "@doodle/core";
 import { BOARD_ID, fetchBoard, fetchHistory, sendCommands } from "../api.js";
 import { inverseCommands } from "../board-history.js";
-import { resizeItem, snap } from "../board-geometry.js";
+import { GRID_SIZE, normalizeRect, rectsIntersect, resizeItem, snap, type Rect } from "../board-geometry.js";
 import {
   clamp,
   NODE_KINDS,
   SHAPE_LABELS,
   isShapeType,
+  boundsOf,
   selectionPortPoint,
   type Drag,
   type ShapeType,
@@ -40,6 +41,10 @@ export function useBoard() {
   const undoRef = useRef<UndoEntry[]>([]);
   const redoRef = useRef<UndoEntry[]>([]);
   const connectDraftRef = useRef<ConnectDraft | null>(null);
+  const undoFnRef = useRef<() => void>(() => undefined);
+  const redoFnRef = useRef<() => void>(() => undefined);
+  const deleteSelectedFnRef = useRef<() => void>(() => undefined);
+  const selectedRef = useRef<string[]>([]);
 
   const [items, setItems] = useState<Record<string, BoardItem>>({});
   const [preview, setPreviewState] = useState<Record<string, BoardItem>>({});
@@ -50,6 +55,7 @@ export function useBoard() {
   const [selected, setSelected] = useState<string[]>([]);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [connectDraft, setConnectDraftState] = useState<ConnectDraft | null>(null);
+  const [marquee, setMarquee] = useState<Rect | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, scale: 1 });
   const [revision, setRevision] = useState(0);
   const [isPanning, setIsPanning] = useState(false);
@@ -58,6 +64,7 @@ export function useBoard() {
   const [conflict, setConflict] = useState<string | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  selectedRef.current = selected;
 
   function setPreview(next: Record<string, BoardItem>) {
     previewRef.current = next;
@@ -67,6 +74,49 @@ export function useBoard() {
   function setConnectDraft(next: ConnectDraft | null) {
     connectDraftRef.current = next;
     setConnectDraftState(next);
+  }
+
+  function capturePointer(event: ReactPointerEvent) {
+    try {
+      (event.currentTarget as Element).setPointerCapture(event.pointerId);
+    } catch {
+      // pointer capture is best-effort
+    }
+  }
+
+  function releasePointer(event?: ReactPointerEvent) {
+    if (!event) return;
+    try {
+      (event.currentTarget as Element).releasePointerCapture(event.pointerId);
+    } catch {
+      // pointer capture is best-effort
+    }
+  }
+
+  function zoomToFit() {
+    const svg = svgRef.current;
+    const boxes = Object.values(itemsRef.current)
+      .filter((item) => item.type !== "line" && item.type !== "stroke")
+      .map(boundsOf);
+    if (!svg || !boxes.length) {
+      setViewport({ x: 0, y: 0, scale: 1 });
+      return;
+    }
+    const minX = Math.min(...boxes.map((box) => box.x));
+    const minY = Math.min(...boxes.map((box) => box.y));
+    const maxX = Math.max(...boxes.map((box) => box.x + box.w));
+    const maxY = Math.max(...boxes.map((box) => box.y + box.h));
+    const padding = 80;
+    const scale = clamp(
+      Math.min(svg.clientWidth / (maxX - minX + padding), svg.clientHeight / (maxY - minY + padding)),
+      0.35,
+      1.8,
+    );
+    setViewport({
+      scale,
+      x: svg.clientWidth / 2 - ((minX + maxX) / 2) * scale,
+      y: svg.clientHeight / 2 - ((minY + maxY) / 2) * scale,
+    });
   }
 
   function updateUndoState() {
@@ -237,6 +287,70 @@ export function useBoard() {
     setSelected([]);
   }
 
+  async function nudge(dx: number, dy: number) {
+    const ids = selectedRef.current;
+    if (!ids.length) return;
+    const step = snapEnabled ? GRID_SIZE : 1;
+    const commands: BoardCommand[] = ids.flatMap((id) => {
+      const item = itemsRef.current[id];
+      if (!item) return [];
+      return [{
+        type: "item.update" as const,
+        actor: "human" as const,
+        id,
+        patch: { x: item.x + dx * step, y: item.y + dy * step },
+      }];
+    });
+    if (commands.length) await commit(commands, "微移对象");
+  }
+
+  undoFnRef.current = () => { void undo(); };
+  redoFnRef.current = () => { void redo(); };
+  deleteSelectedFnRef.current = () => { void deleteSelected(); };
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable
+      ) return;
+
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redoFnRef.current();
+        else undoFnRef.current();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "y") {
+        event.preventDefault();
+        redoFnRef.current();
+        return;
+      }
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        deleteSelectedFnRef.current();
+        return;
+      }
+      if (event.key === "Escape") {
+        setSelected([]);
+        setConnectFrom(null);
+        setConnectDraft(null);
+        setMarquee(null);
+        return;
+      }
+      if (event.key === "ArrowLeft") { event.preventDefault(); void nudge(-1, 0); }
+      if (event.key === "ArrowRight") { event.preventDefault(); void nudge(1, 0); }
+      if (event.key === "ArrowUp") { event.preventDefault(); void nudge(0, -1); }
+      if (event.key === "ArrowDown") { event.preventDefault(); void nudge(0, 1); }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
   async function runAiPrompt(prompt: string) {
     const value = prompt.trim();
     if (!value) return;
@@ -304,11 +418,13 @@ export function useBoard() {
 
   function startPan(event: ReactPointerEvent) {
     event.preventDefault();
+    capturePointer(event);
     dragRef.current = { mode: "pan", start: screenPoint(event), origin: { x: viewport.x, y: viewport.y } };
     setIsPanning(true);
   }
 
   function onBackgroundDown(event: ReactPointerEvent) {
+    event.preventDefault();
     if (event.button === 1) {
       startPan(event);
       return;
@@ -337,6 +453,7 @@ export function useBoard() {
       return;
     }
     if (tool === "stroke") {
+      capturePointer(event);
       dragRef.current = { mode: "stroke", points: [point] };
       setPreview({
         temp: {
@@ -346,12 +463,22 @@ export function useBoard() {
       });
       return;
     }
+    if (tool === "select" && event.button === 0) {
+      capturePointer(event);
+      dragRef.current = { mode: "marquee", start: point, current: point };
+      setMarquee(normalizeRect(point, point));
+      setSelected([]);
+      setConnectFrom(null);
+      return;
+    }
     setSelected([]);
     setConnectFrom(null);
   }
 
   function onPortDown(event: ReactPointerEvent, item: BoardItem, portId: string) {
     event.stopPropagation();
+    event.preventDefault();
+    capturePointer(event);
     const side = (["top", "right", "bottom", "left"] as const).includes(portId as "top")
       ? (portId as "top" | "right" | "bottom" | "left")
       : getPorts(item).find((candidate) => candidate.id === portId)?.side;
@@ -363,6 +490,8 @@ export function useBoard() {
 
   function onItemDown(event: ReactPointerEvent, item: BoardItem) {
     event.stopPropagation();
+    event.preventDefault();
+    capturePointer(event);
     if (event.button === 1) {
       startPan(event);
       return;
@@ -420,6 +549,7 @@ export function useBoard() {
 
   function onResizeDown(event: ReactPointerEvent, item: BoardItem) {
     event.stopPropagation();
+    capturePointer(event);
     dragRef.current = { mode: "resize", start: boardPoint(event), id: item.id, origin: item };
   }
 
@@ -445,6 +575,11 @@ export function useBoard() {
         x: drag.origin.x + currentPoint.x - drag.start.x,
         y: drag.origin.y + currentPoint.y - drag.start.y,
       }));
+      return;
+    }
+    if (drag.mode === "marquee") {
+      drag.current = point;
+      setMarquee(normalizeRect(drag.start, point));
       return;
     }
     if (drag.mode === "stroke") {
@@ -482,7 +617,8 @@ export function useBoard() {
     }
   }
 
-  async function onUp() {
+  async function onUp(event?: ReactPointerEvent) {
+    releasePointer(event);
     const connect = connectDraftRef.current;
     if (connect) {
       setConnectDraft(null);
@@ -541,6 +677,13 @@ export function useBoard() {
           item: { type: "stroke", x: 0, y: 0, w: 1, h: 1, text: "", color: "#64748b", points: stroke.points },
         }], "手绘");
       }
+    } else if (drag.mode === "marquee") {
+      const rect = normalizeRect(drag.start, drag.current);
+      const ids = Object.values(itemsRef.current)
+        .filter((item) => rectsIntersect(rect, boundsOf(item)))
+        .map((item) => item.id);
+      setSelected(ids);
+      setMarquee(null);
     }
   }
 
@@ -549,6 +692,7 @@ export function useBoard() {
     selected, setSelected, connectFrom, setConnectFrom, viewport, setViewport,
     revision, isPanning, snapEnabled, setSnapEnabled, error, conflict, canUndo, canRedo,
     connectDraft, onPortDown,
+    marquee, zoomToFit,
     send, commit, undo, redo, updateText, deleteSelected, runAiPrompt, focusItem,
     clearError: () => setError(null),
     clearConflict: resolveConflict,

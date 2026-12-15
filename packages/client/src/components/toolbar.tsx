@@ -26,6 +26,7 @@ export function Toolbar({
   activeDrawer,
   onDrawerChange,
   setScale,
+  onZoomFit,
   canUndo,
   canRedo,
   onUndo,
@@ -42,6 +43,7 @@ export function Toolbar({
   activeDrawer: DrawerTab | null;
   onDrawerChange: (tab: DrawerTab | null) => void;
   setScale: (scale: number) => void;
+  onZoomFit: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -105,6 +107,7 @@ export function Toolbar({
         </button>
         <button className="sketch-button" onClick={() => setScale(-0.1)} title="缩小">−</button>
         <button className="sketch-button" onClick={() => setScale(0.1)} title="放大">＋</button>
+        <button className="sketch-button" onClick={onZoomFit} title="适应画布">适应</button>
         {(Object.keys(DRAWER_LABELS) as DrawerTab[]).map((tab) => (
           <button
             key={tab}

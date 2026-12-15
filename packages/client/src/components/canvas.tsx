@@ -21,6 +21,25 @@ function linePoints(item: BoardItem): Point[] {
   return [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
 }
 
+function arrowHead(points: Point[]): string {
+  const tip = points[points.length - 1];
+  const previous = points[points.length - 2] ?? { x: tip.x - 1, y: tip.y };
+  const angle = Math.atan2(tip.y - previous.y, tip.x - previous.x);
+  const length = 12;
+  const halfWidth = 6;
+  const backX = tip.x - Math.cos(angle) * length;
+  const backY = tip.y - Math.sin(angle) * length;
+  const left = {
+    x: backX + Math.cos(angle + Math.PI / 2) * halfWidth,
+    y: backY + Math.sin(angle + Math.PI / 2) * halfWidth,
+  };
+  const right = {
+    x: backX - Math.cos(angle + Math.PI / 2) * halfWidth,
+    y: backY - Math.sin(angle + Math.PI / 2) * halfWidth,
+  };
+  return `${tip.x},${tip.y} ${left.x},${left.y} ${right.x},${right.y}`;
+}
+
 function shapeText(item: BoardItem, y: number, anchor: "start" | "middle" = "start") {
   const maxChars = Math.max(8, Math.floor((item.w - 24) / 9));
   const lines = wrapText(item.text, maxChars, 3);
@@ -60,6 +79,7 @@ const BoardShape = memo(function BoardShape({
   if (item.type === "line") {
     const points = linePoints(item);
     const labelPoint = points[Math.floor(Math.max(0, points.length - 2) / 2)] ?? points[0];
+    const arrow = arrowHead(points);
     shape = (
       <>
         <polyline
@@ -69,9 +89,9 @@ const BoardShape = memo(function BoardShape({
           strokeWidth={3.5}
           strokeLinecap="round"
           strokeLinejoin="round"
-          markerEnd="url(#doodle-arrow)"
           {...common}
         />
+        <polygon points={arrow} fill={item.color} stroke="none" pointerEvents="none" />
         {item.relation ? (
           <text
             x={labelPoint.x}
@@ -175,10 +195,22 @@ const BoardShape = memo(function BoardShape({
               })
             : null}
           {singleSelected ? (
-            <rect
-              x={box.x + box.w - 4} y={box.y + box.h - 4} width={10} height={10} fill="#ff735c"
+            <g
+              style={{ cursor: "nwse-resize" }}
               onPointerDown={(event) => onResizeDown(event, item)}
-            />
+            >
+              <rect
+                x={box.x + box.w - 5}
+                y={box.y + box.h - 5}
+                width={10}
+                height={10}
+                rx={1}
+                fill="#fffdf6"
+                stroke="#2563eb"
+                strokeWidth={2}
+              />
+              <title>拖动缩放</title>
+            </g>
           ) : null}
         </>
       ) : null}
@@ -276,6 +308,18 @@ export function Canvas({ board }: { board: BoardController }) {
                 <circle cx={board.connectDraft.hit.point.x} cy={board.connectDraft.hit.point.y} r={9} fill="#ffd84d" stroke="#26323d" strokeWidth={2} />
               ) : null}
             </>
+          ) : null}
+          {board.marquee ? (
+            <rect
+              x={board.marquee.x}
+              y={board.marquee.y}
+              width={board.marquee.w}
+              height={board.marquee.h}
+              fill="rgba(37, 99, 235, 0.08)"
+              stroke="#2563eb"
+              strokeDasharray="4 3"
+              pointerEvents="none"
+            />
           ) : null}
         </g>
       </svg>
