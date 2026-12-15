@@ -1,12 +1,15 @@
 import { applyCommandsToItems, diagnoseBoard } from "@doodle/core";
-import type { BoardCommand, BoardItems, BoardState, BoardWarning, HistoryEntry, RepairError } from "@doodle/contracts";
+import type { BoardCommand, BoardItems, BoardMeta, BoardState, BoardWarning, HistoryEntry, RepairError } from "@doodle/contracts";
 import { BoardRepository } from "../repos/board-repo.js";
+
+const HISTORY_LIMIT = 500;
 
 interface BoardRecord {
   items: BoardItems;
   revision: number;
   updatedAt: number;
   history: HistoryEntry[];
+  meta: BoardMeta;
 }
 
 export interface ApplyResult {
@@ -26,21 +29,35 @@ export class BoardService {
     const existing = this.records.get(id);
     if (existing) return existing;
 
-    const { snapshot, history } = await this.repo.load(id);
+    const { snapshot, history, meta } = await this.repo.load(id);
+    const updatedAt = snapshot?.updatedAt ?? Date.now();
+    const revision = snapshot?.revision ?? 0;
+    const items = snapshot?.items ?? {};
 
     const record: BoardRecord = {
-      items: snapshot?.items ?? {},
-      revision: snapshot?.revision ?? 0,
-      updatedAt: snapshot?.updatedAt ?? Date.now(),
+      items,
+      revision,
+      updatedAt,
       history,
+      meta: meta ?? {
+        id,
+        name: snapshot?.name ?? id,
+        createdAt: Date.now(),
+        updatedAt,
+        revision,
+        itemCount: Object.keys(items).length,
+      },
     };
     this.records.set(id, record);
     return record;
   }
 
-  async ensure(id: string): Promise<BoardState> {
+  async ensure(id: string, name?: string): Promise<BoardState> {
     const record = await this.get(id);
-    return this.toState(id, record);
+    if (name !== undefined) record.meta.name = name;
+    const state = this.toState(id, record);
+    await this.repo.saveSnapshot(id, state, record.meta);
+    return state;
   }
 
   async getState(id: string): Promise<BoardState> {
@@ -51,6 +68,38 @@ export class BoardService {
   async getHistory(id: string): Promise<HistoryEntry[]> {
     const record = await this.get(id);
     return record.history;
+  }
+
+  async exists(id: string): Promise<boolean> {
+    if (this.records.has(id)) return true;
+    return this.repo.has(id);
+  }
+
+  /** Merge in-memory records with on-disk snapshots, newest updatedAt first. */
+  async list(): Promise<BoardMeta[]> {
+    const merged = new Map<string, BoardMeta>();
+    for (const meta of await this.repo.list()) merged.set(meta.id, meta);
+    for (const [id, record] of this.records) merged.set(id, { ...record.meta, id });
+    return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async rename(id: string, name: string): Promise<BoardMeta> {
+    return this.withWriteLock(id, async () => {
+      const record = await this.get(id);
+      const timestamp = Date.now();
+      record.meta.name = name;
+      record.meta.updatedAt = timestamp;
+      record.updatedAt = timestamp;
+      await this.repo.saveSnapshot(id, this.toState(id, record), record.meta);
+      return { ...record.meta };
+    });
+  }
+
+  /** Remove from memory and disk. Returns false when the board does not exist. */
+  async remove(id: string): Promise<boolean> {
+    const inMemory = this.records.delete(id);
+    const onDisk = await this.repo.remove(id);
+    return inMemory || onDisk;
   }
 
   async apply(
@@ -84,6 +133,7 @@ export class BoardService {
       const revision = record.revision + 1;
       const nextState: BoardState = {
         id,
+        name: record.meta.name,
         revision,
         items: result.items,
         updatedAt: timestamp,
@@ -97,8 +147,16 @@ export class BoardService {
         count: commands.length,
       };
 
-      await this.repo.saveSnapshot(id, nextState);
+      record.meta = {
+        ...record.meta,
+        name: record.meta.name,
+        updatedAt: timestamp,
+        revision,
+        itemCount: Object.keys(result.items).length,
+      };
+      await this.repo.saveSnapshot(id, nextState, record.meta);
       record.history.push(entry);
+      while (record.history.length > HISTORY_LIMIT) record.history.shift();
       try {
         await this.repo.appendEvent(id, entry);
       } catch {
@@ -137,6 +195,7 @@ export class BoardService {
   private toState(id: string, record: BoardRecord): BoardState {
     return {
       id,
+      name: record.meta.name,
       revision: record.revision,
       items: record.items,
       updatedAt: record.updatedAt,

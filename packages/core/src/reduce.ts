@@ -11,6 +11,12 @@ export interface ApplyResult {
   touched: string[];
 }
 
+function nextZ(items: BoardItems): number {
+  let max = 0;
+  for (const item of Object.values(items)) max = Math.max(max, item.z ?? 0);
+  return max + 1;
+}
+
 /** Pure item transformation. Revision is assigned by the server, not here. */
 export function applyCommandToItems(
   items: BoardItems,
@@ -26,6 +32,7 @@ export function applyCommandToItems(
       next[id] = {
         ...command.item,
         id,
+        z: command.item.z ?? nextZ(next),
         author: command.actor,
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -57,8 +64,9 @@ export function applyCommandToItems(
       break;
     }
     case "diagram": {
+      let z = nextZ(next);
       for (const item of diagramToItems(command.diagram, command.actor, timestamp)) {
-        next[item.id] = item;
+        next[item.id] = { ...item, z: item.z ?? z++ };
         touched.push(item.id);
       }
       break;

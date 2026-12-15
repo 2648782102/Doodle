@@ -57,4 +57,72 @@ describe("BoardService", () => {
     expect(stale.error?.code).toBe("REVISION_CONFLICT");
     expect(Object.keys((await service.getState("b")).items)).toHaveLength(1);
   });
+
+  it("ensure supports named creation and persists the name", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-service-"));
+    const service = new BoardService(new BoardRepository(dir));
+    const state = await service.ensure("named", " Sprint board ");
+    expect(state.name).toBe(" Sprint board ");
+
+    const reloaded = new BoardService(new BoardRepository(dir));
+    expect((await reloaded.getState("named")).name).toBe(" Sprint board ");
+    const metas = await reloaded.list();
+    expect(metas.find((meta) => meta.id === "named")?.name).toBe(" Sprint board ");
+  });
+
+  it("list merges memory and disk boards sorted by updatedAt desc", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-service-"));
+    const service = new BoardService(new BoardRepository(dir));
+    await service.ensure("disk_only", "磁盘板");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await service.apply("mem_only", [add("a")]);
+
+    const metas = await service.list();
+    expect(metas.map((meta) => meta.id)).toEqual(["mem_only", "disk_only"]);
+    for (let index = 1; index < metas.length; index += 1) {
+      expect(metas[index - 1].updatedAt).toBeGreaterThanOrEqual(metas[index].updatedAt);
+    }
+  });
+
+  it("rename updates state.name and meta and persists to disk", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-service-"));
+    const service = new BoardService(new BoardRepository(dir));
+    await service.apply("b", [add("a")]);
+    const meta = await service.rename("b", "新名字");
+
+    expect(meta.name).toBe("新名字");
+    expect(meta.revision).toBe(1);
+    expect((await service.getState("b")).name).toBe("新名字");
+
+    const reloaded = new BoardService(new BoardRepository(dir));
+    expect((await reloaded.getState("b")).name).toBe("新名字");
+  });
+
+  it("remove deletes memory record and disk files", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-service-"));
+    const service = new BoardService(new BoardRepository(dir));
+    await service.apply("b", [add("a")]);
+    expect(await service.exists("b")).toBe(true);
+
+    expect(await service.remove("b")).toBe(true);
+    expect(await service.exists("b")).toBe(false);
+    expect(await service.list()).toHaveLength(0);
+    expect(await service.remove("b")).toBe(false);
+  });
+
+  it("keeps at most 500 history entries in memory", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-service-"));
+    class MemoryRepo extends BoardRepository {
+      override async saveSnapshot(): Promise<void> {}
+      override async appendEvent(): Promise<void> {}
+    }
+    const service = new BoardService(new MemoryRepo(dir));
+    for (let index = 0; index < 505; index += 1) {
+      await service.apply("b", [add(`item_${index}`)]);
+    }
+    const history = await service.getHistory("b");
+    expect(history).toHaveLength(500);
+    expect(history[0].revision).toBe(6);
+    expect(history[499].revision).toBe(505);
+  });
 });

@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   commandsSchema,
   VIEW_LEVELS,
+  type BoardMeta,
   type BoardState,
   type HistoryEntry,
 } from "@doodle/contracts";
@@ -149,6 +150,56 @@ server.registerTool(
   "board_history",
   { description: "读取画板最近的意图命令历史", inputSchema: z.object({}) },
   async () => toolResult({ history: await api<HistoryEntry[]>(`/api/boards/${BOARD_ID}/history`) }),
+);
+
+server.registerTool(
+  "board_list",
+  { description: "列出服务器上的所有画板（id、名称、对象数、revision、更新时间），按最近更新排序。", inputSchema: z.object({}) },
+  async () => {
+    try {
+      return toolResult({ boards: await api<BoardMeta[]>("/api/boards") });
+    } catch (error) {
+      return toolResult({ ERROR_JSON: errorPayload(error) });
+    }
+  },
+);
+
+server.registerTool(
+  "board_create",
+  {
+    description:
+      "创建新画板，返回 {id, name, panelUrl}。注意：本 MCP 进程的目标画板由 DOODLE_BOARD 环境变量决定（当前 " +
+      BOARD_ID +
+      "）；要操作新画板，请用 DOODLE_BOARD=<新id> 重启/配置 MCP 服务器。",
+    inputSchema: z.object({ name: z.string().optional() }),
+  },
+  async ({ name }) => {
+    try {
+      const created = await api<{ id: string; name: string }>("/api/boards", {
+        method: "POST",
+        body: JSON.stringify(name === undefined ? {} : { name }),
+      });
+      return toolResult({ id: created.id, name: created.name, panelUrl: `${BASE_URL}/?board=${created.id}` });
+    } catch (error) {
+      return toolResult({ ERROR_JSON: errorPayload(error) });
+    }
+  },
+);
+
+server.registerTool(
+  "board_rename",
+  { description: "重命名当前画板（DOODLE_BOARD 指定的画板）。name 需为 1-60 个字符。", inputSchema: z.object({ name: z.string() }) },
+  async ({ name }) => {
+    try {
+      const meta = await api<BoardMeta>(`/api/boards/${BOARD_ID}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+      });
+      return toolResult({ id: meta.id, name: meta.name });
+    } catch (error) {
+      return toolResult({ ERROR_JSON: errorPayload(error) });
+    }
+  },
 );
 
 await server.connect(new StdioServerTransport());

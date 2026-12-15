@@ -7,6 +7,7 @@ export const ITEM_TYPES = [
   "ellipse",
   "line",
   "stroke",
+  "text",
   "class",
   "interface",
   "actor",
@@ -17,7 +18,9 @@ export const ITEM_TYPES = [
 ] as const;
 export const CONNECTOR_SIDES = ["top", "right", "bottom", "left"] as const;
 export const NODE_SHAPE_TYPES = [
+  "note",
   "rect",
+  "ellipse",
   "class",
   "interface",
   "actor",
@@ -83,20 +86,35 @@ export interface BoardItem {
   toPortId?: string;
   route?: Point[];
   routeMode?: EdgeRouteMode;
+  /** Paint order; higher paints later. Assigned by the reducer when omitted. */
+  z?: number;
+  fontSize?: number;
+  locked?: boolean;
 }
 
 export type BoardItems = Record<string, BoardItem>;
 
 export interface BoardState {
   id: string;
+  name?: string;
   revision: number;
   items: BoardItems;
   updatedAt: number;
 }
 
+export interface BoardMeta {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+  itemCount: number;
+}
+
 export interface BoardSnapshotFile {
   schemaVersion: number;
   state: BoardState;
+  meta?: BoardMeta;
 }
 
 export interface DiagramNodeInput {
@@ -124,7 +142,7 @@ export interface DiagramInput {
 
 export type BoardCommand =
   | { type: "item.add"; actor: Actor; item: Omit<BoardItem, "id" | "createdAt" | "updatedAt" | "author"> & { id?: string } }
-  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route">> }
+  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked">> }
   | { type: "item.remove"; actor: Actor; ids: string[] }
   | { type: "diagram"; actor: Actor; diagram: DiagramInput };
 
@@ -201,6 +219,9 @@ const itemInputSchema = z.object({
   toPortId: z.string().optional(),
   route: z.array(pointSchema).optional(),
   routeMode: z.enum(EDGE_ROUTES).optional(),
+  z: z.number().optional(),
+  fontSize: z.number().min(8).max(120).optional(),
+  locked: z.boolean().optional(),
 });
 
 const patchSchema = z
@@ -220,6 +241,9 @@ const patchSchema = z
         route: z.array(pointSchema),
         routeMode: z.enum(EDGE_ROUTES),
         points: z.array(pointSchema),
+        z: z.number(),
+        fontSize: z.number().min(8).max(120),
+        locked: z.boolean(),
   })
   .partial();
 

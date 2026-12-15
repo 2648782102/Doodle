@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { BoardItem, Point } from "@doodle/contracts";
-import { isNodeLike, wrapText } from "../board-geometry.js";
+import { isNodeLike, wrapText, HANDLE_CURSORS, HANDLE_IDS, handlePoints } from "../board-geometry.js";
 import { boundsOf, NODE_KINDS, selectionPortPoint } from "../board-model.js";
 import type { BoardController } from "../hooks/use-board.js";
 
@@ -9,12 +9,18 @@ type ShapeProps = {
   item: BoardItem;
   selected: boolean;
   singleSelected: boolean;
+  scale: number;
   cursor: string;
-  showPorts: boolean;
+  pulse?: "human" | "ai";
+  editing: boolean;
   onItemDown: (event: ReactPointerEvent, item: BoardItem) => void;
-  onResizeDown: (event: ReactPointerEvent, item: BoardItem) => void;
+  onResizeDown: (event: ReactPointerEvent, item: BoardItem, handle: import("../board-model.js").HandleId) => void;
   onPortDown: (event: ReactPointerEvent, item: BoardItem, portId: string) => void;
+  onDoubleClick: (event: ReactMouseEvent, item: BoardItem) => void;
+  onContextMenu: (event: ReactMouseEvent, item: BoardItem) => void;
 };
+
+const INK = "#26323d";
 
 function linePoints(item: BoardItem): Point[] {
   if (item.route?.length) return item.route;
@@ -29,24 +35,38 @@ function arrowHead(points: Point[]): string {
   const halfWidth = 6;
   const backX = tip.x - Math.cos(angle) * length;
   const backY = tip.y - Math.sin(angle) * length;
-  const left = {
-    x: backX + Math.cos(angle + Math.PI / 2) * halfWidth,
-    y: backY + Math.sin(angle + Math.PI / 2) * halfWidth,
-  };
-  const right = {
-    x: backX - Math.cos(angle + Math.PI / 2) * halfWidth,
-    y: backY - Math.sin(angle + Math.PI / 2) * halfWidth,
-  };
+  const left = { x: backX + Math.cos(angle + Math.PI / 2) * halfWidth, y: backY + Math.sin(angle + Math.PI / 2) * halfWidth };
+  const right = { x: backX - Math.cos(angle + Math.PI / 2) * halfWidth, y: backY - Math.sin(angle + Math.PI / 2) * halfWidth };
   return `${tip.x},${tip.y} ${left.x},${left.y} ${right.x},${right.y}`;
 }
 
-function shapeText(item: BoardItem, y: number, anchor: "start" | "middle" = "start") {
-  const maxChars = Math.max(8, Math.floor((item.w - 24) / 9));
-  const lines = wrapText(item.text, maxChars, 3);
+function textLines(item: BoardItem, padX = 24): { lines: string[]; fontSize: number } {
+  const fontSize = item.fontSize ?? 16;
+  const maxChars = Math.max(4, Math.floor((item.w - padX) / (fontSize * 0.92)));
+  return { lines: wrapText(item.text, maxChars, 6), fontSize };
+}
+
+function BlockText({ item, y, anchor = "start" }: { item: BoardItem; y: number; anchor?: "start" | "middle" }) {
+  const { lines, fontSize } = textLines(item);
+  const x = item.x + (anchor === "middle" ? item.w / 2 : 12);
   return (
-    <text x={item.x + (anchor === "middle" ? item.w / 2 : 12)} y={y} fontSize="16" fill="#26323d" textAnchor={anchor}>
+    <text x={x} y={y} fontSize={fontSize} fill={INK} textAnchor={anchor} pointerEvents="none">
       {lines.map((line, index) => (
-        <tspan key={index} x={item.x + (anchor === "middle" ? item.w / 2 : 12)} dy={index === 0 ? 0 : 18}>{line}</tspan>
+        <tspan key={index} x={x} dy={index === 0 ? 0 : fontSize * 1.3}>{line}</tspan>
+      ))}
+    </text>
+  );
+}
+
+function CenterText({ item }: { item: BoardItem }) {
+  const { lines, fontSize } = textLines(item, 32);
+  const lineHeight = fontSize * 1.3;
+  const startY = item.y + item.h / 2 - ((lines.length - 1) * lineHeight) / 2 + fontSize * 0.35;
+  const cx = item.x + item.w / 2;
+  return (
+    <text x={cx} y={startY} fontSize={fontSize} fill={INK} textAnchor="middle" pointerEvents="none">
+      {lines.map((line, index) => (
+        <tspan key={index} x={cx} dy={index === 0 ? 0 : lineHeight}>{line}</tspan>
       ))}
     </text>
   );
@@ -60,156 +80,194 @@ const SELECTION_PORTS = [
 ] as const;
 
 const BoardShape = memo(function BoardShape({
-  item,
-  selected,
-  singleSelected,
-  cursor,
-  showPorts,
-  onItemDown,
-  onResizeDown,
-  onPortDown,
+  item, selected, singleSelected, scale, cursor, pulse, editing,
+  onItemDown, onResizeDown, onPortDown, onDoubleClick, onContextMenu,
 }: ShapeProps) {
   const box = boundsOf(item);
   const common = {
     onPointerDown: (event: ReactPointerEvent) => onItemDown(event, item),
+    onDoubleClick: (event: ReactMouseEvent) => { event.stopPropagation(); onDoubleClick(event, item); },
+    onContextMenu: (event: ReactMouseEvent) => { event.stopPropagation(); onContextMenu(event, item); },
     style: { cursor },
   };
+  const badge = item.kind ? NODE_KINDS[item.kind]?.label : null;
+  const fontSize = item.fontSize ?? 16;
 
   let shape;
   if (item.type === "line") {
     const points = linePoints(item);
     const labelPoint = points[Math.floor(Math.max(0, points.length - 2) / 2)] ?? points[0];
-    const arrow = arrowHead(points);
+    const label = item.relation || item.text;
+    const labelWidth = Math.max(36, label.length * 13 + 14);
     shape = (
-      <>
+      <g {...common}>
         <polyline
           points={points.map((point) => `${point.x},${point.y}`).join(" ")}
-          fill="none"
-          stroke={item.color}
-          strokeWidth={3.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          {...common}
+          fill="none" stroke={item.color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
         />
-        <polygon points={arrow} fill={item.color} stroke="none" pointerEvents="none" />
-        {item.relation ? (
-          <text
-            x={labelPoint.x}
-            y={labelPoint.y - 8}
-            fontSize="13" fontWeight="700" fill="#475569" textAnchor="middle"
-            stroke="#fffdf6" strokeWidth={5} paintOrder="stroke"
-          >
-            {item.relation}
-          </text>
+        <polyline
+          points={points.map((point) => `${point.x},${point.y}`).join(" ")}
+          fill="none" stroke="transparent" strokeWidth={14}
+        />
+        <polygon points={arrowHead(points)} fill={item.color} stroke="none" pointerEvents="none" />
+        {label && !editing ? (
+          <g pointerEvents="none">
+            <rect x={labelPoint.x - labelWidth / 2} y={labelPoint.y - 24} width={labelWidth} height={20} rx={9} fill="#fffdf6" stroke="#d8d2c4" />
+            <text x={labelPoint.x} y={labelPoint.y - 10} fontSize={12} fontWeight={700} fill="#475569" textAnchor="middle">{label}</text>
+          </g>
         ) : null}
-      </>
+      </g>
     );
   } else if (item.type === "stroke") {
     shape = (
       <polyline
         points={(item.points ?? []).map((point) => `${point.x},${point.y}`).join(" ")}
-        fill="none" stroke={item.color} strokeWidth={4.5} strokeLinecap="round"
-        strokeLinejoin="round" {...common}
+        fill="none" stroke={item.color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" {...common}
       />
+    );
+  } else if (item.type === "text") {
+    const { lines } = textLines(item, 8);
+    shape = (
+      <g {...common}>
+        <rect x={item.x} y={item.y} width={item.w} height={item.h} fill="transparent" />
+        <text x={item.x + 4} y={item.y + fontSize} fontSize={fontSize} fill={item.color} pointerEvents="none">
+          {lines.map((line, index) => (
+            <tspan key={index} x={item.x + 4} dy={index === 0 ? 0 : fontSize * 1.3}>{line}</tspan>
+          ))}
+        </text>
+      </g>
     );
   } else if (item.type === "actor") {
     const cx = item.x + item.w / 2;
+    const top = item.y;
+    const unit = item.h / 130;
     shape = (
       <g {...common}>
-        <circle cx={cx} cy={item.y + 22} r={13} fill={item.color} stroke="#26323d" strokeWidth={3} />
-        <line x1={cx} y1={item.y + 35} x2={cx} y2={item.y + 78} stroke="#26323d" strokeWidth={3} />
-        <line x1={cx - 24} y1={item.y + 50} x2={cx + 24} y2={item.y + 50} stroke="#26323d" strokeWidth={3} />
-        <line x1={cx} y1={item.y + 78} x2={cx - 20} y2={item.y + 108} stroke="#26323d" strokeWidth={3} />
-        <line x1={cx} y1={item.y + 78} x2={cx + 20} y2={item.y + 108} stroke="#26323d" strokeWidth={3} />
-        <text x={cx} y={item.y + 130} fontSize="14" fill="#26323d" textAnchor="middle">{item.text}</text>
+        <circle cx={cx} cy={top + 22 * unit} r={13 * unit} fill={item.color} stroke={INK} strokeWidth={2.5} />
+        <line x1={cx} y1={top + 35 * unit} x2={cx} y2={top + 78 * unit} stroke={INK} strokeWidth={2.5} />
+        <line x1={cx - 24 * unit} y1={top + 50 * unit} x2={cx + 24 * unit} y2={top + 50 * unit} stroke={INK} strokeWidth={2.5} />
+        <line x1={cx} y1={top + 78 * unit} x2={cx - 20 * unit} y2={top + 108 * unit} stroke={INK} strokeWidth={2.5} />
+        <line x1={cx} y1={top + 78 * unit} x2={cx + 20 * unit} y2={top + 108 * unit} stroke={INK} strokeWidth={2.5} />
+        <text x={cx} y={top + 126 * unit} fontSize={14} fill={INK} textAnchor="middle" pointerEvents="none">{item.text}</text>
       </g>
     );
-  } else if (item.type === "usecase" || item.type === "interface") {
+  } else if (item.type === "usecase" || item.type === "ellipse") {
     shape = (
       <g {...common}>
-        <ellipse
-          cx={item.x + item.w / 2} cy={item.y + item.h / 2}
-          rx={item.w / 2} ry={item.h / 2}
-          fill={item.color} stroke="#26323d" strokeWidth={3}
+        <ellipse cx={item.x + item.w / 2} cy={item.y + item.h / 2} rx={item.w / 2} ry={item.h / 2} fill={item.color} stroke={INK} strokeWidth={2} />
+        <CenterText item={item} />
+      </g>
+    );
+  } else if (item.type === "decision") {
+    const cx = item.x + item.w / 2;
+    const cy = item.y + item.h / 2;
+    shape = (
+      <g {...common}>
+        <polygon
+          points={`${cx},${item.y} ${item.x + item.w},${cy} ${cx},${item.y + item.h} ${item.x},${cy}`}
+          fill={item.color} stroke={INK} strokeWidth={2} strokeLinejoin="round"
         />
-        <text x={item.x + item.w / 2} y={item.y + item.h / 2 + 5} fontSize="16" fill="#26323d" textAnchor="middle">
-          {item.text}
-        </text>
+        <CenterText item={item} />
       </g>
     );
   } else if (item.type === "component") {
     shape = (
       <g {...common}>
-        <rect x={item.x} y={item.y} width={item.w} height={item.h} rx={10} fill={item.color} stroke="#26323d" strokeWidth={3} />
-        <rect x={item.x - 10} y={item.y + 20} width={16} height={18} fill={item.color} stroke="#26323d" strokeWidth={3} />
-        <rect x={item.x - 10} y={item.y + 52} width={16} height={18} fill={item.color} stroke="#26323d" strokeWidth={3} />
-        {shapeText(item, item.y + 34)}
+        <rect x={item.x} y={item.y} width={item.w} height={item.h} rx={8} fill={item.color} stroke={INK} strokeWidth={2} />
+        <rect x={item.x - 9} y={item.y + item.h * 0.2} width={16} height={16} fill={item.color} stroke={INK} strokeWidth={2} />
+        <rect x={item.x - 9} y={item.y + item.h * 0.55} width={16} height={16} fill={item.color} stroke={INK} strokeWidth={2} />
+        <BlockText item={item} y={item.y + 32} />
       </g>
     );
   } else if (item.type === "package") {
     shape = (
       <g {...common}>
         <path
-          d={`M${item.x},${item.y} h${item.w * 0.35} l12,16 h${item.w * 0.65} v${item.h - 16} h-${item.w} z`}
-          fill={item.color} stroke="#26323d" strokeWidth={3}
+          d={`M${item.x},${item.y} h${item.w * 0.35} l12,16 h${item.w * 0.65 - 12} v${item.h - 16} h-${item.w} z`}
+          fill={item.color} stroke={INK} strokeWidth={2} strokeLinejoin="round"
         />
-        {shapeText(item, item.y + 52)}
+        <BlockText item={item} y={item.y + 48} />
+      </g>
+    );
+  } else if (item.type === "note") {
+    const fold = 18;
+    shape = (
+      <g {...common}>
+        <path
+          d={`M${item.x},${item.y} h${item.w} v${item.h - fold} l-${fold},${fold} h-${item.w - fold} z`}
+          fill={item.color} stroke={INK} strokeWidth={2} strokeLinejoin="round"
+        />
+        <path d={`M${item.x + item.w - fold},${item.y + item.h - fold} h${fold} l-${fold},${fold} z`} fill="rgba(38,50,61,0.14)" />
+        {badge ? <text x={item.x + 12} y={item.y + 22} fontSize={11} fontWeight={700} fill="#6f7c88" pointerEvents="none">{badge}</text> : null}
+        <BlockText item={item} y={item.y + (badge ? 46 : 32)} />
       </g>
     );
   } else {
-    const badge = item.kind ? NODE_KINDS[item.kind]?.label : null;
     shape = (
       <g {...common}>
-        <rect x={item.x} y={item.y} width={item.w} height={item.h} rx={14} fill={item.color} stroke="#26323d" strokeWidth={3} />
-        {item.type === "class" ? <line x1={item.x} y1={item.y + 38} x2={item.x + item.w} y2={item.y + 38} stroke="#26323d" strokeWidth={2} /> : null}
-        {badge ? <text x={item.x + 12} y={item.y + 24} fontSize="12" fontWeight="700" fill="#475569">{badge}</text> : null}
-        {shapeText(item, item.y + (badge ? 58 : 34))}
+        <rect x={item.x} y={item.y} width={item.w} height={item.h} rx={10} fill={item.color} stroke={INK} strokeWidth={2} />
+        {item.type === "class" || item.type === "interface" ? (
+          <line x1={item.x} y1={item.y + 36} x2={item.x + item.w} y2={item.y + 36} stroke={INK} strokeWidth={1.5} />
+        ) : null}
+        {item.type === "interface" ? (
+          <text x={item.x + 12} y={item.y + 24} fontSize={12} fontStyle="italic" fill="#6f7c88" pointerEvents="none">«interface»</text>
+        ) : badge ? (
+          <text x={item.x + 12} y={item.y + 24} fontSize={11} fontWeight={700} fill="#6f7c88" pointerEvents="none">{badge}</text>
+        ) : null}
+        <BlockText item={item} y={item.y + (badge || item.type === "class" || item.type === "interface" ? 60 : 32)} />
       </g>
     );
   }
 
+  const showHandles = selected && singleSelected && !item.locked && item.type !== "line";
+  const handles = handlePoints(box);
+
   return (
     <g>
       {shape}
+      {pulse ? (
+        <rect
+          className={`pulse-ring pulse-${pulse}`}
+          x={box.x - 6} y={box.y - 6} width={box.w + 12} height={box.h + 12} rx={10}
+          fill="none" strokeWidth={4} pointerEvents="none"
+        />
+      ) : null}
       {selected ? (
         <>
-          <rect x={box.x - 4} y={box.y - 4} width={box.w + 8} height={box.h + 8} fill="none" stroke="#2563eb" strokeDasharray="5 3" />
-          {showPorts && isNodeLike(item)
+          <rect
+            x={box.x - 4} y={box.y - 4} width={box.w + 8} height={box.h + 8}
+            fill="none" stroke="#4c8dff" strokeWidth={1.5 / scale} strokeDasharray={`${5 / scale} ${3 / scale}`} pointerEvents="none"
+          />
+          {selected && singleSelected && !item.locked && isNodeLike(item)
             ? SELECTION_PORTS.map((port) => {
                 const point = selectionPortPoint(item, port);
                 return (
                   <circle
                     key={port.id}
-                    cx={point.x}
-                    cy={point.y}
-                    r={6}
-                    fill="#fffdf6"
-                    stroke="#2563eb"
-                    strokeWidth={2}
-                    onPointerDown={(event) => {
-                      event.stopPropagation();
-                      onPortDown(event, item, port.id);
-                    }}
+                    cx={point.x} cy={point.y} r={6 / scale}
+                    fill="#fffdf6" stroke="#4c8dff" strokeWidth={2 / scale}
+                    style={{ cursor: "crosshair" }}
+                    onPointerDown={(event) => onPortDown(event, item, port.id)}
                   />
                 );
               })
             : null}
-          {singleSelected ? (
-            <g
-              style={{ cursor: "nwse-resize" }}
-              onPointerDown={(event) => onResizeDown(event, item)}
-            >
-              <rect
-                x={box.x + box.w - 5}
-                y={box.y + box.h - 5}
-                width={10}
-                height={10}
-                rx={1}
-                fill="#fffdf6"
-                stroke="#2563eb"
-                strokeWidth={2}
-              />
-              <title>拖动缩放</title>
+          {showHandles
+            ? HANDLE_IDS.map((handle) => (
+                <rect
+                  key={handle}
+                  x={handles[handle].x - 4.5 / scale} y={handles[handle].y - 4.5 / scale}
+                  width={9 / scale} height={9 / scale} rx={2 / scale}
+                  fill="#fffdf6" stroke="#4c8dff" strokeWidth={1.5 / scale}
+                  style={{ cursor: HANDLE_CURSORS[handle] }}
+                  onPointerDown={(event) => onResizeDown(event, item, handle)}
+                />
+              ))
+            : null}
+          {item.locked ? (
+            <g transform={`translate(${box.x + box.w - 16} ${box.y + 4})`} pointerEvents="none">
+              <rect x={0} y={5} width={12} height={9} rx={2} fill={INK} />
+              <path d="M2.5,5 v-2 a3.5,3.5 0 0 1 7,0 v2" fill="none" stroke={INK} strokeWidth={2} />
             </g>
           ) : null}
         </>
@@ -230,23 +288,23 @@ export function Canvas({ board }: { board: BoardController }) {
   onResizeDownRef.current = board.onResizeDown;
   const onPortDownRef = useRef(board.onPortDown);
   onPortDownRef.current = board.onPortDown;
+  const onDoubleClickRef = useRef(board.onDoubleClick);
+  onDoubleClickRef.current = board.onDoubleClick;
+  const onContextMenuRef = useRef(board.onContextMenu);
+  onContextMenuRef.current = board.onContextMenu;
 
-  const display = useMemo(
-    () => (Object.keys(board.preview).length ? { ...board.items, ...board.preview } : board.items),
-    [board.items, board.preview],
-  );
   const selectedSet = useMemo(() => new Set(board.selected), [board.selected]);
-  const cursor = board.tool === "select" ? "move" : "crosshair";
+  const cursor = board.isPanning || board.spaceHeld
+    ? board.isPanning ? "grabbing" : "grab"
+    : board.tool === "select" ? "default"
+    : board.tool === "hand" ? "grab"
+    : "crosshair";
 
-  const handleItemDown = useCallback((event: ReactPointerEvent, item: BoardItem) => {
-    onItemDownRef.current(event, item);
-  }, []);
-  const handleResizeDown = useCallback((event: ReactPointerEvent, item: BoardItem) => {
-    onResizeDownRef.current(event, item);
-  }, []);
-  const handlePortDown = useCallback((event: ReactPointerEvent, item: BoardItem, portId: string) => {
-    onPortDownRef.current(event, item, portId);
-  }, []);
+  const handleItemDown = useCallback((event: ReactPointerEvent, item: BoardItem) => onItemDownRef.current(event, item), []);
+  const handleResizeDown = useCallback((event: ReactPointerEvent, item: BoardItem, handle: import("../board-model.js").HandleId) => onResizeDownRef.current(event, item, handle), []);
+  const handlePortDown = useCallback((event: ReactPointerEvent, item: BoardItem, portId: string) => onPortDownRef.current(event, item, portId), []);
+  const handleDoubleClick = useCallback((event: ReactMouseEvent, item: BoardItem) => onDoubleClickRef.current(event, item), []);
+  const handleContextMenu = useCallback((event: ReactMouseEvent, item: BoardItem) => onContextMenuRef.current(event, item), []);
 
   const handlePointerMove = useCallback((event: ReactPointerEvent) => {
     pendingMoveRef.current = event;
@@ -263,63 +321,115 @@ export function Canvas({ board }: { board: BoardController }) {
     if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
   }, []);
 
+  const { viewport } = board;
+  const editingItem = board.editing ? board.display[board.editing.id] : null;
+  const editBox = editingItem
+    ? editingItem.type === "line"
+      ? (() => {
+          const points = linePoints(editingItem);
+          const mid = points[Math.floor(points.length / 2)] ?? points[0];
+          return { x: mid.x - 80, y: mid.y - 24, w: 160, h: 44 };
+        })()
+      : boundsOf(editingItem)
+    : null;
+
   return (
     <div className="canvas-wrap">
       <svg
         ref={board.svgRef}
-        className={`canvas ${board.isPanning ? "panning" : ""}`}
+        className="canvas"
+        style={{ cursor }}
         onPointerDown={board.onBackgroundDown}
         onPointerMove={handlePointerMove}
         onPointerUp={board.onUp}
         onPointerLeave={board.onUp}
+        onDoubleClick={(event) => board.onDoubleClick(event, null)}
+        onContextMenu={(event) => board.onContextMenu(event, null)}
       >
         <defs>
-          <marker id="doodle-arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
-            <path d="M0,0 L0,9 L8,4.5 z" fill="#26323d" />
-          </marker>
+          <pattern
+            id="doodle-grid"
+            width={24}
+            height={24}
+            patternUnits="userSpaceOnUse"
+            patternTransform={`translate(${viewport.x} ${viewport.y}) scale(${viewport.scale})`}
+          >
+            <circle cx={1.2} cy={1.2} r={1.2} fill="var(--grid)" />
+          </pattern>
         </defs>
-        <g transform={`translate(${board.viewport.x} ${board.viewport.y}) scale(${board.viewport.scale})`}>
-          {Object.values(display).map((item) => (
+        <rect width="100%" height="100%" fill="url(#doodle-grid)" pointerEvents="none" />
+        <g transform={`translate(${viewport.x} ${viewport.y}) scale(${viewport.scale})`}>
+          {board.ordered.map((item) => (
             <BoardShape
               key={item.id}
               item={item}
               selected={selectedSet.has(item.id)}
               singleSelected={board.selected.length === 1}
+              scale={viewport.scale}
               cursor={cursor}
-              showPorts={selectedSet.has(item.id) && board.selected.length === 1}
+              pulse={board.pulses[item.id]}
+              editing={board.editing?.id === item.id}
               onItemDown={handleItemDown}
               onResizeDown={handleResizeDown}
               onPortDown={handlePortDown}
+              onDoubleClick={handleDoubleClick}
+              onContextMenu={handleContextMenu}
             />
           ))}
+          {board.guides.map((guide, index) =>
+            guide.axis === "x" ? (
+              <line key={index} x1={guide.at} y1={guide.from} x2={guide.at} y2={guide.to} stroke="#ff735c" strokeWidth={1 / viewport.scale} strokeDasharray={`${4 / viewport.scale} ${3 / viewport.scale}`} pointerEvents="none" />
+            ) : (
+              <line key={index} x1={guide.from} y1={guide.at} x2={guide.to} y2={guide.at} stroke="#ff735c" strokeWidth={1 / viewport.scale} strokeDasharray={`${4 / viewport.scale} ${3 / viewport.scale}`} pointerEvents="none" />
+            ),
+          )}
           {board.connectDraft ? (
             <>
               <line
-                x1={board.connectDraft.start.x}
-                y1={board.connectDraft.start.y}
-                x2={board.connectDraft.current.x}
-                y2={board.connectDraft.current.y}
-                stroke="#2563eb"
-                strokeWidth={3}
-                strokeDasharray="6 4"
-                markerEnd="url(#doodle-arrow)"
+                x1={board.connectDraft.start.x} y1={board.connectDraft.start.y}
+                x2={board.connectDraft.current.x} y2={board.connectDraft.current.y}
+                stroke="#4c8dff" strokeWidth={2.5} strokeDasharray="6 4" pointerEvents="none"
               />
               {board.connectDraft.hit ? (
-                <circle cx={board.connectDraft.hit.point.x} cy={board.connectDraft.hit.point.y} r={9} fill="#ffd84d" stroke="#26323d" strokeWidth={2} />
+                <circle cx={board.connectDraft.hit.point.x} cy={board.connectDraft.hit.point.y} r={9} fill="#ffd84d" stroke={INK} strokeWidth={2} pointerEvents="none" />
               ) : null}
             </>
           ) : null}
+          {board.createDraft ? (
+            <rect
+              x={board.createDraft.x} y={board.createDraft.y}
+              width={board.createDraft.w} height={board.createDraft.h}
+              fill="rgba(76,141,255,0.08)" stroke="#4c8dff" strokeWidth={1.5 / viewport.scale}
+              strokeDasharray={`${5 / viewport.scale} ${3 / viewport.scale}`} pointerEvents="none"
+            />
+          ) : null}
           {board.marquee ? (
             <rect
-              x={board.marquee.x}
-              y={board.marquee.y}
-              width={board.marquee.w}
-              height={board.marquee.h}
-              fill="rgba(37, 99, 235, 0.08)"
-              stroke="#2563eb"
-              strokeDasharray="4 3"
-              pointerEvents="none"
+              x={board.marquee.x} y={board.marquee.y}
+              width={board.marquee.w} height={board.marquee.h}
+              fill="rgba(76,141,255,0.08)" stroke="#4c8dff" strokeWidth={1 / viewport.scale}
+              strokeDasharray={`${4 / viewport.scale} ${3 / viewport.scale}`} pointerEvents="none"
             />
+          ) : null}
+          {board.editing && editBox ? (
+            <foreignObject x={editBox.x} y={editBox.y} width={Math.max(120, editBox.w)} height={Math.max(44, editBox.h)}>
+              <textarea
+                className="inline-editor"
+                autoFocus
+                value={board.editing.value}
+                placeholder="输入文字…"
+                onChange={(event) => board.setEditingValue(event.target.value)}
+                onBlur={() => void board.commitEdit()}
+                onKeyDown={(event) => {
+                  event.stopPropagation();
+                  if (event.key === "Escape" || (event.key === "Enter" && (event.ctrlKey || event.metaKey))) {
+                    event.preventDefault();
+                    void board.commitEdit();
+                  }
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
+              />
+            </foreignObject>
           ) : null}
         </g>
       </svg>

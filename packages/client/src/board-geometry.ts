@@ -1,4 +1,5 @@
 import type { BoardItem, ConnectorSide, Point } from "@doodle/contracts";
+import type { HandleId } from "./board-model.js";
 
 export const GRID_SIZE = 20;
 
@@ -172,4 +173,224 @@ export function wrapText(text: string, maxChars: number, maxLines = 3): string[]
     lines[lines.length - 1] = `${last.slice(0, Math.max(1, maxChars - 1))}…`;
   }
   return lines;
+}
+
+export const HANDLE_IDS: HandleId[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+export function handlePoints(box: Rect): Record<HandleId, Point> {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const right = box.x + box.w;
+  const bottom = box.y + box.h;
+  return {
+    nw: { x: box.x, y: box.y },
+    n: { x: cx, y: box.y },
+    ne: { x: right, y: box.y },
+    e: { x: right, y: cy },
+    se: { x: right, y: bottom },
+    s: { x: cx, y: bottom },
+    sw: { x: box.x, y: bottom },
+    w: { x: box.x, y: cy },
+  };
+}
+
+export const HANDLE_CURSORS: Record<HandleId, string> = {
+  nw: "nwse-resize",
+  n: "ns-resize",
+  ne: "nesw-resize",
+  e: "ew-resize",
+  se: "nwse-resize",
+  s: "ns-resize",
+  sw: "nesw-resize",
+  w: "ew-resize",
+};
+
+/** Resize from any of the 8 handles; the opposite edge stays anchored. */
+export function resizeWithHandle(origin: BoardItem, handle: HandleId, dx: number, dy: number): BoardItem {
+  const box = { x: origin.x, y: origin.y, w: origin.w, h: origin.h };
+  if (origin.type === "stroke" && origin.points?.length) {
+    const xs = origin.points.map((point) => point.x);
+    const ys = origin.points.map((point) => point.y);
+    box.x = Math.min(...xs);
+    box.y = Math.min(...ys);
+    box.w = Math.max(1, Math.max(...xs) - box.x);
+    box.h = Math.max(1, Math.max(...ys) - box.y);
+  }
+  const minW = origin.type === "text" ? 60 : 40;
+  const minH = origin.type === "text" ? 24 : 40;
+  let { x, y, w, h } = box;
+  if (handle.includes("e")) w = box.w + dx;
+  if (handle.includes("w")) { x = box.x + dx; w = box.w - dx; }
+  if (handle.includes("s")) h = box.h + dy;
+  if (handle.includes("n")) { y = box.y + dy; h = box.h - dy; }
+  if (w < minW) { if (handle.includes("w")) x = box.x + box.w - minW; w = minW; }
+  if (h < minH) { if (handle.includes("n")) y = box.y + box.h - minH; h = minH; }
+  if (origin.type !== "stroke" || !origin.points?.length) {
+    return { ...origin, x, y, w, h };
+  }
+  const scaleX = w / box.w;
+  const scaleY = h / box.h;
+  return {
+    ...origin,
+    x,
+    y,
+    w,
+    h,
+    points: origin.points.map((point) => ({
+      x: x + (point.x - box.x) * scaleX,
+      y: y + (point.y - box.y) * scaleY,
+    })),
+  };
+}
+
+export interface AlignmentResult {
+  dx: number;
+  dy: number;
+  guides: import("./board-model.js").Guide[];
+}
+
+/** Snap moving items to edges/centers of static items; returns guides to draw. */
+export function computeAlignment(
+  moving: BoardItem[],
+  statics: BoardItem[],
+  threshold: number,
+): AlignmentResult {
+  let bestX: { diff: number; at: number } | null = null;
+  let bestY: { diff: number; at: number } | null = null;
+  const movingBoxes = moving.map((item) => ({ item, box: itemBounds(item) }));
+  const staticBoxes = statics.map((item) => ({ item, box: itemBounds(item) }));
+
+  for (const { box } of movingBoxes) {
+    const mxs = [box.x, box.x + box.w / 2, box.x + box.w];
+    const mys = [box.y, box.y + box.h / 2, box.y + box.h];
+    for (const other of staticBoxes) {
+      const sxs = [other.box.x, other.box.x + other.box.w / 2, other.box.x + other.box.w];
+      const sys = [other.box.y, other.box.y + other.box.h / 2, other.box.y + other.box.h];
+      for (const mv of mxs) for (const sv of sxs) {
+        const diff = sv - mv;
+        if (Math.abs(diff) <= threshold && (!bestX || Math.abs(diff) < Math.abs(bestX.diff))) bestX = { diff, at: sv };
+      }
+      for (const mv of mys) for (const sv of sys) {
+        const diff = sv - mv;
+        if (Math.abs(diff) <= threshold && (!bestY || Math.abs(diff) < Math.abs(bestY.diff))) bestY = { diff, at: sv };
+      }
+    }
+  }
+
+  const dx = bestX?.diff ?? 0;
+  const dy = bestY?.diff ?? 0;
+  const guides: import("./board-model.js").Guide[] = [];
+  if (bestX) {
+    const involved = [...movingBoxes, ...staticBoxes].filter(({ box }) =>
+      [box.x, box.x + box.w / 2, box.x + box.w].some((value) => Math.abs(value + dx - bestX!.at) < 0.5),
+    );
+    guides.push({
+      axis: "x",
+      at: bestX.at,
+      from: Math.min(...involved.map(({ box }) => box.y)) - 12,
+      to: Math.max(...involved.map(({ box }) => box.y + box.h)) + 12,
+    });
+  }
+  if (bestY) {
+    const involved = [...movingBoxes, ...staticBoxes].filter(({ box }) =>
+      [box.y, box.y + box.h / 2, box.y + box.h].some((value) => Math.abs(value + dy - bestY!.at) < 0.5),
+    );
+    guides.push({
+      axis: "y",
+      at: bestY.at,
+      from: Math.min(...involved.map(({ box }) => box.x)) - 12,
+      to: Math.max(...involved.map(({ box }) => box.x + box.w)) + 12,
+    });
+  }
+  return { dx, dy, guides };
+}
+
+function itemBounds(item: BoardItem): Rect {
+  if (item.type === "stroke" && item.points?.length) {
+    const xs = item.points.map((point) => point.x);
+    const ys = item.points.map((point) => point.y);
+    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  }
+  return { x: item.x, y: item.y, w: item.w, h: item.h };
+}
+
+export type AlignMode = "left" | "centerX" | "right" | "top" | "centerY" | "bottom";
+
+export function alignPatches(items: BoardItem[], mode: AlignMode): Array<{ id: string; patch: { x?: number; y?: number } }> {
+  if (items.length < 2) return [];
+  const boxes = items.map((item) => ({ item, box: itemBounds(item) }));
+  const minX = Math.min(...boxes.map(({ box }) => box.x));
+  const maxX = Math.max(...boxes.map(({ box }) => box.x + box.w));
+  const minY = Math.min(...boxes.map(({ box }) => box.y));
+  const maxY = Math.max(...boxes.map(({ box }) => box.y + box.h));
+  return boxes.map(({ item, box }) => {
+    switch (mode) {
+      case "left": return { id: item.id, patch: { x: item.x + (minX - box.x) } };
+      case "centerX": return { id: item.id, patch: { x: item.x + ((minX + maxX) / 2 - (box.x + box.w / 2)) } };
+      case "right": return { id: item.id, patch: { x: item.x + (maxX - (box.x + box.w)) } };
+      case "top": return { id: item.id, patch: { y: item.y + (minY - box.y) } };
+      case "centerY": return { id: item.id, patch: { y: item.y + ((minY + maxY) / 2 - (box.y + box.h / 2)) } };
+      case "bottom": return { id: item.id, patch: { y: item.y + (maxY - (box.y + box.h)) } };
+    }
+  });
+}
+
+export function distributePatches(items: BoardItem[], axis: "h" | "v"): Array<{ id: string; patch: { x?: number; y?: number } }> {
+  if (items.length < 3) return [];
+  const boxes = items
+    .map((item) => ({ item, box: itemBounds(item) }))
+    .sort((a, b) => (axis === "h" ? a.box.x - b.box.x : a.box.y - b.box.y));
+  const first = boxes[0].box;
+  const last = boxes[boxes.length - 1].box;
+  const span = axis === "h" ? last.x + last.w - first.x : last.y + last.h - first.y;
+  const total = boxes.reduce((sum, { box }) => sum + (axis === "h" ? box.w : box.h), 0);
+  const gap = (span - total) / (boxes.length - 1);
+  let cursor = axis === "h" ? first.x : first.y;
+  return boxes.map(({ item, box }, index) => {
+    const patch = index === 0 || index === boxes.length - 1
+      ? {}
+      : axis === "h"
+        ? { x: item.x + (cursor - box.x) }
+        : { y: item.y + (cursor - box.y) };
+    cursor += (axis === "h" ? box.w : box.h) + gap;
+    return { id: item.id, patch };
+  });
+}
+
+export type ZAction = "front" | "back" | "forward" | "backward";
+
+/** Reorder by swapping positions in the paint order, then renumber z. */
+export function zOrderPatches(all: BoardItem[], ids: string[], action: ZAction): Array<{ id: string; patch: { z: number } }> {
+  const sorted = [...all].sort((a, b) => {
+    const rankA = a.z === undefined ? 0 : 1;
+    const rankB = b.z === undefined ? 0 : 1;
+    return rankA - rankB || (a.z ?? a.createdAt) - (b.z ?? b.createdAt) || a.createdAt - b.createdAt;
+  });
+  const selected = new Set(ids);
+  let order = sorted.map((item) => item.id);
+  if (action === "front") {
+    order = [...order.filter((id) => !selected.has(id)), ...order.filter((id) => selected.has(id))];
+  } else if (action === "back") {
+    order = [...order.filter((id) => selected.has(id)), ...order.filter((id) => !selected.has(id))];
+  } else if (action === "forward") {
+    for (let i = order.length - 2; i >= 0; i -= 1) {
+      if (selected.has(order[i]) && !selected.has(order[i + 1])) {
+        [order[i], order[i + 1]] = [order[i + 1], order[i]];
+      }
+    }
+  } else {
+    for (let i = 1; i < order.length; i += 1) {
+      if (selected.has(order[i]) && !selected.has(order[i - 1])) {
+        [order[i], order[i - 1]] = [order[i - 1], order[i]];
+      }
+    }
+  }
+  const byId = new Map(sorted.map((item) => [item.id, item]));
+  const patches: Array<{ id: string; patch: { z: number } }> = [];
+  order.forEach((id, index) => {
+    const item = byId.get(id)!;
+    const z = index + 1;
+    if ((item.z ?? 0) !== z) patches.push({ id, patch: { z } });
+  });
+  return patches;
 }

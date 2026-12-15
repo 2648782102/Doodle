@@ -4,7 +4,7 @@ import { BoardService } from "../services/board-service.js";
 import { invalidBoardIdError, isValidBoardId } from "../board-id.js";
 
 export interface BoardBroadcaster {
-  broadcast(id: string, message: { revision: number; state: unknown }): void;
+  broadcast(id: string, message: { revision: number; state: unknown; touched?: string[]; actor?: "human" | "ai" }): void;
   close(): void;
 }
 

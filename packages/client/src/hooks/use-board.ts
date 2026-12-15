@@ -1,19 +1,50 @@
 import { useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
-import type { BoardCommand, BoardItem, BoardState, HistoryEntry, ItemType, NodeKind, Point } from "@doodle/contracts";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import { createId } from "@doodle/core";
+import type { BoardCommand, BoardItem, BoardMeta, BoardState, HistoryEntry, Point } from "@doodle/contracts";
 import { findNearestPort, getPorts, portPoint, routeEdge } from "@doodle/core";
-import { BOARD_ID, fetchBoard, fetchHistory, sendCommands } from "../api.js";
-import { inverseCommands } from "../board-history.js";
-import { GRID_SIZE, normalizeRect, rectsIntersect, resizeItem, snap, type Rect } from "../board-geometry.js";
 import {
-  clamp,
-  NODE_KINDS,
-  SHAPE_LABELS,
-  isShapeType,
+  BOARD_ID,
+  createBoard,
+  deleteBoard,
+  downloadBlob,
+  fetchBoard,
+  fetchBoards,
+  fetchHistory,
+  importAsNewBoard,
+  renameBoard,
+  sendCommands,
+  switchBoard,
+} from "../api.js";
+import { duplicateItems, inverseCommands } from "../board-history.js";
+import {
+  GRID_SIZE,
+  alignPatches,
+  computeAlignment,
+  distributePatches,
+  normalizeRect,
+  rectsIntersect,
+  resizeWithHandle,
+  snap,
+  zOrderPatches,
+  type AlignMode,
+  type Rect,
+  type ZAction,
+} from "../board-geometry.js";
+import {
+  DEFAULT_SIZE,
+  TOOL_ITEM_TYPE,
   boundsOf,
+  clamp,
   selectionPortPoint,
+  sortItems,
+  type ContextMenuState,
   type Drag,
-  type ShapeType,
+  type Guide,
+  type HandleId,
+  type ShapeTool,
+  type Theme,
+  type Toast,
   type Tool,
   type Viewport,
 } from "../board-model.js";
@@ -32,39 +63,103 @@ interface ConnectDraft {
   hit: { itemId: string; portId: string; point: Point } | null;
 }
 
+interface Editing {
+  id: string;
+  value: string;
+}
+
+const SHAPE_TOOLS: ShapeTool[] = ["note", "rect", "ellipse", "diamond", "text"];
+const TOOL_KEYS: Record<string, Tool> = {
+  v: "select", h: "hand", n: "note", r: "rect", o: "ellipse",
+  d: "diamond", t: "text", l: "connector", p: "pen", e: "erase",
+};
+
 export function useBoard() {
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<Drag | null>(null);
   const previewRef = useRef<Record<string, BoardItem>>({});
   const itemsRef = useRef<Record<string, BoardItem>>({});
   const revisionRef = useRef(0);
+  const ownRevisionRef = useRef(-1);
   const undoRef = useRef<UndoEntry[]>([]);
   const redoRef = useRef<UndoEntry[]>([]);
   const connectDraftRef = useRef<ConnectDraft | null>(null);
-  const undoFnRef = useRef<() => void>(() => undefined);
-  const redoFnRef = useRef<() => void>(() => undefined);
-  const deleteSelectedFnRef = useRef<() => void>(() => undefined);
   const selectedRef = useRef<string[]>([]);
+  const clipboardRef = useRef<BoardItem[]>([]);
+  const pasteCountRef = useRef(0);
+  const spaceRef = useRef(false);
+  const editingRef = useRef<Editing | null>(null);
+  const toastIdRef = useRef(0);
+  const pulseTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const snapRef = useRef(true);
+  const colorRef = useRef("#fde68a");
+  const inkRef = useRef("#26323d");
+  const boardNameRef = useRef(BOARD_ID);
 
   const [items, setItems] = useState<Record<string, BoardItem>>({});
   const [preview, setPreviewState] = useState<Record<string, BoardItem>>({});
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [tool, setTool] = useState<Tool>("select");
-  const [nodeKind, setNodeKind] = useState<NodeKind>("idea");
-  const [shapeType, setShapeType] = useState<ShapeType>("rect");
+  const [tool, setToolState] = useState<Tool>("select");
   const [selected, setSelected] = useState<string[]>([]);
-  const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [connectDraft, setConnectDraftState] = useState<ConnectDraft | null>(null);
   const [marquee, setMarquee] = useState<Rect | null>(null);
+  const [createDraft, setCreateDraft] = useState<Rect | null>(null);
+  const [guides, setGuides] = useState<Guide[]>([]);
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, scale: 1 });
   const [revision, setRevision] = useState(0);
+  const [boardName, setBoardName] = useState<string>(BOARD_ID);
+  const [connection, setConnection] = useState<"online" | "reconnecting">("reconnecting");
   const [isPanning, setIsPanning] = useState(false);
-  const [snapEnabled, setSnapEnabled] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<string | null>(null);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [snapEnabled, setSnapEnabledState] = useState(true);
+  const [color, setColorState] = useState("#fde68a");
+  const [ink, setInkState] = useState("#26323d");
+  const [editing, setEditingState] = useState<Editing | null>(null);
+  const [pulses, setPulses] = useState<Record<string, "human" | "ai">>({});
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const [canPaste, setCanPaste] = useState(false);
+  const [boards, setBoards] = useState<BoardMeta[] | null>(null);
+  const [showHelp, setShowHelp] = useState(false);
+  const [theme, setThemeState] = useState<Theme>(() => (localStorage.getItem("doodle-theme") as Theme) || "paper");
+  const [loading, setLoading] = useState(true);
+
   selectedRef.current = selected;
+  snapRef.current = snapEnabled;
+  colorRef.current = color;
+  inkRef.current = ink;
+  editingRef.current = editing;
+  boardNameRef.current = boardName;
+
+  function setTool(next: Tool) {
+    setToolState(next);
+    setConnectDraft(null);
+    connectDraftRef.current = null;
+    setContextMenu(null);
+  }
+
+  function setSnapEnabled(next: boolean) {
+    setSnapEnabledState(next);
+  }
+
+  function setColor(next: string) {
+    setColorState(next);
+    const ids = selectedRef.current.filter((id) => itemsRef.current[id] && !itemsRef.current[id].locked);
+    if (ids.length) {
+      void commit(ids.map((id) => ({ type: "item.update" as const, actor: "human" as const, id, patch: { color: next } })), "改颜色");
+    }
+  }
+
+  function setInk(next: string) {
+    setInkState(next);
+  }
+
+  function setTheme(next: Theme) {
+    setThemeState(next);
+    localStorage.setItem("doodle-theme", next);
+  }
 
   function setPreview(next: Record<string, BoardItem>) {
     previewRef.current = next;
@@ -74,6 +169,21 @@ export function useBoard() {
   function setConnectDraft(next: ConnectDraft | null) {
     connectDraftRef.current = next;
     setConnectDraftState(next);
+  }
+
+  function setEditing(next: Editing | null) {
+    editingRef.current = next;
+    setEditingState(next);
+  }
+
+  function pushToast(kind: Toast["kind"], message: string, actionLabel?: string, onAction?: () => void) {
+    const id = ++toastIdRef.current;
+    setToasts((current) => [...current.slice(-3), { id, kind, message, actionLabel, onAction }]);
+    setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), kind === "error" ? 6000 : 4000);
+  }
+
+  function dismissToast(id: number) {
+    setToasts((current) => current.filter((toast) => toast.id !== id));
   }
 
   function capturePointer(event: ReactPointerEvent) {
@@ -95,9 +205,7 @@ export function useBoard() {
 
   function zoomToFit() {
     const svg = svgRef.current;
-    const boxes = Object.values(itemsRef.current)
-      .filter((item) => item.type !== "line" && item.type !== "stroke")
-      .map(boundsOf);
+    const boxes = Object.values(itemsRef.current).map(boundsOf);
     if (!svg || !boxes.length) {
       setViewport({ x: 0, y: 0, scale: 1 });
       return;
@@ -106,11 +214,11 @@ export function useBoard() {
     const minY = Math.min(...boxes.map((box) => box.y));
     const maxX = Math.max(...boxes.map((box) => box.x + box.w));
     const maxY = Math.max(...boxes.map((box) => box.y + box.h));
-    const padding = 80;
+    const padding = 100;
     const scale = clamp(
       Math.min(svg.clientWidth / (maxX - minX + padding), svg.clientHeight / (maxY - minY + padding)),
-      0.35,
-      1.8,
+      0.2,
+      1.6,
     );
     setViewport({
       scale,
@@ -119,39 +227,70 @@ export function useBoard() {
     });
   }
 
+  function zoomBy(factor: number) {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const px = svg.clientWidth / 2;
+    const py = svg.clientHeight / 2;
+    setViewport((current) => {
+      const scale = clamp(current.scale * factor, 0.2, 4);
+      const ratio = scale / current.scale;
+      return { scale, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio };
+    });
+  }
+
   function updateUndoState() {
     setCanUndo(undoRef.current.length > 0);
     setCanRedo(redoRef.current.length > 0);
   }
 
-  function syncFromState(next: { items: Record<string, BoardItem>; revision: number }) {
+  function syncFromState(next: BoardState) {
     itemsRef.current = next.items;
     revisionRef.current = next.revision;
     setItems(itemsRef.current);
     setRevision(next.revision);
-  }
-
-  function resolveConflict() {
-    setConflict(null);
-    void load();
+    if (next.name) setBoardName(next.name);
   }
 
   function refreshHistory() {
-    void fetchHistory()
-      .then(setHistory)
-      .catch(() => undefined);
+    void fetchHistory().then(setHistory).catch(() => undefined);
   }
 
-  function applyRemoteState(next: { revision: number; state: BoardState }) {
+  function pulse(touched: string[], actor: "human" | "ai") {
+    if (!touched.length) return;
+    setPulses((current) => {
+      const next = { ...current };
+      for (const id of touched) next[id] = actor;
+      return next;
+    });
+    const timer = setTimeout(() => {
+      setPulses((current) => {
+        const next = { ...current };
+        for (const id of touched) delete next[id];
+        return next;
+      });
+    }, 1500);
+    pulseTimersRef.current.push(timer);
+  }
+
+  function applyRemoteState(next: { revision: number; state: BoardState; touched?: string[]; actor?: "human" | "ai" }) {
     if (next.revision < revisionRef.current) return;
     if (dragRef.current && next.revision > revisionRef.current) {
       dragRef.current = null;
       setPreview({});
+      setGuides([]);
+      setMarquee(null);
+      setCreateDraft(null);
       setIsPanning(false);
-      setConflict("画板已被其他人更新，当前操作已取消。请载入最新后重试。");
+      pushToast("error", "画板已被更新，当前操作已取消", "载入最新", () => void load());
     }
-    syncFromState({ items: next.state.items, revision: next.revision });
+    const own = next.revision === ownRevisionRef.current;
+    syncFromState(next.state);
     refreshHistory();
+    if (!own && next.touched?.length && next.actor) {
+      pulse(next.touched, next.actor);
+      if (next.actor === "ai") pushToast("ai", `AI 更新了 ${next.touched.length} 个对象`);
+    }
   }
 
   async function load() {
@@ -159,14 +298,15 @@ export function useBoard() {
       const [state, entries] = await Promise.all([fetchBoard(), fetchHistory()]);
       syncFromState(state);
       setHistory(entries);
-      setError(null);
+      setLoading(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "加载画板失败");
+      setLoading(false);
+      pushToast("error", cause instanceof Error ? cause.message : "加载画板失败");
     }
   }
 
   useEffect(() => {
-    load().catch(() => undefined);
+    void load();
     let disposed = false;
     let socket: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -175,12 +315,13 @@ export function useBoard() {
     const connect = () => {
       if (disposed) return;
       socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?board=${BOARD_ID}`);
+      socket.onopen = () => setConnection("online");
       socket.onmessage = (event) => {
         if (typeof event.data !== "string") return;
         try {
-          const next = JSON.parse(event.data) as { revision?: number; state?: BoardState };
+          const next = JSON.parse(event.data) as { revision?: number; state?: BoardState; touched?: string[]; actor?: "human" | "ai" };
           if (typeof next.revision === "number" && next.state) {
-            applyRemoteState({ revision: next.revision, state: next.state });
+            applyRemoteState({ revision: next.revision, state: next.state, touched: next.touched, actor: next.actor });
             retryDelay = 500;
           }
         } catch {
@@ -189,8 +330,9 @@ export function useBoard() {
       };
       socket.onclose = () => {
         if (disposed) return;
+        setConnection("reconnecting");
         retryTimer = setTimeout(() => {
-          void load().catch(() => undefined);
+          void load();
           connect();
         }, retryDelay);
         retryDelay = Math.min(retryDelay * 2, 5000);
@@ -201,8 +343,10 @@ export function useBoard() {
     return () => {
       disposed = true;
       if (retryTimer) clearTimeout(retryTimer);
+      for (const timer of pulseTimersRef.current) clearTimeout(timer);
       socket?.close();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -210,15 +354,21 @@ export function useBoard() {
     if (!svg) return;
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
-      const rect = svg.getBoundingClientRect();
-      const px = event.clientX - rect.left;
-      const py = event.clientY - rect.top;
-      const factor = event.deltaY > 0 ? 0.9 : 1.1;
-      setViewport((current) => {
-        const scale = clamp(current.scale * factor, 0.35, 2.5);
-        const ratio = scale / current.scale;
-        return { scale, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio };
-      });
+      if (event.ctrlKey || event.metaKey) {
+        const rect = svg.getBoundingClientRect();
+        const px = event.clientX - rect.left;
+        const py = event.clientY - rect.top;
+        const factor = event.deltaY > 0 ? 0.9 : 1.1;
+        setViewport((current) => {
+          const scale = clamp(current.scale * factor, 0.2, 4);
+          const ratio = scale / current.scale;
+          return { scale, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio };
+        });
+        return;
+      }
+      const dx = event.shiftKey && event.deltaX === 0 ? event.deltaY : event.deltaX;
+      const dy = event.shiftKey && event.deltaX === 0 ? 0 : event.deltaY;
+      setViewport((current) => ({ ...current, x: current.x - dx, y: current.y - dy }));
     };
     svg.addEventListener("wheel", handleWheel, { passive: false });
     return () => svg.removeEventListener("wheel", handleWheel);
@@ -232,22 +382,23 @@ export function useBoard() {
     const before = itemsRef.current;
     try {
       const state = await sendCommands(commands, revisionRef.current);
+      ownRevisionRef.current = state.revision;
       const inverse = inverseCommands(before, state.items);
       if (options.record !== false && inverse.length) {
         undoRef.current.push({ commands, inverse, label });
+        if (undoRef.current.length > 100) undoRef.current.shift();
         redoRef.current = [];
         updateUndoState();
       }
       syncFromState(state);
-      setError(null);
       refreshHistory();
       return state;
     } catch (cause) {
       const code = (cause as Error & { code?: string }).code;
       if (code === "REVISION_CONFLICT") {
-        setConflict("画板已被其他人更新，当前操作没有保存。");
+        pushToast("error", "画板已被其他人更新，这次操作没有保存", "载入最新", () => void load());
       } else {
-        setError(cause instanceof Error ? cause.message : "写入失败");
+        pushToast("error", cause instanceof Error ? cause.message : "写入失败");
       }
       return null;
     }
@@ -264,6 +415,8 @@ export function useBoard() {
     if (state) {
       redoRef.current.push(action);
       updateUndoState();
+    } else {
+      undoRef.current.push(action);
     }
   }
 
@@ -274,95 +427,163 @@ export function useBoard() {
     if (state) {
       undoRef.current.push(action);
       updateUndoState();
+    } else {
+      redoRef.current.push(action);
     }
+  }
+
+  function startEdit(id: string) {
+    const item = itemsRef.current[id];
+    if (!item || item.locked) return;
+    setEditing({ id, value: item.type === "line" ? item.relation ?? item.text : item.text });
+  }
+
+  async function commitEdit() {
+    const current = editingRef.current;
+    if (!current) return;
+    setEditing(null);
+    const item = itemsRef.current[current.id];
+    if (!item) return;
+    const previous = item.type === "line" ? item.relation ?? item.text : item.text;
+    if (current.value === previous) return;
+    const patch = item.type === "line" ? { text: current.value, relation: current.value } : { text: current.value };
+    await send({ type: "item.update", actor: "human", id: current.id, patch });
+  }
+
+  function cancelEdit() {
+    setEditing(null);
+  }
+
+  function setEditingValue(value: string) {
+    const current = editingRef.current;
+    if (current) setEditing({ ...current, value });
   }
 
   async function updateText(id: string, text: string) {
     await send({ type: "item.update", actor: "human", id, patch: { text } });
   }
 
-  async function deleteSelected() {
-    if (!selected.length) return;
-    await send({ type: "item.remove", actor: "human", ids: selected });
-    setSelected([]);
+  function unlockedSelected(): string[] {
+    return selectedRef.current.filter((id) => itemsRef.current[id] && !itemsRef.current[id].locked);
   }
 
-  async function nudge(dx: number, dy: number) {
-    const ids = selectedRef.current;
+  async function deleteSelected() {
+    const ids = unlockedSelected();
+    const skipped = selectedRef.current.length - ids.length;
+    if (!ids.length) {
+      if (skipped) pushToast("info", "锁定的对象不能删除，先解锁");
+      return;
+    }
+    await send({ type: "item.remove", actor: "human", ids });
+    setSelected([]);
+    if (skipped) pushToast("info", `已删除 ${ids.length} 个对象，跳过 ${skipped} 个锁定对象`);
+  }
+
+  async function duplicateSelected() {
+    const source = selectedRef.current.map((id) => itemsRef.current[id]).filter(Boolean);
+    if (!source.length) return;
+    const clones = duplicateItems(source);
+    const state = await commit(clones.map((item) => ({ type: "item.add" as const, actor: "human" as const, item })), "复制对象");
+    if (state) setSelected(clones.map((item) => item.id!));
+  }
+
+  function copySelected() {
+    const source = selectedRef.current.map((id) => itemsRef.current[id]).filter(Boolean);
+    if (!source.length) return;
+    clipboardRef.current = source.map((item) => ({ ...item }));
+    pasteCountRef.current = 0;
+    setCanPaste(true);
+    pushToast("info", `已复制 ${source.length} 个对象`);
+  }
+
+  async function paste() {
+    if (!clipboardRef.current.length) return;
+    pasteCountRef.current += 1;
+    const clones = duplicateItems(clipboardRef.current, 24 * pasteCountRef.current);
+    const state = await commit(clones.map((item) => ({ type: "item.add" as const, actor: "human" as const, item })), "粘贴");
+    if (state) setSelected(clones.map((item) => item.id!));
+  }
+
+  function selectAll() {
+    setSelected(Object.keys(itemsRef.current));
+  }
+
+  async function nudge(dx: number, dy: number, big: boolean) {
+    const ids = unlockedSelected();
     if (!ids.length) return;
-    const step = snapEnabled ? GRID_SIZE : 1;
+    const step = (snapRef.current ? GRID_SIZE : 1) * (big ? 5 : 1);
     const commands: BoardCommand[] = ids.flatMap((id) => {
       const item = itemsRef.current[id];
       if (!item) return [];
-      return [{
-        type: "item.update" as const,
-        actor: "human" as const,
-        id,
-        patch: { x: item.x + dx * step, y: item.y + dy * step },
-      }];
+      return [{ type: "item.update" as const, actor: "human" as const, id, patch: { x: item.x + dx * step, y: item.y + dy * step } }];
     });
     if (commands.length) await commit(commands, "微移对象");
   }
 
-  undoFnRef.current = () => { void undo(); };
-  redoFnRef.current = () => { void redo(); };
-  deleteSelectedFnRef.current = () => { void deleteSelected(); };
+  async function updateSelected(patch: Partial<Pick<BoardItem, "fontSize" | "kind">>) {
+    const ids = unlockedSelected();
+    if (!ids.length) return;
+    await commit(ids.map((id) => ({ type: "item.update" as const, actor: "human" as const, id, patch })), "修改属性");
+  }
 
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.tagName === "SELECT" ||
-        target?.isContentEditable
-      ) return;
+  async function setItemGeometry(id: string, patch: { x?: number; y?: number; w?: number; h?: number }) {
+    await send({ type: "item.update", actor: "human", id, patch });
+  }
 
-      const mod = event.metaKey || event.ctrlKey;
-      if (mod && event.key.toLowerCase() === "z") {
-        event.preventDefault();
-        if (event.shiftKey) redoFnRef.current();
-        else undoFnRef.current();
-        return;
-      }
-      if (mod && event.key.toLowerCase() === "y") {
-        event.preventDefault();
-        redoFnRef.current();
-        return;
-      }
-      if (event.key === "Delete" || event.key === "Backspace") {
-        event.preventDefault();
-        deleteSelectedFnRef.current();
-        return;
-      }
-      if (event.key === "Escape") {
-        setSelected([]);
-        setConnectFrom(null);
-        setConnectDraft(null);
-        setMarquee(null);
-        return;
-      }
-      if (event.key === "ArrowLeft") { event.preventDefault(); void nudge(-1, 0); }
-      if (event.key === "ArrowRight") { event.preventDefault(); void nudge(1, 0); }
-      if (event.key === "ArrowUp") { event.preventDefault(); void nudge(0, -1); }
-      if (event.key === "ArrowDown") { event.preventDefault(); void nudge(0, 1); }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, []);
+  async function toggleLock() {
+    const ids = selectedRef.current.filter((id) => itemsRef.current[id]);
+    if (!ids.length) return;
+    const allLocked = ids.every((id) => itemsRef.current[id].locked);
+    await commit(ids.map((id) => ({ type: "item.update" as const, actor: "human" as const, id, patch: { locked: !allLocked } })), allLocked ? "解锁" : "锁定");
+  }
+
+  async function reorder(action: ZAction) {
+    const ids = selectedRef.current;
+    if (!ids.length) return;
+    const patches = zOrderPatches(Object.values(itemsRef.current), ids, action);
+    if (!patches.length) return;
+    await commit(patches.map(({ id, patch }) => ({ type: "item.update" as const, actor: "human" as const, id, patch })), "调整图层");
+  }
+
+  async function align(mode: AlignMode) {
+    const source = unlockedSelected().map((id) => itemsRef.current[id]);
+    const patches = alignPatches(source, mode);
+    if (!patches.length) return;
+    await commit(patches.map(({ id, patch }) => ({ type: "item.update" as const, actor: "human" as const, id, patch })), "对齐");
+  }
+
+  async function distribute(axis: "h" | "v") {
+    const source = unlockedSelected().map((id) => itemsRef.current[id]);
+    const patches = distributePatches(source, axis).filter(({ patch }) => patch.x !== undefined || patch.y !== undefined);
+    if (!patches.length) return;
+    await commit(patches.map(({ id, patch }) => ({ type: "item.update" as const, actor: "human" as const, id, patch })), "分布");
+  }
+
+  function focusItem(id: string) {
+    const item = itemsRef.current[id];
+    const svg = svgRef.current;
+    if (!item || !svg) return;
+    const box = boundsOf(item);
+    setSelected([id]);
+    setViewport((current) => ({
+      ...current,
+      x: svg.clientWidth / 2 - (box.x + box.w / 2) * current.scale,
+      y: svg.clientHeight / 2 - (box.y + box.h / 2) * current.scale,
+    }));
+  }
 
   async function runAiPrompt(prompt: string) {
     const value = prompt.trim();
     if (!value) return;
     if (value.includes("整理")) {
-      const nodes = Object.values(itemsRef.current).filter((item) => item.kind);
+      const nodes = Object.values(itemsRef.current).filter((item) => item.kind && !item.locked);
       const commands: BoardCommand[] = nodes.map((item, index) => ({
         type: "item.update",
         actor: "ai",
         id: item.id,
         patch: { x: snap(80 + (index % 3) * 260), y: snap(100 + Math.floor(index / 3) * 150) },
       }));
-      await commit(commands, "AI 整理布局", { record: false });
+      if (commands.length) await commit(commands, "AI 整理布局", { record: false });
       return;
     }
     if (value.includes("风险")) {
@@ -371,8 +592,8 @@ export function useBoard() {
           type: "item.add",
           actor: "ai",
           item: {
-            type: "rect", kind: "risk", x: snap(120), y: snap(120), w: 180, h: 80,
-            text: value.replace(/.*风险[:：]?\s*/, "") || "风险", color: NODE_KINDS.risk.color,
+            type: "rect", kind: "risk", x: snap(120), y: snap(120), w: 200, h: 96,
+            text: value.replace(/.*风险[:：]?\s*/, "") || "风险", color: "#fecaca",
           },
         }],
         "AI 新增风险",
@@ -380,30 +601,117 @@ export function useBoard() {
       );
       return;
     }
+    if (value.includes("示例") || value.toLowerCase().includes("demo")) {
+      await createDemo();
+      return;
+    }
     await commit(
-      [{
-        type: "item.add",
-        actor: "ai",
-        item: { type: "note", x: snap(120), y: snap(120), w: 220, h: 100, text: value, color: "#fde68a" },
-      }],
+      [{ type: "item.add", actor: "ai", item: { type: "note", x: snap(120), y: snap(120), w: 180, h: 140, text: value, color: "#fde68a" } }],
       "AI 添加便签",
       { record: false },
     );
   }
 
-  function focusItem(id: string) {
-    const item = itemsRef.current[id];
-    const svg = svgRef.current;
-    if (!item || !svg) return;
-    setSelected([id]);
-    setViewport((current) => ({
-      ...current,
-      x: svg.clientWidth / 2 - (item.x + item.w / 2) * current.scale,
-      y: svg.clientHeight / 2 - (item.y + item.h / 2) * current.scale,
-    }));
+  async function createDemo() {
+    const state = await commit(
+      [{
+        type: "diagram",
+        actor: "ai",
+        diagram: {
+          layout: "architecture",
+          origin: { x: 120, y: 120 },
+          nodes: [
+            { id: "idea", label: "本地优先画板", kind: "idea" },
+            { id: "server", label: "服务器权威状态", kind: "decision", shape: "decision" },
+            { id: "human", label: "人：画布编辑", kind: "task" },
+            { id: "ai", label: "AI：MCP 命令", kind: "task" },
+            { id: "risk", label: " revision 冲突", kind: "risk" },
+          ],
+          edges: [
+            { from: "human", to: "server", relation: "调用" },
+            { from: "ai", to: "server", relation: "调用" },
+            { from: "server", to: "idea", relation: "属于" },
+            { from: "server", to: "risk", relation: "导致" },
+          ],
+        },
+      }],
+      "生成示例图",
+      { record: false },
+    );
+    if (state) zoomToFit();
   }
 
-  function boardPoint(event: ReactPointerEvent) {
+  function exportJson() {
+    const state: BoardState = {
+      id: BOARD_ID,
+      name: boardNameRef.current,
+      revision: revisionRef.current,
+      items: itemsRef.current,
+      updatedAt: Date.now(),
+    };
+    downloadBlob(new Blob([JSON.stringify({ schemaVersion: 1, state }, null, 2)], { type: "application/json" }), `${boardNameRef.current || BOARD_ID}.doodle.json`);
+  }
+
+  async function importJson(file: File) {
+    try {
+      const parsed = JSON.parse(await file.text()) as { state?: { items?: Record<string, BoardItem> }; items?: Record<string, BoardItem> };
+      const items = parsed.state?.items ?? parsed.items;
+      if (!items || typeof items !== "object" || !Object.keys(items).length) {
+        pushToast("error", "文件里没有可导入的对象");
+        return;
+      }
+      const name = file.name.replace(/\.(doodle\.)?json$/i, "");
+      pushToast("info", "正在导入为新画板…");
+      const id = await importAsNewBoard(name, Object.values(items));
+      switchBoard(id);
+    } catch (cause) {
+      pushToast("error", cause instanceof Error ? cause.message : "导入失败");
+    }
+  }
+
+  async function loadBoards() {
+    try {
+      setBoards(await fetchBoards());
+    } catch {
+      setBoards(null);
+      pushToast("error", "无法加载画板列表");
+    }
+  }
+
+  async function newBoard(name?: string) {
+    try {
+      const created = await createBoard(name);
+      switchBoard(created.id);
+    } catch (cause) {
+      pushToast("error", cause instanceof Error ? cause.message : "创建画板失败");
+    }
+  }
+
+  async function renameCurrent(name: string) {
+    try {
+      const meta = await renameBoard(name);
+      setBoardName(meta.name);
+      pushToast("info", "画板已重命名");
+    } catch (cause) {
+      pushToast("error", cause instanceof Error ? cause.message : "重命名失败");
+    }
+  }
+
+  async function deleteCurrent() {
+    try {
+      await deleteBoard();
+      const remaining = (await fetchBoards()).filter((meta) => meta.id !== BOARD_ID);
+      if (remaining.length) switchBoard(remaining[0].id);
+      else {
+        const created = await createBoard("默认画板");
+        switchBoard(created.id);
+      }
+    } catch (cause) {
+      pushToast("error", cause instanceof Error ? cause.message : "删除画板失败");
+    }
+  }
+
+  function boardPoint(event: ReactMouseEvent): Point {
     const rect = svgRef.current!.getBoundingClientRect();
     return {
       x: (event.clientX - rect.left - viewport.x) / viewport.scale,
@@ -411,7 +719,7 @@ export function useBoard() {
     };
   }
 
-  function screenPoint(event: ReactPointerEvent) {
+  function screenPoint(event: ReactPointerEvent): Point {
     const rect = svgRef.current!.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
@@ -423,43 +731,31 @@ export function useBoard() {
     setIsPanning(true);
   }
 
+  function startCreate(event: ReactPointerEvent, shapeTool: ShapeTool) {
+    capturePointer(event);
+    const point = boardPoint(event);
+    dragRef.current = { mode: "create", start: point, current: point, tool: shapeTool };
+    setCreateDraft(normalizeRect(point, point));
+  }
+
   function onBackgroundDown(event: ReactPointerEvent) {
+    if (event.button === 2) return;
     event.preventDefault();
-    if (event.button === 1) {
+    setContextMenu(null);
+    if (event.button === 1 || spaceRef.current || tool === "hand") {
       startPan(event);
       return;
     }
     const point = boardPoint(event);
-    if (tool === "hand") {
-      startPan(event);
+    if (SHAPE_TOOLS.includes(tool as ShapeTool)) {
+      startCreate(event, tool as ShapeTool);
       return;
     }
-    if (tool === "node") {
-      const kind = NODE_KINDS[nodeKind];
-      void send({
-        type: "item.add",
-        actor: "human",
-        item: {
-          type: shapeType,
-          x: snap(point.x),
-          y: snap(point.y),
-          w: shapeType === "actor" ? 100 : 200,
-          h: shapeType === "actor" ? 120 : 96,
-          text: SHAPE_LABELS[shapeType],
-          color: kind.color,
-          kind: nodeKind,
-        },
-      });
-      return;
-    }
-    if (tool === "stroke") {
+    if (tool === "pen") {
       capturePointer(event);
       dragRef.current = { mode: "stroke", points: [point] };
       setPreview({
-        temp: {
-          id: "temp", type: "stroke", x: 0, y: 0, w: 0, h: 0,
-          text: "", color: "#64748b", author: "human", createdAt: 0, updatedAt: 0, points: [point],
-        },
+        temp: { id: "temp", type: "stroke", x: 0, y: 0, w: 0, h: 0, text: "", color: inkRef.current, author: "human", createdAt: 0, updatedAt: 0, points: [point] },
       });
       return;
     }
@@ -468,96 +764,80 @@ export function useBoard() {
       dragRef.current = { mode: "marquee", start: point, current: point };
       setMarquee(normalizeRect(point, point));
       setSelected([]);
-      setConnectFrom(null);
       return;
     }
     setSelected([]);
-    setConnectFrom(null);
   }
 
   function onPortDown(event: ReactPointerEvent, item: BoardItem, portId: string) {
     event.stopPropagation();
     event.preventDefault();
     capturePointer(event);
-    const side = (["top", "right", "bottom", "left"] as const).includes(portId as "top")
-      ? (portId as "top" | "right" | "bottom" | "left")
-      : getPorts(item).find((candidate) => candidate.id === portId)?.side;
-    const start = side
-      ? selectionPortPoint(item, { id: portId, side, offset: 0.5 })
+    const port = getPorts(item).find((candidate) => candidate.id === portId);
+    const start = port
+      ? selectionPortPoint(item, port)
       : { x: item.x + item.w, y: item.y + item.h / 2 };
     setConnectDraft({ fromId: item.id, fromPortId: portId, start, current: start, hit: null });
   }
 
   function onItemDown(event: ReactPointerEvent, item: BoardItem) {
+    if (event.button === 2) return;
     event.stopPropagation();
     event.preventDefault();
-    capturePointer(event);
-    if (event.button === 1) {
+    setContextMenu(null);
+    if (event.button === 1 || spaceRef.current || tool === "hand") {
       startPan(event);
       return;
     }
     if (tool === "erase") {
-      void send({ type: "item.remove", actor: "human", ids: [item.id] });
+      if (!item.locked) void send({ type: "item.remove", actor: "human", ids: [item.id] });
       return;
     }
-    if (tool === "connect") {
-      if (!connectFrom) {
-        setConnectFrom(item.id);
-        setSelected([item.id]);
-        return;
-      }
-      const from = itemsRef.current[connectFrom];
-      if (from && from.id !== item.id) {
-        const start = portPoint(from, "right") ?? { x: from.x + from.w, y: from.y + from.h / 2 };
-        const end = portPoint(item, "left") ?? { x: item.x, y: item.y + item.h / 2 };
-        const route = routeEdge(start, end, "orthogonal");
-        void send({
-          type: "item.add",
-          actor: "human",
-          item: {
-            type: "line",
-            x: start.x,
-            y: start.y,
-            w: end.x - start.x,
-            h: end.y - start.y,
-            text: "关联",
-            color: "#64748b",
-            relation: "关联",
-            startItemId: from.id,
-            endItemId: item.id,
-            fromPortId: "right",
-            toPortId: "left",
-            route,
-            routeMode: "orthogonal",
-          },
-        });
-      }
-      setConnectFrom(null);
+    if (tool === "connector") {
+      const port = getPorts(item)[0] ?? { id: "right", side: "right" as const, offset: 0.5 };
+      const start = portPoint(item, port.id) ?? { x: item.x + item.w, y: item.y + item.h / 2 };
+      capturePointer(event);
+      setConnectDraft({ fromId: item.id, fromPortId: port.id, start, current: start, hit: null });
+      return;
+    }
+    if (SHAPE_TOOLS.includes(tool as ShapeTool)) {
+      startCreate(event, tool as ShapeTool);
+      return;
+    }
+    if (tool === "pen") {
+      const point = boardPoint(event);
+      capturePointer(event);
+      dragRef.current = { mode: "stroke", points: [point] };
       return;
     }
     if (tool !== "select") return;
     const ids = event.shiftKey
       ? selected.includes(item.id) ? selected.filter((id) => id !== item.id) : [...selected, item.id]
-      : [item.id];
+      : selected.includes(item.id) ? selected : [item.id];
     setSelected(ids);
+    if (item.locked) return;
+    const movable = ids.filter((id) => !itemsRef.current[id]?.locked);
+    if (!movable.length) return;
+    capturePointer(event);
     dragRef.current = {
       mode: "move",
       start: boardPoint(event),
-      origins: ids.map((id) => [id, { x: itemsRef.current[id].x, y: itemsRef.current[id].y }] as [string, { x: number; y: number }]),
+      origins: movable.map((id) => [id, { x: itemsRef.current[id].x, y: itemsRef.current[id].y }] as [string, Point]),
     };
   }
 
-  function onResizeDown(event: ReactPointerEvent, item: BoardItem) {
+  function onResizeDown(event: ReactPointerEvent, item: BoardItem, handle: HandleId) {
     event.stopPropagation();
+    event.preventDefault();
     capturePointer(event);
-    dragRef.current = { mode: "resize", start: boardPoint(event), id: item.id, origin: item };
+    dragRef.current = { mode: "resize", start: boardPoint(event), id: item.id, origin: item, handle };
   }
 
   function onMove(event: ReactPointerEvent) {
     const connect = connectDraftRef.current;
     if (connect) {
       const point = boardPoint(event);
-      const hit = findNearestPort(itemsRef.current, point, 20, connect.fromId);
+      const hit = findNearestPort(itemsRef.current, point, 24 / viewport.scale, connect.fromId);
       setConnectDraft({
         ...connect,
         current: hit?.point ?? point,
@@ -582,37 +862,46 @@ export function useBoard() {
       setMarquee(normalizeRect(drag.start, point));
       return;
     }
+    if (drag.mode === "create") {
+      drag.current = point;
+      setCreateDraft(normalizeRect(drag.start, point));
+      return;
+    }
     if (drag.mode === "stroke") {
+      const last = drag.points[drag.points.length - 1];
+      if (Math.hypot(point.x - last.x, point.y - last.y) < 2 / viewport.scale) return;
       drag.points.push(point);
       setPreview({
-        temp: {
-          id: "temp", type: "stroke", x: 0, y: 0, w: 0, h: 0,
-          text: "", color: "#64748b", author: "human", createdAt: 0, updatedAt: 0, points: [...drag.points],
-        },
+        temp: { id: "temp", type: "stroke", x: 0, y: 0, w: 0, h: 0, text: "", color: inkRef.current, author: "human", createdAt: 0, updatedAt: 0, points: [...drag.points] },
       });
       return;
     }
     if (drag.mode === "move") {
       const dx = point.x - drag.start.x;
       const dy = point.y - drag.start.y;
-      const next: Record<string, BoardItem> = {};
+      const moving: BoardItem[] = [];
       for (const [id, origin] of drag.origins) {
-        next[id] = {
-          ...itemsRef.current[id],
-          x: snap(origin.x + dx, snapEnabled),
-          y: snap(origin.y + dy, snapEnabled),
-        };
+        const item = itemsRef.current[id];
+        if (!item) continue;
+        moving.push({ ...item, x: snap(origin.x + dx, snapRef.current), y: snap(origin.y + dy, snapRef.current) });
       }
+      const movingIds = new Set(moving.map((item) => item.id));
+      const statics = Object.values(itemsRef.current).filter((item) => !movingIds.has(item.id));
+      const alignment = computeAlignment(moving, statics, 6 / viewport.scale);
+      const next: Record<string, BoardItem> = {};
+      for (const item of moving) {
+        next[item.id] = { ...item, x: item.x + alignment.dx, y: item.y + alignment.dy };
+      }
+      setGuides(alignment.guides);
       setPreview(next);
       return;
     }
     if (drag.mode === "resize") {
+      const resized = resizeWithHandle(drag.origin, drag.handle, point.x - drag.start.x, point.y - drag.start.y);
       setPreview({
-        [drag.id]: resizeItem(
-          drag.origin,
-          snap(drag.origin.w + point.x - drag.start.x, snapEnabled),
-          snap(drag.origin.h + point.y - drag.start.y, snapEnabled),
-        ),
+        [drag.id]: snapRef.current
+          ? { ...resized, x: snap(resized.x), y: snap(resized.y), w: snap(resized.w), h: snap(resized.h) }
+          : resized,
       });
     }
   }
@@ -634,7 +923,7 @@ export function useBoard() {
             w: connect.hit.point.x - connect.start.x,
             h: connect.hit.point.y - connect.start.y,
             text: "关联",
-            color: "#64748b",
+            color: inkRef.current,
             relation: "关联",
             startItemId: connect.fromId,
             endItemId: connect.hit.itemId,
@@ -650,6 +939,7 @@ export function useBoard() {
     const drag = dragRef.current;
     dragRef.current = null;
     setIsPanning(false);
+    setGuides([]);
     if (!drag) return;
     const currentPreview = previewRef.current;
     if (drag.mode === "marquee") {
@@ -660,6 +950,35 @@ export function useBoard() {
       setSelected(ids);
       setMarquee(null);
       setPreview({});
+      return;
+    }
+    if (drag.mode === "create") {
+      setCreateDraft(null);
+      const rect = normalizeRect(drag.start, drag.current);
+      const size = DEFAULT_SIZE[drag.tool];
+      const tiny = rect.w < 8 && rect.h < 8;
+      const box = tiny
+        ? { x: snap(drag.start.x - size.w / 2), y: snap(drag.start.y - size.h / 2), w: size.w, h: size.h }
+        : { x: snap(rect.x), y: snap(rect.y), w: Math.max(40, snap(rect.w)), h: Math.max(40, snap(rect.h)) };
+      const id = createId(TOOL_ITEM_TYPE[drag.tool]);
+      const isText = drag.tool === "text";
+      const state = await commit([{
+        type: "item.add",
+        actor: "human",
+        item: {
+          id,
+          type: TOOL_ITEM_TYPE[drag.tool],
+          ...box,
+          text: "",
+          color: isText ? inkRef.current : colorRef.current,
+          ...(isText ? { fontSize: 20 } : {}),
+        },
+      }], "创建对象");
+      setTool("select");
+      if (state) {
+        setSelected([id]);
+        if (drag.tool === "note" || drag.tool === "text") startEdit(id);
+      }
       return;
     }
 
@@ -677,7 +996,7 @@ export function useBoard() {
       } else if (drag.mode === "resize") {
         const item = currentPreview[drag.id];
         if (item && JSON.stringify(item) !== JSON.stringify(drag.origin)) {
-          await send({ type: "item.update", actor: "human", id: drag.id, patch: { w: item.w, h: item.h, points: item.points } });
+          await send({ type: "item.update", actor: "human", id: drag.id, patch: { x: item.x, y: item.y, w: item.w, h: item.h, points: item.points } });
         }
       } else if (drag.mode === "stroke") {
         const stroke = currentPreview.temp;
@@ -685,7 +1004,7 @@ export function useBoard() {
           await commit([{
             type: "item.add",
             actor: "human",
-            item: { type: "stroke", x: 0, y: 0, w: 1, h: 1, text: "", color: "#64748b", points: stroke.points },
+            item: { type: "stroke", x: 0, y: 0, w: 1, h: 1, text: "", color: inkRef.current, points: stroke.points },
           }], "手绘");
         }
       }
@@ -694,16 +1013,109 @@ export function useBoard() {
     }
   }
 
+  function onDoubleClick(event: ReactMouseEvent, item: BoardItem | null) {
+    event.preventDefault();
+    if (item) {
+      startEdit(item.id);
+      return;
+    }
+    if (tool !== "select") return;
+    const point = boardPoint(event);
+    const id = createId("note");
+    void commit([{
+      type: "item.add",
+      actor: "human",
+      item: { id, type: "note", x: snap(point.x - 90), y: snap(point.y - 70), w: 180, h: 140, text: "", color: colorRef.current },
+    }], "创建便签").then((state) => {
+      if (state) {
+        setSelected([id]);
+        startEdit(id);
+      }
+    });
+  }
+
+  function onContextMenu(event: ReactMouseEvent, item: BoardItem | null) {
+    event.preventDefault();
+    let ids: string[] = [];
+    if (item) {
+      ids = selected.includes(item.id) ? selected : [item.id];
+      setSelected(ids);
+    }
+    setContextMenu({ x: event.clientX, y: event.clientY, ids });
+  }
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.tagName === "SELECT" || target?.isContentEditable) return;
+      if (event.code === "Space" && !event.repeat) {
+        spaceRef.current = true;
+        setSpaceHeld(true);
+        event.preventDefault();
+        return;
+      }
+      const mod = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (mod && key === "z") { event.preventDefault(); if (event.shiftKey) void redo(); else void undo(); return; }
+      if (mod && key === "y") { event.preventDefault(); void redo(); return; }
+      if (mod && key === "a") { event.preventDefault(); selectAll(); return; }
+      if (mod && key === "c") { event.preventDefault(); copySelected(); return; }
+      if (mod && key === "v") { event.preventDefault(); void paste(); return; }
+      if (mod && key === "d") { event.preventDefault(); void duplicateSelected(); return; }
+      if (mod && key === "s") { event.preventDefault(); exportJson(); return; }
+      if (mod) return;
+      if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); void deleteSelected(); return; }
+      if (event.key === "Escape") {
+        setContextMenu(null);
+        setShowHelp(false);
+        setSelected([]);
+        setConnectDraft(null);
+        setMarquee(null);
+        setCreateDraft(null);
+        dragRef.current = null;
+        return;
+      }
+      if (event.key === "ArrowLeft") { event.preventDefault(); void nudge(-1, 0, event.shiftKey); return; }
+      if (event.key === "ArrowRight") { event.preventDefault(); void nudge(1, 0, event.shiftKey); return; }
+      if (event.key === "ArrowUp") { event.preventDefault(); void nudge(0, -1, event.shiftKey); return; }
+      if (event.key === "ArrowDown") { event.preventDefault(); void nudge(0, 1, event.shiftKey); return; }
+      if (event.key === "+" || event.key === "=") { zoomBy(1.15); return; }
+      if (event.key === "-" || event.key === "_") { zoomBy(1 / 1.15); return; }
+      if (event.key === "0") { zoomToFit(); return; }
+      if (key === "g") { setSnapEnabledState((value) => !value); return; }
+      if (event.key === "?" || event.key === "F1") { event.preventDefault(); setShowHelp((value) => !value); return; }
+      if (TOOL_KEYS[key]) { setTool(TOOL_KEYS[key]); }
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.code === "Space") {
+        spaceRef.current = false;
+        setSpaceHeld(false);
+      }
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const display = Object.keys(preview).length ? { ...items, ...preview } : items;
+  const ordered = sortItems(display);
+
   return {
-    svgRef, items, preview, history, tool, setTool, nodeKind, setNodeKind, shapeType, setShapeType,
-    selected, setSelected, connectFrom, setConnectFrom, viewport, setViewport,
-    revision, isPanning, snapEnabled, setSnapEnabled, error, conflict, canUndo, canRedo,
-    connectDraft, onPortDown,
-    marquee, zoomToFit,
-    send, commit, undo, redo, updateText, deleteSelected, runAiPrompt, focusItem,
-    clearError: () => setError(null),
-    clearConflict: resolveConflict,
-    onBackgroundDown, onItemDown, onResizeDown, onMove, onUp,
+    svgRef, items, display, ordered, preview, history, tool, setTool,
+    selected, setSelected, viewport, setViewport, revision, boardName, connection,
+    isPanning, spaceHeld, snapEnabled, setSnapEnabled, color, setColor, ink, setInk,
+    editing, startEdit, commitEdit, cancelEdit, setEditingValue,
+    pulses, toasts, pushToast, dismissToast, contextMenu, setContextMenu, onContextMenu,
+    canUndo, canRedo, canPaste, boards, loadBoards, showHelp, setShowHelp, theme, setTheme, loading,
+    marquee, createDraft, guides, connectDraft, zoomToFit, zoomBy,
+    send, commit, undo, redo, updateText, deleteSelected, duplicateSelected, copySelected, paste,
+    selectAll, nudge, updateSelected, setItemGeometry, toggleLock, reorder, align, distribute,
+    runAiPrompt, createDemo, exportJson, importJson, newBoard, renameCurrent, deleteCurrent, focusItem,
+    onBackgroundDown, onItemDown, onResizeDown, onPortDown, onMove, onUp, onDoubleClick,
   };
 }
 

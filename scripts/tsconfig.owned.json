@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../packages/server/**/*.ts",
+    "../packages/core/**/*.ts",
+    "../packages/contracts/**/*.ts",
+    "../packages/mcp/**/*.ts",
+    "../packages/cli/**/*.ts"
+  ],
+  "exclude": ["../packages/client", "../packages/crdt", "../node_modules", "../packages/*/node_modules", "../packages/*/dist"]
+}

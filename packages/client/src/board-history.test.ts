@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BoardItem } from "@doodle/contracts";
-import { humanHandoff, inverseCommands } from "./board-history.js";
+import { duplicateItems, humanHandoff, inverseCommands } from "./board-history.js";
 
 const item = (id: string, x = 0): BoardItem => ({
   id,
@@ -40,5 +40,34 @@ describe("board history helpers", () => {
       commands: [{ type: "item.update", actor: "human", id: "a", patch: { x: 40, y: 60 } }],
     }]);
     expect(changes[0].text).toBe("移动了位置");
+  });
+
+  it("duplicates items with fresh ids and remaps connector endpoints", () => {
+    const a = item("a");
+    const b = item("b", 200);
+    const line: BoardItem = {
+      id: "l", type: "line", x: 100, y: 30, w: 100, h: 0, text: "关联", color: "#000",
+      author: "human", createdAt: 1, updatedAt: 1, startItemId: "a", endItemId: "b",
+    };
+    const clones = duplicateItems([a, b, line]);
+    expect(clones).toHaveLength(3);
+    const ids = new Set(clones.map((clone) => clone.id));
+    expect(ids.has("a")).toBe(false);
+    const clonedLine = clones.find((clone) => clone.type === "line")!;
+    expect(ids.has(clonedLine.startItemId!)).toBe(true);
+    expect(ids.has(clonedLine.endItemId!)).toBe(true);
+    expect(clones[0].x).toBe(24);
+  });
+
+  it("keeps endpoint references when only one end is duplicated", () => {
+    const a = item("a");
+    const line: BoardItem = {
+      id: "l", type: "line", x: 100, y: 30, w: 100, h: 0, text: "关联", color: "#000",
+      author: "human", createdAt: 1, updatedAt: 1, startItemId: "a", endItemId: "outside",
+    };
+    const clones = duplicateItems([a, line]);
+    const clonedLine = clones.find((clone) => clone.type === "line")!;
+    expect(clonedLine.endItemId).toBe("outside");
+    expect(clonedLine.startItemId).not.toBe("a");
   });
 });

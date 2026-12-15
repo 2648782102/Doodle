@@ -1,21 +1,70 @@
 import type { FastifyInstance } from "fastify";
 import { parseCommands, parseExpectedRevision } from "@doodle/contracts";
-import type { BoardCommand } from "@doodle/contracts";
+import type { Actor, BoardCommand, RepairError } from "@doodle/contracts";
 import { BoardService } from "../services/board-service.js";
-import { renderBoardPng } from "../render.js";
+import { boardToSvg, renderBoardPng } from "../render.js";
 import { invalidBoardIdError, isValidBoardId } from "../board-id.js";
 
 export interface Broadcaster {
-  broadcast(id: string, state: { revision: number; state: unknown }): void;
+  broadcast(id: string, message: { revision: number; state: unknown; touched?: string[]; actor?: Actor }): void;
+}
+
+function invalidBoardNameError(): RepairError {
+  return {
+    code: "INVALID_BOARD_NAME",
+    path: "name",
+    expected: "1-60 characters",
+    fix: "send a non-empty name of at most 60 characters, e.g. {\"name\":\"Sprint 12\"}",
+  };
+}
+
+function boardNotFoundError(): RepairError {
+  return {
+    code: "BOARD_NOT_FOUND",
+    path: "boardId",
+    expected: "an existing board id",
+    fix: "call GET /api/boards to list boards, or create one with POST /api/boards",
+  };
+}
+
+/** Returns the trimmed name, undefined when absent, or null when invalid. */
+function parseBoardName(body: unknown): string | undefined | null {
+  if (!body || typeof body !== "object" || !("name" in body)) return undefined;
+  const value = (body as { name: unknown }).name;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length < 1 || trimmed.length > 60) return null;
+  return trimmed;
 }
 
 export function registerBoardRoutes(app: FastifyInstance, service: BoardService, broadcaster: Broadcaster): void {
   app.get("/api/health", async () => ({ ok: true }));
 
-  app.post("/api/boards", async () => {
+  app.get("/api/boards", async () => service.list());
+
+  app.post("/api/boards", async (request, reply) => {
+    const name = parseBoardName(request.body);
+    if (name === null) return reply.code(400).send({ ERROR_JSON: invalidBoardNameError() });
     const id = `board_${Date.now().toString(36)}`;
-    await service.ensure(id);
-    return { id };
+    const state = await service.ensure(id, name);
+    return { id, name: state.name ?? id };
+  });
+
+  app.patch("/api/boards/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
+    const name = parseBoardName(request.body);
+    if (name === null || name === undefined) return reply.code(400).send({ ERROR_JSON: invalidBoardNameError() });
+    if (!(await service.exists(id))) return reply.code(404).send({ ERROR_JSON: boardNotFoundError() });
+    return service.rename(id, name);
+  });
+
+  app.delete("/api/boards/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
+    if (!(await service.exists(id))) return reply.code(404).send({ ERROR_JSON: boardNotFoundError() });
+    await service.remove(id);
+    return { ok: true };
   });
 
   app.get("/api/boards/:id", async (request, reply) => {
@@ -35,6 +84,13 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
     if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
     const state = await service.getState(id);
     return reply.type("image/png").send(renderBoardPng(state));
+  });
+
+  app.get("/api/boards/:id/svg", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
+    const state = await service.getState(id);
+    return reply.type("image/svg+xml").send(boardToSvg(state));
   });
 
   app.post("/api/boards/:id/commands", async (request, reply) => {
@@ -65,10 +121,16 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
       });
     }
 
-    const result = await service.apply(id, parsed.commands as BoardCommand[], expected.revision);
+    const commands = parsed.commands as BoardCommand[];
+    const result = await service.apply(id, commands, expected.revision);
     if (result.error) return reply.code(409).send({ ERROR_JSON: result.error });
 
-    broadcaster.broadcast(id, { revision: result.state.revision, state: result.state });
+    broadcaster.broadcast(id, {
+      revision: result.state.revision,
+      state: result.state,
+      touched: result.touched,
+      actor: commands[0]?.actor,
+    });
     return {
       ...result.state,
       diagnosis: result.diagnosis,

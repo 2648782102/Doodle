@@ -3,6 +3,7 @@ export type {
   BoardCommand,
   BoardItem,
   BoardItems,
+  BoardMeta,
   BoardState,
   BoardWarning,
   ConnectorSide,

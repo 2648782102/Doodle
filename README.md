@@ -1,6 +1,6 @@
 # Doodle
 
-本地优先、基于 Command 与服务器权威状态的人机协作画板。
+本地优先、基于 Command 与服务器权威状态的**人机协作画板**。人在画布上画，AI 通过 MCP 提交意图命令，双方共享同一块板；每一次远端改动都会以马克笔脉冲高亮提醒对方。
 
 ## 启动
 
@@ -13,29 +13,89 @@ pnpm dev
 
 画板地址：<http://127.0.0.1:8787?board=default>
 
-## 前端能力
+## 功能
 
-- 语义节点：想法、决策、任务、风险、问题
-- 语义连线：带关系标签的箭头
-- 绘制：手绘、选择、移动、缩放、多选与基础图形编辑
-- HANDOFF：查看人改了什么
-- Inspector：查看当前选中对象
+**画布**
+- 无限画布：滚轮平移、Ctrl+滚轮/捏合缩放（指向光标）、空格或中键拖拽平移
+- 工具：选择、平移、便签、方框、椭圆、判定（菱形）、文字、连线、手绘、橡皮
+- 拖拽画形状、双击编辑文字、双击空白新建便签
+- 框选、Shift 加选、8 向缩放手柄、拖动连接点拉出连线
+- 移动时自动对齐参考线（边缘/中线吸附）+ 网格吸附（G 开关）
+- 撤销/重做、复制/粘贴、副本、图层排序、锁定、对齐与等间距分布
+- 右键上下文菜单、完整快捷键（按 `?` 查看）、小地图导航
+- 语义节点：想法 / 决策 / 任务 / 风险 / 问题；UML 形状：类 / 接口 / 参与者 / 用例 / 组件 / 包
+- 明暗双主题（纸面 / 夜间桌面），画布始终保持纸面质感
 
-MCP 服务：
+**协作**
+- 服务器权威 revision + `expected_revision` 乐观锁，AI 不会覆盖人的新改动
+- HANDOFF：远端改动触发对象脉冲高亮 + 活动流（人/AI 分色）
+- WebSocket 实时同步，断线自动重连
+
+**画板管理**
+- 多画板：列表 / 新建 / 重命名 / 删除 / 切换
+- 导出 PNG / SVG / JSON 快照；导入 JSON 生成新画板
+- 空画板引导与一键示例图
+
+## MCP 服务
 
 ```bash
 pnpm mcp
 ```
 
+环境变量：`DOODLE_URL`（默认 `http://127.0.0.1:8787`）、`DOODLE_BOARD`（默认 `default`）。
+
+| 工具 | 说明 |
+| --- | --- |
+| `board_get` | 读画板：summary / structure / full 三档省 token；`since_revision` 拿人的 HANDOFF；`include_image` 附 PNG |
+| `board_apply` | 批量提交意图命令（`diagram` 自动布局，`item.add/update/remove` 精修），必须带 `expected_revision` |
+| `board_show` | 返回人查看/编辑的本地地址 |
+| `board_history` | 最近的意图命令历史 |
+| `board_list` | 列出所有画板 |
+| `board_create` | 新建画板 |
+| `board_rename` | 重命名当前画板 |
+
+失败统一返回可修复的 `ERROR_JSON {code, path, expected, fix}`。
+
+## CLI
+
+```bash
+node packages/cli/dist/main.js boards          # 列出画板
+node packages/cli/dist/main.js new "我的板"     # 新建
+node packages/cli/dist/main.js get default     # summary（--full 完整 JSON）
+node packages/cli/dist/main.js apply cmds.json # 提交命令批
+node packages/cli/dist/main.js png default out.png
+```
+
 ## 架构
 
-- `packages/core`：纯领域层，Command 与 reducer
-- `packages/server`：Fastify + WebSocket 同步服务
+- `packages/contracts`：领域类型 + zod 校验 + 可修复错误协议（单一事实来源）
+- `packages/core`：纯领域层——Command reducer、diagram 自动布局、ports/连线路由、diagnose、handoff
+- `packages/server`：Fastify + WebSocket；快照 JSON 落盘 + `events.jsonl` 审计日志（历史上限 500）；PNG/SVG 渲染
 - `packages/client`：React + SVG 画板
 - `packages/mcp`：MCP 工具入口
+- `packages/cli`：HTTP 客户端命令行
+- `packages/data`：画板持久化数据
+
+### REST API
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/health` | 健康检查 |
+| GET | `/api/boards` | 画板列表（BoardMeta[]） |
+| POST | `/api/boards` | 新建（可选 `{name}`） |
+| GET | `/api/boards/:id` | 画板状态 |
+| PATCH | `/api/boards/:id` | 重命名 |
+| DELETE | `/api/boards/:id` | 删除 |
+| GET | `/api/boards/:id/history` | 命令历史 |
+| GET | `/api/boards/:id/png` | PNG 导出 |
+| GET | `/api/boards/:id/svg` | SVG 导出 |
+| POST | `/api/boards/:id/commands` | 提交命令（必须 `expected_revision`，冲突 409） |
+| WS | `/ws?board=:id` | 实时广播 `{revision, state, touched, actor}` |
 
 ## 测试
 
 ```bash
-pnpm test
+pnpm test        # vitest 全量
+pnpm typecheck   # tsc --noEmit
+pnpm build       # 客户端 + 服务端运行时
 ```
