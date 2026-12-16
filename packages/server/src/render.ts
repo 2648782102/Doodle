@@ -1,5 +1,5 @@
 import { Resvg } from "@resvg/resvg-js";
-import { labelAnchor, splitAtHops, wrapLabel } from "@doodle/core";
+import { labelAnchor, markerShape, splitAtHops, wrapLabel } from "@doodle/core";
 import type { BoardItem, BoardState, NodeKind } from "@doodle/core";
 
 const INK = "#26323d";
@@ -79,13 +79,17 @@ function renderItem(item: BoardItem): string {
     const labelPoint = item.labelAt ?? labelAnchor(points);
     const mx = labelPoint.x;
     const my = labelPoint.y;
+    const marker = item.marker ?? (item.arrow === false ? "none" : "arrow");
     return `
       ${splitAtHops(points, item.hops)
         .map(
           (run, index, runs) =>
-            `<polyline points="${run.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"${item.style === "dashed" ? ' stroke-dasharray="8 6"' : ""}${item.arrow === false || index < runs.length - 1 ? "" : ' marker-end="url(#png-arrow)"'} />`,
+            `<polyline points="${run.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"${item.style === "dashed" ? ' stroke-dasharray="8 6"' : ""}${marker !== "arrow" || index < runs.length - 1 ? "" : ' marker-end="url(#png-arrow)"'} />`,
         )
         .join("\n      ")}
+      ${marker === "generalization" || marker === "composition" || marker === "aggregation"
+        ? `<polygon points="${markerShape(points, marker).map((point) => `${point.x},${point.y}`).join(" ")}" fill="${marker === "composition" ? item.color : PAPER}" stroke="${item.color}" stroke-width="2" />`
+        : ""}
       ${label ? `<g>
         <rect x="${mx - labelWidth / 2}" y="${my - 22}" width="${labelWidth}" height="20" rx="8" fill="${PAPER}" stroke="#d8d2c4" />
         <text x="${mx}" y="${my - 8}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#475569" text-anchor="middle">${escapeXml(label)}</text>
@@ -164,10 +168,14 @@ function renderItem(item: BoardItem): string {
   if (item.type === "class" || item.type === "interface" || item.type === "component" || item.type === "package") {
     const fontSize = item.fontSize ?? 16;
     const suffix = item.type === "interface" ? "«interface» " : "";
+    const raw = item.text.split(/\r?\n/);
+    const title = raw[0] ?? "";
+    const body = raw.slice(1).flatMap((line) => wrapLabel(line, item.w - 24, fontSize * 0.9, 2));
     return `<g>
       <rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="10" fill="${item.color}" stroke="${INK}" stroke-width="3" />
       ${item.type === "class" || item.type === "interface" ? `<line x1="${item.x}" y1="${item.y + 36}" x2="${item.x + item.w}" y2="${item.y + 36}" stroke="${INK}" stroke-width="2" />` : ""}
-      <text x="${item.x + 12}" y="${item.y + 28}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="${fontSize}" fill="${INK}">${escapeXml(suffix + item.text)}</text>
+      <text x="${item.x + 12}" y="${item.y + 28}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="${fontSize}" fill="${INK}">${escapeXml(suffix + title)}</text>
+      ${textLines(body, item.x + 12, item.y + 36 + fontSize, fontSize * 0.9)}
       ${kindBadge(item)}
     </g>`;
   }

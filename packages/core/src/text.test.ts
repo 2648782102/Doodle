@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { labelBox, measureText, wrapLabel } from "./text.js";
+import { markerShape } from "./geometry.js";
 
 describe("text measurement and wrapping", () => {
   it("measures CJK as full width and latin as ~0.6em", () => {
@@ -27,5 +28,22 @@ describe("text measurement and wrapping", () => {
     expect(long.w).toBeLessThanOrEqual(260);
     expect(long.lines.length).toBeGreaterThan(1);
     expect(long.h).toBeGreaterThanOrEqual(76);
+  });
+
+  it("honours explicit line breaks", () => {
+    expect(wrapLabel("第一行\n第二行", 400, 16)).toEqual(["第一行", "第二行"]);
+    expect(wrapLabel("类名\n+ id: string\n+ save(): void", 400, 16)).toEqual(["类名", "+ id: string", "+ save(): void"]);
+  });
+});
+
+describe("line markers", () => {
+  it("puts triangles at the end and diamonds at the start", () => {
+    const line = [{ x: 0, y: 0 }, { x: 100, y: 0 }];
+    const triangle = markerShape(line, "generalization");
+    expect(triangle).toHaveLength(3);
+    expect(triangle[0]).toEqual({ x: 100, y: 0 });
+    const diamond = markerShape(line, "composition");
+    expect(diamond).toHaveLength(4);
+    expect(diamond[0]).toEqual({ x: 0, y: 0 });
   });
 });

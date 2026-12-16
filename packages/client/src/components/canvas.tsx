@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { BoardItem, Point } from "@doodle/contracts";
-import { labelAnchor, splitAtHops, wrapLabel } from "@doodle/core";
+import { labelAnchor, markerShape, splitAtHops, wrapLabel } from "@doodle/core";
 import { isNodeLike, HANDLE_CURSORS, HANDLE_IDS, handlePoints } from "../board-geometry.js";
 import { boundsOf, NODE_KINDS, selectionPortPoint } from "../board-model.js";
 import type { BoardController } from "../hooks/use-board.js";
@@ -72,6 +72,24 @@ function CenterText({ item }: { item: BoardItem }) {
   );
 }
 
+/** class / interface: first line is the name in the title bar, the rest is the body. */
+function ClassText({ item }: { item: BoardItem }) {
+  const fontSize = item.fontSize ?? 16;
+  const raw = item.text.split(/\r?\n/);
+  const title = raw[0] ?? "";
+  const body = raw.slice(1).flatMap((line) => wrapLabel(line, item.w - 24, fontSize * 0.9, 2));
+  return (
+    <g pointerEvents="none">
+      <text x={item.x + 12} y={item.y + 26} fontSize={fontSize} fontWeight={700} fill={INK}>{title}</text>
+      <text x={item.x + 12} y={item.y + 36 + fontSize} fontSize={fontSize * 0.9} fill={INK}>
+        {body.map((line, index) => (
+          <tspan key={index} x={item.x + 12} dy={index === 0 ? 0 : fontSize * 1.2}>{line}</tspan>
+        ))}
+      </text>
+    </g>
+  );
+}
+
 const SELECTION_PORTS = [
   { id: "top", side: "top", offset: 0.5 },
   { id: "right", side: "right", offset: 0.5 },
@@ -99,6 +117,7 @@ const BoardShape = memo(function BoardShape({
     const labelPoint = item.labelAt ?? labelAnchor(points);
     const label = item.labelHidden ? "" : item.text || item.relation || "";
     const labelWidth = Math.max(36, label.length * 13 + 14);
+    const marker = item.marker ?? (item.arrow === false ? "none" : "arrow");
     shape = (
       <g {...common}>
         {splitAtHops(points, item.hops).map((run, index) => (
@@ -113,9 +132,18 @@ const BoardShape = memo(function BoardShape({
           points={points.map((point) => `${point.x},${point.y}`).join(" ")}
           fill="none" stroke="transparent" strokeWidth={14}
         />
-        {item.arrow === false ? null : (
+        {marker === "arrow" ? (
           <polygon points={arrowHead(points)} fill={item.color} stroke="none" pointerEvents="none" />
-        )}
+        ) : null}
+        {marker === "generalization" || marker === "composition" || marker === "aggregation" ? (
+          <polygon
+            points={markerShape(points, marker).map((point) => `${point.x},${point.y}`).join(" ")}
+            fill={marker === "composition" ? item.color : "#fffdf6"}
+            stroke={item.color}
+            strokeWidth={2}
+            pointerEvents="none"
+          />
+        ) : null}
         {label && !editing ? (
           <g pointerEvents="none">
             <rect x={labelPoint.x - labelWidth / 2} y={labelPoint.y - 24} width={labelWidth} height={20} rx={9} fill="#fffdf6" stroke="#d8d2c4" />
@@ -230,7 +258,11 @@ const BoardShape = memo(function BoardShape({
         ) : badge ? (
           <text x={item.x + 12} y={item.y + 24} fontSize={11} fontWeight={700} fill="#6f7c88" pointerEvents="none">{badge}</text>
         ) : null}
-        <BlockText item={item} y={item.y + (badge || item.type === "class" || item.type === "interface" ? 60 : 32)} />
+        {item.type === "class" || item.type === "interface" ? (
+          <ClassText item={item} />
+        ) : (
+          <BlockText item={item} y={item.y + (badge ? 60 : 32)} />
+        )}
       </g>
     );
   }

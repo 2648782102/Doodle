@@ -53,6 +53,26 @@ export function segmentCrossing(a: Point, b: Point, c: Point, d: Point): Point |
   return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
 }
 
+export type EdgeMarker = "arrow" | "generalization" | "composition" | "aggregation";
+
+/** Polygon for a line-end marker. Triangles sit at the end, diamonds at the start. */
+export function markerShape(points: Point[], marker: EdgeMarker, size = 12): Point[] {
+  const atEnd = marker === "arrow" || marker === "generalization";
+  const tip = atEnd ? points[points.length - 1] : points[0];
+  const neighbour = atEnd ? points[points.length - 2] ?? { x: tip.x - 1, y: tip.y } : points[1] ?? { x: tip.x + 1, y: tip.y };
+  const angle = Math.atan2(tip.y - neighbour.y, tip.x - neighbour.x);
+  const dirX = Math.cos(angle);
+  const dirY = Math.sin(angle);
+  const perpX = Math.cos(angle + Math.PI / 2);
+  const perpY = Math.sin(angle + Math.PI / 2);
+  const at = (along: number, side: number): Point => ({ x: tip.x - dirX * along + perpX * side, y: tip.y - dirY * along + perpY * side });
+  if (marker === "arrow" || marker === "generalization") {
+    return [tip, at(size, size / 2), at(size, -size / 2)];
+  }
+  // diamond: tip at the node, body along the line
+  return [tip, at(size / 2, size / 2.4), at(size, 0), at(size / 2, -size / 2.4)];
+}
+
 export function polylinesCross(p: Point[], q: Point[]): boolean {
   for (let i = 0; i < p.length - 1; i += 1) {
     for (let j = 0; j < q.length - 1; j += 1) {

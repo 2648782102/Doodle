@@ -32,6 +32,8 @@ export const NODE_SHAPE_TYPES = [
 ] as const;
 export const EDGE_ROUTES = ["straight", "orthogonal"] as const;
 export const EDGE_STYLES = ["solid", "dashed"] as const;
+export const EDGE_MARKERS = ["none", "arrow", "generalization", "composition", "aggregation"] as const;
+export type EdgeMarkerKind = (typeof EDGE_MARKERS)[number];
 export const DIAGRAM_DIRECTIONS = ["LR", "TB"] as const;
 export const PORT_KINDS = ["default", "provided", "required", "dependency"] as const;
 export const NODE_KINDS = ["idea", "decision", "task", "risk", "question"] as const;
@@ -103,6 +105,8 @@ export interface BoardItem {
   labelHidden?: boolean;
   /** crossing points where this line hops over another (renderers leave a small gap) */
   hops?: Point[];
+  /** line-end marker (generalization = hollow triangle at the end, composition/aggregation = diamond at the start) */
+  marker?: EdgeMarkerKind;
   /** engine-generated connector: re-routed automatically when an endpoint node moves */
   autoRoute?: boolean;
   /** Paint order; higher paints later. Assigned by the reducer when omitted. */
@@ -152,6 +156,8 @@ export interface DiagramEdgeInput {
   fromPort?: string;
   toPort?: string;
   style?: EdgeStyle;
+  /** line-end marker; defaults to arrow unless arrow:false */
+  marker?: EdgeMarkerKind;
   /** display label override (e.g. aggregated flow); relation stays the semantic kind */
   label?: string;
   arrow?: boolean;
@@ -189,7 +195,7 @@ export interface DiagramInput {
 
 export type BoardCommand =
   | { type: "item.add"; actor: Actor; item: Omit<BoardItem, "id" | "createdAt" | "updatedAt" | "author"> & { id?: string } }
-  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked" | "style" | "role" | "labelAt" | "arrow" | "labelHidden" | "hops" | "autoRoute">> }
+  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked" | "style" | "role" | "labelAt" | "arrow" | "labelHidden" | "hops" | "autoRoute" | "marker">> }
   | { type: "item.remove"; actor: Actor; ids: string[] }
   | { type: "diagram"; actor: Actor; diagram: DiagramInput };
 
@@ -286,6 +292,7 @@ const itemInputSchema = z.object({
   labelAt: pointSchema.optional(),
   labelHidden: z.boolean().optional(),
   hops: z.array(pointSchema).optional(),
+  marker: z.enum(EDGE_MARKERS).optional(),
   autoRoute: z.boolean().optional(),
 });
 
@@ -315,6 +322,7 @@ const patchSchema = z
         labelAt: pointSchema,
         labelHidden: z.boolean(),
         hops: z.array(pointSchema),
+        marker: z.enum(EDGE_MARKERS),
         autoRoute: z.boolean(),
   })
   .partial();
@@ -342,6 +350,7 @@ export const commandSchema = z.discriminatedUnion("type", [
         fromPort: z.string().optional(),
         toPort: z.string().optional(),
         style: z.enum(EDGE_STYLES).optional().describe("solid = call/dependency (default), dashed = data flow; arrow points along the flow for dashed"),
+        marker: z.enum(EDGE_MARKERS).optional().describe("line-end marker: arrow (default) | none | generalization (hollow triangle, UML inheritance) | composition (filled diamond at the start) | aggregation (hollow diamond at the start)"),
         label: z.string().max(40).optional(),
         arrow: z.boolean().optional().describe("false = plain association line without arrowhead (UML)"),
       })).max(60).optional().describe("up to 60 edges; endpoints must reference node ids and must not be self loops"),
