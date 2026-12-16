@@ -72,4 +72,17 @@ describe("diagnose with real polyline geometry", () => {
     const detour = warnings.find((warning) => warning.code === "EDGE_DETOUR");
     expect(detour?.edgeRefs?.[0].id).toBe("l3");
   });
+
+  it("flags untracked lines, stacked shapes and overflowing text", () => {
+    const warnings = diagnoseBoard(state([
+      line("free", [{ x: 0, y: 0 }, { x: 300, y: 0 }], {}),
+      node("a", 0, 100),
+      node("b", 40, 120),
+      { ...node("c", 400, 100), text: "很长很长很长很长很长很长很长很长很长的文字", w: 80, h: 30 },
+    ]));
+    const codes = warnings.map((warning) => warning.code);
+    expect(codes).toContain("UNCOUNTED_LINES");
+    expect(codes).toContain("ITEM_OVERLAP");
+    expect(codes).toContain("TEXT_OVERFLOW");
+  });
 });

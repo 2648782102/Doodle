@@ -67,6 +67,37 @@ export class BoardService {
     return { items: next, touched: patches.map((entry) => entry.id) };
   }
 
+  /** item.add must not silently overwrite an existing item. */
+  async duplicateIdError(id: string, commands: BoardCommand[]): Promise<RepairError | null> {
+    let items: BoardItems;
+    try {
+      items = (await this.loadRecord(id)).items;
+    } catch {
+      return null;
+    }
+    const present = new Set(Object.keys(items));
+    const added = new Set<string>();
+    for (let index = 0; index < commands.length; index += 1) {
+      const command = commands[index];
+      if (command.type === "item.remove") for (const removed of command.ids) present.delete(removed);
+      if (command.type === "item.add" && command.item.id) {
+        const itemId = command.item.id;
+        if (present.has(itemId) || added.has(itemId)) {
+          return {
+            code: "ITEM_ID_EXISTS",
+            path: `commands[${index}].item.id`,
+            expected: "an id that is not already on the board",
+            fix: "pick a new id, or remove the existing item first",
+            received: itemId,
+          };
+        }
+        added.add(itemId);
+        present.add(itemId);
+      }
+    }
+    return null;
+  }
+
   constructor(private readonly repo: BoardRepository) {}
 
   async get(id: string): Promise<BoardRecord> {

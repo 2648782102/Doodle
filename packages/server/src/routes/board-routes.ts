@@ -126,6 +126,9 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
     }
     const dryRun = rawDryRun === true;
 
+    const duplicate = await service.duplicateIdError(id, parsed.commands as BoardCommand[]);
+    if (duplicate) return reply.code(400).send({ ERROR_JSON: duplicate });
+
     if (dryRun) {
       // Read-only: no snapshot, no event log, no revision bump, no broadcast.
       const preview = await service.preview(id, parsed.commands as BoardCommand[], expected.revision);

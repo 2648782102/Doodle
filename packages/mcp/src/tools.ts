@@ -51,6 +51,7 @@ export function createClient(baseUrl: string): DoodleApi {
 export interface ToolOutput {
   payload: Record<string, unknown>;
   image?: { base64: string; mimeType: string };
+  images?: Array<{ base64: string; mimeType: string }>;
 }
 
 export function errorPayload(error: unknown): DoodleApiErrorPayload {
@@ -146,6 +147,7 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
     return {
       payload: {
         PREVIEW_JSON: {
+          dryRun: true,
           mode: params.replace ? "replace" : "merge",
           metrics: response.metrics ?? null,
           diagnosis: response.diagnosis ?? [],
@@ -185,15 +187,17 @@ export async function compareLayouts(
 ): Promise<ToolOutput> {
   const revision = await currentRevision(api, board);
   const variants = [];
+  const images: Array<{ base64: string; mimeType: string }> = [];
   for (const layout of layouts) {
     const response = await api.post<CommandsResponse>(`/api/boards/${board}/commands`, {
       commands: [{ type: "diagram", actor: "ai", diagram: { ...diagram, layout } }],
       expected_revision: revision,
       dry_run: true,
     });
-    variants.push({ layout, metrics: response.metrics ?? null, diagnosis: response.diagnosis ?? [], image: response.image ?? null });
+    variants.push({ layout, metrics: response.metrics ?? null, diagnosis: response.diagnosis ?? [] });
+    if (response.image) images.push(response.image);
   }
-  return { payload: { VARIANTS_JSON: variants } };
+  return { payload: { VARIANTS_JSON: variants }, ...(images.length ? { images } : {}) };
 }
 
 export async function boardList(api: DoodleApi): Promise<ToolOutput> {
@@ -216,6 +220,12 @@ export async function boardHistory(api: DoodleApi, board: string): Promise<ToolO
 
 export const GUIDE = {
   conventions: [
+    "版式覆盖范围（如实）：只有 architecture / tiers / usecase 是分层版式；flow / timeline / compare 只是网格（不画 groups 容器）；没有流程图、时间轴、矩阵、树、类图的专用版式——这些请用 board_edit 手工版式（骨架见 examples.manualLayout）。",
+    "手工连线必须带 startItemId/endItemId 才计入 metrics；不带端点的 line 会让 connectors=0、指标全 0 是假象（诊断会报 UNCOUNTED_LINES）。纯装饰线不带端点即可。",
+    "文字不支持 \\n（会折叠成空格）；需要多行时加宽/加高图形，或用多个 text 叠加。",
+    "class / interface 形状可用，但没有 UML marker（空心三角、菱形）：用线型 + 颜色 + 标签 + 叠加字符表达继承/组合/聚合。",
+    "item.add 的 id 不能与已有 item 重复（会报 ITEM_ID_EXISTS）；equalFrames:true 让所有容器等宽贯穿（泳道带、矩阵行）。",
+    "诊断新增 UNCOUNTED_LINES（连线没端点没计入统计）、ITEM_OVERLAP（图形互相压盖）、TEXT_OVERFLOW（文字放不下）。",
     "先选版式：汇报级架构图 layout=tiers + detail=overview；组件级细节 layout=architecture + detail=full；用例图 layout=usecase。",
     "groups 划分子系统容器（虚线框）；tiers 的层序 = groups 声明顺序（自上而下）。",
     "edge.style：solid=调用/依赖（默认），dashed=数据流（箭头必须沿真实流向）；UML 关联用 arrow:false + label:\"\"。",

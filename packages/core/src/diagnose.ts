@@ -1,5 +1,6 @@
 import type { BoardItem, BoardState, BoardWarning } from "./types.js";
 import { collinearOverlap, detourLength, polylinesCross, polylineHitsRect, segmentCrossing, type Rect } from "./geometry.js";
+import { wrapLabel } from "./text.js";
 
 function boxOf(item: BoardItem) {
   if (item.type === "line") {
@@ -208,5 +209,53 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
-  return warnings.slice(0, 8);
+  // lines without endpoints are invisible to every geometric metric above
+  const untracked = items.filter(
+    (item) => item.type === "line" && !item.startItemId && !item.endItemId && Math.hypot(item.w, item.h) > 80,
+  );
+  if (untracked.length) {
+    warnings.push({
+      code: "UNCOUNTED_LINES",
+      message: `${untracked.length} 条连线没有端点，未计入交叉/重叠/穿节点统计`,
+      fix: "给这些 line 补上 startItemId/endItemId（纯装饰线除外），否则 metrics 全 0 是假象",
+      itemIds: untracked.slice(0, 8).map((item) => item.id),
+    });
+  }
+
+  const shapes = items.filter((item) => item.type !== "line" && item.type !== "stroke" && item.type !== "frame" && item.type !== "text");
+  const stacked: string[] = [];
+  for (let i = 0; i < shapes.length; i += 1) {
+    for (let j = i + 1; j < shapes.length; j += 1) {
+      const a = shapes[i];
+      const b = shapes[j];
+      const dx = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const dy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (dx > 8 && dy > 8) stacked.push(a.id, b.id);
+    }
+  }
+  if (stacked.length) {
+    warnings.push({
+      code: "ITEM_OVERLAP",
+      message: `${stacked.length / 2} 对图形互相压盖`,
+      fix: "调整坐标让图形互不重叠（文字叠加在图形上属于正常，不在此列）",
+      itemIds: [...new Set(stacked)].slice(0, 8),
+    });
+  }
+
+  const overflowing = shapes.filter((item) => {
+    if (!item.text) return false;
+    const fontSize = item.fontSize ?? 16;
+    const lines = wrapLabel(item.text, item.w * 0.8, fontSize, 8);
+    return lines.length * fontSize * 1.3 > item.h + 4;
+  });
+  if (overflowing.length) {
+    warnings.push({
+      code: "TEXT_OVERFLOW",
+      message: `${overflowing.length} 个图形的文字放不下`,
+      fix: "加高或加宽该图形，或精简文字",
+      itemIds: overflowing.slice(0, 8).map((item) => item.id),
+    });
+  }
+
+  return warnings.slice(0, 10);
 }

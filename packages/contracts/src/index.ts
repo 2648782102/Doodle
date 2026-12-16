@@ -181,11 +181,13 @@ export interface DiagramInput {
   legend?: boolean;
   /** true = give every inter-layer edge its own lane in the gap (overlaps -> 0, crossings minimized by x order) */
   lanes?: boolean;
+  /** true = stretch every group container to the same full width (swimlane bands / matrix rows) */
+  equalFrames?: boolean;
 }
 
 export type BoardCommand =
   | { type: "item.add"; actor: Actor; item: Omit<BoardItem, "id" | "createdAt" | "updatedAt" | "author"> & { id?: string } }
-  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked" | "style" | "role" | "labelAt" | "arrow" | "labelHidden">> }
+  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked" | "style" | "role" | "labelAt" | "arrow" | "labelHidden" | "hops" | "autoRoute">> }
   | { type: "item.remove"; actor: Actor; ids: string[] }
   | { type: "diagram"; actor: Actor; diagram: DiagramInput };
 
@@ -352,6 +354,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       nodeOrder: z.array(z.string()).max(30).optional().describe("left-to-right order of node ids inside their group/band; the layout keeps this order instead of reshuffling"),
       legend: z.boolean().optional().describe("false = omit the legend block"),
       lanes: z.boolean().optional().describe("true = one lane per inter-layer edge in each gap: removes shared-trunk overlaps (crossings may appear where spans interleave)"),
+      equalFrames: z.boolean().optional().describe("true = all group containers get the same full width (swimlane bands, matrix rows)"),
     }),
   }),
 ]);

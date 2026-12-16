@@ -197,6 +197,11 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     const shiftY = origin.y - bounds.y;
     for (const [id, rect] of rects) rects.set(id, { ...rect, x: rect.x + shiftX, y: rect.y + shiftY });
     for (const [gid, rect] of frames) frames.set(gid, { ...rect, x: rect.x + shiftX, y: rect.y + shiftY });
+    if (input.equalFrames && frames.size > 1) {
+      const left = Math.min(...[...frames.values()].map((rect) => rect.x));
+      const right = Math.max(...[...frames.values()].map((rect) => rect.x + rect.w));
+      for (const [gid, rect] of frames) frames.set(gid, { ...rect, x: left, w: right - left });
+    }
     for (const [key, route] of layout.routes) {
       sugRoutes.set(key, route.map((point) => ({ x: point.x + shiftX, y: point.y + shiftY })));
     }

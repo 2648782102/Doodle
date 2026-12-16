@@ -1,5 +1,6 @@
 import { createId } from "./ids.js";
 import { diagramToItems } from "./diagram.js";
+import { labelAnchor } from "./geometry.js";
 import type { BoardCommand, BoardItem, BoardItems, BoardState } from "./types.js";
 
 export function createBoard(id = "default"): BoardState {
@@ -49,6 +50,11 @@ export function applyCommandToItems(
         author: command.actor,
         updatedAt: timestamp,
       };
+      if (command.patch.route) {
+        // a new route invalidates old hop marks and the old label anchor
+        if (command.patch.hops === undefined) updated.hops = undefined;
+        if (command.patch.labelAt === undefined) updated.labelAt = labelAnchor(command.patch.route);
+      }
       if (JSON.stringify(updated) === JSON.stringify(current)) break;
       next[command.id] = updated;
       touched.push(command.id);

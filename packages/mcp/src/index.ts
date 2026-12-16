@@ -33,6 +33,7 @@ function toResult(output: ToolOutput) {
     { type: "text", text: JSON.stringify(output.payload, null, 2) },
   ];
   if (output.image) content.push({ type: "image", data: output.image.base64, mimeType: output.image.mimeType });
+  for (const image of output.images ?? []) content.push({ type: "image", data: image.base64, mimeType: image.mimeType });
   return { content, structuredContent: output.payload };
 }
 
