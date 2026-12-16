@@ -1,5 +1,5 @@
 import type { BoardItem, BoardState, BoardWarning } from "./types.js";
-import { collinearOverlap, detourLength, polylinesCross, polylineHitsRect, type Rect } from "./geometry.js";
+import { collinearOverlap, detourLength, polylinesCross, polylineHitsRect, segmentCrossing, type Rect } from "./geometry.js";
 
 function boxOf(item: BoardItem) {
   if (item.type === "line") {
@@ -63,7 +63,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
   }
 
   const rawRects = items.filter((item) => item.type === "rect" && !item.kind && !item.role && item.text);
-  if (rawRects.length >= 3) {
+  if (rawRects.length >= 3 && !items.some((item) => item.type === "frame")) {
     warnings.push({
       code: "NO_SEMANTIC_NODES",
       message: `${rawRects.length} 个矩形没有语义类型`,
@@ -101,6 +101,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
   const lines = items.filter((item) => item.type === "line");
   let crossings = 0;
   const crossingIds: string[] = [];
+  const crossingPairs: NonNullable<BoardWarning["crossings"]> = [];
   for (let i = 0; i < lines.length; i += 1) {
     for (let j = i + 1; j < lines.length; j += 1) {
       const a = lines[i];
@@ -108,9 +109,24 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       if (!a.startItemId || !b.startItemId) continue; // legend samples etc.
       if (a.startItemId && a.startItemId === b.endItemId) continue;
       if (a.endItemId && a.endItemId === b.startItemId) continue;
-      if (polylinesCross(routeOf(a), routeOf(b))) {
-        crossings += 1;
-        crossingIds.push(a.id, b.id);
+      if (!polylinesCross(routeOf(a), routeOf(b))) continue;
+      crossings += 1;
+      crossingIds.push(a.id, b.id);
+      if (crossingPairs.length < 8) {
+        const ra = routeOf(a);
+        const rb = routeOf(b);
+        let point: { x: number; y: number } | null = null;
+        for (let p = 0; p < ra.length - 1 && !point; p += 1) {
+          for (let q = 0; q < rb.length - 1 && !point; q += 1) point = segmentCrossing(ra[p], ra[p + 1], rb[q], rb[q + 1]);
+        }
+        if (point) {
+          crossingPairs.push({
+            a: { id: a.id, from: a.startItemId, to: a.endItemId },
+            b: { id: b.id, from: b.startItemId, to: b.endItemId },
+            x: Math.round(point.x),
+            y: Math.round(point.y),
+          });
+        }
       }
     }
   }
@@ -121,6 +137,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       fix: "优先 item.update 移动交叉对端点节点的位置后重新 diagram（布局级消交叉）；单边改 route 只做局部避让，不保证全局交叉下降",
       itemIds: [...new Set(crossingIds)].slice(0, 8),
       edgeRefs: edgeRefsOf(items, crossingIds),
+      ...(crossingPairs.length ? { crossings: crossingPairs } : {}),
     });
   }
 

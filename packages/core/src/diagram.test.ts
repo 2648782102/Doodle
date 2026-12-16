@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createBoard, reduce } from "./reduce.js";
 import { diagramToItems } from "./diagram.js";
 import { polylineHitsRect, polylinesCross } from "./geometry.js";
+import { measureBoard } from "./metrics.js";
 
 describe("diagram command", () => {
   it("creates semantic nodes and relations from a high-level diagram", () => {
@@ -225,5 +226,36 @@ describe("diagram command", () => {
     const x = (id: string) => items.find((item) => item.id === id)!.x;
     expect(x("c")).toBeLessThan(x("a"));
     expect(x("a")).toBeLessThan(x("b"));
+  });
+
+  it("fans out from one source without crossings", () => {
+    const items = diagramToItems(
+      {
+        layout: "tiers",
+        groups: [{ id: "a", title: "A" }, { id: "b", title: "B" }],
+        nodes: [
+          { id: "s", label: "S", group: "a" },
+          { id: "t1", label: "T1", group: "b" },
+          { id: "t2", label: "T2", group: "b" },
+          { id: "t3", label: "T3", group: "b" },
+        ],
+        edges: [
+          { from: "s", to: "t1", relation: "调用" },
+          { from: "s", to: "t2", relation: "调用" },
+          { from: "s", to: "t3", relation: "调用" },
+        ],
+      },
+      "ai",
+      1,
+    );
+    const metrics = measureBoard({
+      id: "t",
+      name: "t",
+      revision: 1,
+      updatedAt: 1,
+      items: Object.fromEntries(items.map((item) => [item.id, item])),
+    });
+    expect(metrics.crossings).toBe(0);
+    expect(metrics.overlaps).toBe(0);
   });
 });

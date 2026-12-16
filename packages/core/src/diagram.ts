@@ -298,6 +298,14 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     }
     const style = edge.style ?? "solid";
     usedStyles.add(style);
+    const labelText = edge.label !== undefined ? edge.label : edge.relation;
+    const longest = route.reduce(
+      (best, point, index) => (index === 0 ? 0 : Math.max(best, Math.hypot(point.x - route[index - 1].x, point.y - route[index - 1].y))),
+      0,
+    );
+    const labelWidth = [...labelText].reduce((sum, ch) => sum + (ch.charCodeAt(0) > 255 ? 14 : 8), 0);
+    // a label wider than the edge would be covered by the neighbouring node
+    const labelFits = longest >= labelWidth + 24;
     items.push({
       id: createId("edge"),
       type: "line",
@@ -305,9 +313,9 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       y: start.y,
       w: end.x - start.x,
       h: end.y - start.y,
-      text: edge.label !== undefined ? edge.label : edge.relation,
+      text: labelText,
       relation: edge.relation,
-      ...(edge.label === "" ? { labelHidden: true } : {}),
+      ...(edge.label === "" || !labelFits ? { labelHidden: true } : {}),
       color: style === "dashed" ? DATA_INK : SOLID_INK,
       style,
       ...(edge.arrow === false ? { arrow: false } : {}),
@@ -362,7 +370,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
   const combos = new Map<string, { style: "solid" | "dashed"; arrow: boolean; texts: string[] }>();
   for (const edge of edges) {
     const style = edge.style ?? "solid";
-    const text = edge.label ?? edge.relation;
+    const text = edge.label || edge.relation;
     const key = `${style}|${edge.arrow !== false}`;
     const entry = combos.get(key) ?? { style, arrow: edge.arrow !== false, texts: [] };
     if (!entry.texts.includes(text)) entry.texts.push(text);

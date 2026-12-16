@@ -227,6 +227,8 @@ export interface BoardWarning {
   itemIds?: string[];
   /** connectors referenced by their diagram endpoints so callers can map back to their input */
   edgeRefs?: Array<{ id: string; from?: string; to?: string }>;
+  /** crossing pairs with the point where they intersect */
+  crossings?: Array<{ a: { id: string; from?: string; to?: string }; b: { id: string; from?: string; to?: string }; x: number; y: number }>;
 }
 
 export interface HistoryEntry {

@@ -360,7 +360,7 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   // optional per-edge lanes: every edge that traverses a gap gets its own y in it
   const laneOf = new Map<string, { y: number; slot: number }>();
   if (input.lanes) {
-    const byGap = new Map<number, Array<{ key: string; x: number }>>();
+    const byGap = new Map<number, Array<{ key: string; x: number; tx: number }>>();
     for (const edge of edges) {
       const rf = rankOf.get(edge.from);
       const rt = rankOf.get(edge.to);
@@ -376,11 +376,13 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
         for (let r = rf; r !== rt; r += step) gaps.push(Math.min(r, r + step));
       }
       for (const gap of gaps) {
-        byGap.set(gap, [...(byGap.get(gap) ?? []), { key: `${base}@${gap}`, x: centerOf(edge.from).x }]);
+        // same source: the farther target takes the lane closer to the source row,
+        // otherwise the nearer edge's vertical crosses the farther edge's horizontal
+        byGap.set(gap, [...(byGap.get(gap) ?? []), { key: `${base}@${gap}`, x: centerOf(edge.from).x, tx: centerOf(edge.to).x }]);
       }
     }
     for (const [gap, list] of byGap) {
-      const sorted = [...list].sort((a, b) => a.x - b.x);
+      const sorted = [...list].sort((a, b) => a.x - b.x || b.tx - a.tx);
       const top = rowY[gap] + rowThickness[gap] + 8;
       const spacing = Math.min(10, Math.max(4, (rankGap - 16) / Math.max(1, sorted.length)));
       sorted.forEach((entry, index) => laneOf.set(entry.key, { y: top + index * spacing, slot: index }));

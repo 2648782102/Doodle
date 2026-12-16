@@ -76,7 +76,7 @@ server.registerTool(
   "board_diagram",
   {
     description:
-      "用结构化 diagram 生成整张图（推荐入口）。版式/线型/角色规范见 board_guide。expected_revision 省略时自动取当前 revision；replace:true 先清空画板再画（整图重画）；dry_run:true 只预览不落盘，返回 metrics + diagnosis + 预览图。返回 CHANGE_JSON / DIAGNOSIS_JSON / METRICS_JSON。",
+      "用结构化 diagram 生成整张图（推荐入口）。版式/线型/角色规范见 board_guide。expected_revision 省略时自动取当前 revision；replace:true 先清空画板再画（整图重画）；dry_run:true 只预览不落盘，返回 PREVIEW_JSON {mode, metrics, diagnosis, touched} + 预览图。正式提交返回 CHANGE_JSON / DIAGNOSIS_JSON / METRICS_JSON。",
     inputSchema: z.object({
       diagram: diagramInputSchema,
       expected_revision: z.number().int().min(0).optional(),
@@ -104,7 +104,7 @@ server.registerTool(
 server.registerTool(
   "board_edit",
   {
-    description: "精修：item.add / item.update / item.remove 批量命令（1-50 条）。expected_revision 省略时自动取当前 revision；dry_run 预览不落盘。",
+    description: "精修：item.add / item.update / item.remove 批量命令（1-50 条）。expected_revision 省略时自动取当前 revision；dry_run 预览不落盘，同样返回 metrics + diagnosis + 预览图（手工改 route 后用它验证交叉数）。",
     inputSchema: z.object({
       commands: itemCommandsSchema,
       expected_revision: z.number().int().min(0).optional(),
