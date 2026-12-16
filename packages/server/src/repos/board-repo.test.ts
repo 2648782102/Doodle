@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BoardRepository } from "./board-repo.js";
-import type { BoardState } from "@doodle/contracts";
+import type { BoardCommand, BoardState } from "@doodle/contracts";
 
 const state = (revision = 1): BoardState => ({
   id: "b",
@@ -117,5 +117,53 @@ describe("BoardRepository", () => {
     expect(history).toHaveLength(500);
     expect(history[0].revision).toBe(101);
     expect(history[499].revision).toBe(600);
+  });
+
+  it("replay rebuilds the items of an earlier revision from the full event log", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-repo-"));
+    const repo = new BoardRepository(dir);
+    const add = (id: string): BoardCommand => ({
+      type: "item.add",
+      actor: "ai",
+      item: { id, type: "note", x: 0, y: 0, w: 100, h: 60, text: id, color: "#fff" },
+    });
+    await repo.appendEvent("b", { type: "commands", actor: "ai", revision: 1, timestamp: 1, commands: [add("a")], count: 1 });
+    await repo.appendEvent("b", { type: "commands", actor: "ai", revision: 2, timestamp: 2, commands: [add("b")], count: 1 });
+    await repo.appendEvent("b", { type: "commands", actor: "ai", revision: 3, timestamp: 3, commands: [{ type: "item.remove", actor: "ai", ids: ["a"] }], count: 1 });
+
+    expect(Object.keys((await repo.replay("b", 0)).items)).toHaveLength(0);
+    expect(Object.keys((await repo.replay("b", 1)).items)).toEqual(["a"]);
+    expect(Object.keys((await repo.replay("b", 2)).items).sort()).toEqual(["a", "b"]);
+    expect(Object.keys((await repo.replay("b", 3)).items)).toEqual(["b"]);
+    expect((await repo.replay("b", 2)).revision).toBe(2);
+  });
+
+  it("replay throws HISTORY_INCOMPLETE when the log is missing, truncated or too short", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-repo-"));
+    const repo = new BoardRepository(dir);
+    const codeOf = (promise: Promise<unknown>) =>
+      promise.then(() => null, (error: unknown) => (error as { code?: string }).code);
+
+    // no event log at all
+    expect(await codeOf(repo.replay("b", 0))).toBe("HISTORY_INCOMPLETE");
+
+    const entry = (revision: number) =>
+      JSON.stringify({
+        type: "commands",
+        actor: "ai",
+        revision,
+        timestamp: revision,
+        commands: [{ type: "item.add", actor: "ai", item: { id: `i${revision}`, type: "note", x: 0, y: 0, w: 10, h: 10, text: "", color: "#fff" } }],
+        count: 1,
+      });
+
+    // log starts at revision 2 -> history is incomplete
+    await fs.writeFile(path.join(dir, "b.events.jsonl"), `${entry(2)}\n`, "utf8");
+    expect(await codeOf(repo.replay("b", 1))).toBe("HISTORY_INCOMPLETE");
+
+    // complete log, but the target revision is beyond the last entry
+    await fs.writeFile(path.join(dir, "b.events.jsonl"), `${entry(1)}\n${entry(2)}\n`, "utf8");
+    expect(await codeOf(repo.replay("b", 3))).toBe("HISTORY_INCOMPLETE");
+    expect(Object.keys((await repo.replay("b", 2)).items).sort()).toEqual(["i1", "i2"]);
   });
 });

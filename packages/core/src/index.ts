@@ -9,3 +9,4 @@ export * from "./text.js";
 export * from "./geometry.js";
 export * from "./router.js";
 export * from "./layout.js";
+export * from "./metrics.js";

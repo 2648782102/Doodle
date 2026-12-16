@@ -46,15 +46,22 @@ pnpm mcp
 
 | 工具 | 说明 |
 | --- | --- |
+| `board_guide` | **先读它**：制图规范、版式选择、线型语义、角色词表、限制值、两个可直接套用的最小示例 |
+| `board_diagram` | 用结构化 `diagram` 生成整张图（推荐入口）；`replace` 整图重画、`dry_run` 只预览 |
+| `board_edit` | 精修：`item.add/update/remove` 批量命令 |
+| `board_apply` | 通用批量提交（diagram + item 混合） |
 | `board_get` | 读画板：summary / structure / full 三档省 token；`since_revision` 拿人的 HANDOFF；`include_image` 附 PNG |
-| `board_apply` | 批量提交意图命令（`diagram` 自动布局，`item.add/update/remove` 精修），必须带 `expected_revision` |
+| `board_revert` | 回滚到某个历史 revision（0 = 空板） |
 | `board_show` | 返回人查看/编辑的本地地址 |
 | `board_history` | 最近的意图命令历史 |
 | `board_list` | 列出所有画板 |
 | `board_create` | 新建画板 |
-| `board_rename` | 重命名当前画板 |
+| `board_rename` | 重命名画板 |
 
-失败统一返回可修复的 `ERROR_JSON {code, path, expected, fix}`。
+所有工具都接受可选 `board` 参数（默认 `DOODLE_BOARD`），`board_create` 之后直接传 `board=<id>` 即可操作新画板。
+`expected_revision` 省略时自动取当前 revision；`dry_run: true` 返回 `PREVIEW_JSON {metrics, diagnosis, touched}` + 预览图且不落盘；
+提交成功返回 `CHANGE_JSON` / `DIAGNOSIS_JSON` / `METRICS_JSON`（宽高、对象数、交叉数、穿节点数）。
+失败统一返回可修复的 `ERROR_JSON {code, path, expected, fix}`，校验错误附带 `issues`（最多 5 条，一次往返可全修）。
 
 ### diagram 制图规范（引擎 v2）
 
@@ -70,9 +77,11 @@ pnpm mcp
 - **标题与范围**：`title` / `description` 生成标题块；图例自动生成（线型、节点色、容器含义）。
 - **自适应**：节点尺寸按标签词感知换行自适应（拉丁单词不拦腰断）；连线避障正交布线；标签落在最长段中点（`labelAt`）。
 - **反馈闭环**：返回 `DIAGNOSIS_JSON` 含真实几何诊断（`LINE_CROSSING` 折线交叉、`EDGE_THROUGH_NODE` 穿节点），据此迭代 `item.update` 精修。
-  `LINE_CROSSING` 带 `itemIds`（交叉边 id）。注意：消交叉应在**布局级**迭代（移动节点/调整分组后重新 `diagram`）；
+  告警带 `edgeRefs {id, from, to}`，可直接对应回输入的边。注意：消交叉应在**布局级**迭代（移动节点/调整分组后重新 `diagram`）；
   单条边局部改 `route` 只做避让，实测朴素 margin 重路由会发散（交叉数上升），不要用它做全局修复。
   枢纽型密集图的剩余交叉需要全局边路由（cluster-Sugiyama / dummy-node 坐标赋值），属引擎后续工作。
+- **校验**：未知边端点、节点 id 重复、自环、未声明的 `group` 都会在提交前拒绝并给出修复建议。
+- **UML 关联线**：`arrow: false` 无箭头，`label: ""` 不显示标签（`labelHidden`）；图例按本图实际线型/标签生成。
 
 ## CLI
 

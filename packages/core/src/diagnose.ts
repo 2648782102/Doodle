@@ -32,6 +32,15 @@ function nodeRect(item: BoardItem): Rect {
   return { x: item.x, y: item.y, w: item.w, h: item.h };
 }
 
+/** Map connector ids back to their diagram endpoints so callers can locate them. */
+function edgeRefsOf(items: BoardItem[], ids: string[]): Array<{ id: string; from?: string; to?: string }> {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  return [...new Set(ids)].slice(0, 8).map((id) => {
+    const item = byId.get(id);
+    return { id, from: item?.startItemId, to: item?.endItemId };
+  });
+}
+
 /** Soft diagnosis for AI. It reports quality issues without rejecting the write. */
 export function diagnoseBoard(state: BoardState): BoardWarning[] {
   const warnings: BoardWarning[] = [];
@@ -49,6 +58,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       message: `${dangling.length} 条连线引用了不存在的对象`,
       fix: "用 board_get(view=structure) 获取存在的 id，再用 item.update 修正连线端点",
       itemIds: dangling.map((item) => item.id),
+      edgeRefs: edgeRefsOf(items, dangling.map((item) => item.id)),
     });
   }
 
@@ -68,6 +78,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       message: `${unlabeledLines.length} 条连线没有关系标签`,
       fix: "给连线加 relation，例如 依赖 / 导致 / 下一步",
       itemIds: unlabeledLines.map((item) => item.id),
+      edgeRefs: edgeRefsOf(items, unlabeledLines.map((item) => item.id)),
     });
   }
 
@@ -109,6 +120,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       message: `${crossings} 处连线交叉`,
       fix: "优先 item.update 移动交叉对端点节点的位置后重新 diagram（布局级消交叉）；单边改 route 只做局部避让，不保证全局交叉下降",
       itemIds: [...new Set(crossingIds)].slice(0, 8),
+      edgeRefs: edgeRefsOf(items, crossingIds),
     });
   }
 
@@ -128,6 +140,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       message: `${through.length} 条连线穿过无关节点`,
       fix: "用 diagram 重新生成（自动避障布线），或 item.update 修正 route",
       itemIds: [...new Set(through)].slice(0, 5),
+      edgeRefs: edgeRefsOf(items, through),
     });
   }
 

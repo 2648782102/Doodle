@@ -3,203 +3,182 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import {
   commandsSchema,
+  diagramInputSchema,
+  itemCommandsSchema,
   VIEW_LEVELS,
-  type BoardMeta,
-  type BoardState,
-  type HistoryEntry,
+  type BoardCommand,
 } from "@doodle/contracts";
-import { buildHandoff } from "./handoff.js";
+import {
+  boardCreate,
+  boardGet,
+  boardGuide,
+  boardHistory,
+  boardList,
+  boardRename,
+  boardRevert,
+  createClient,
+  errorPayload,
+  submitCommands,
+  type ToolOutput,
+} from "./tools.js";
 
 const BASE_URL = process.env.DOODLE_URL ?? "http://127.0.0.1:8787";
 const BOARD_ID = process.env.DOODLE_BOARD ?? "default";
+const api = createClient(BASE_URL);
 
-class DoodleApiError extends Error {
-  payload: unknown;
-  constructor(payload: unknown) {
-    super("Doodle API error");
-    this.payload = payload;
+function toResult(output: ToolOutput) {
+  const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [
+    { type: "text", text: JSON.stringify(output.payload, null, 2) },
+  ];
+  if (output.image) content.push({ type: "image", data: output.image.base64, mimeType: output.image.mimeType });
+  return { content, structuredContent: output.payload };
+}
+
+async function safe(run: () => Promise<ToolOutput>) {
+  try {
+    return toResult(await run());
+  } catch (error) {
+    return toResult({ payload: { ERROR_JSON: errorPayload(error) } });
   }
 }
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
-    ...init,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
-  });
-  if (!response.ok) {
-    const text = await response.text();
-    let payload: unknown = { error: text };
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      // keep plain text
-    }
-    throw new DoodleApiError(payload);
-  }
-  return response.json() as Promise<T>;
-}
+const boardParam = z.string().optional().describe(`target board id; defaults to DOODLE_BOARD (${BOARD_ID})`);
 
-function errorPayload(error: unknown): unknown {
-  if (!(error instanceof DoodleApiError)) {
-    return { code: "UNKNOWN_ERROR", message: String(error) };
-  }
-  const payload = error.payload as { ERROR_JSON?: unknown } | undefined;
-  return payload?.ERROR_JSON ?? error.payload;
-}
+const server = new McpServer({ name: "doodle", version: "3.0.0" });
 
-function toolResult(payload: Record<string, unknown>) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
-    structuredContent: payload,
-  };
-}
-
-function projectState(state: BoardState, view: "summary" | "structure" | "full") {
-  if (view === "summary") {
-    const byType: Record<string, number> = {};
-    const byAuthor: Record<string, number> = {};
-    for (const item of Object.values(state.items)) {
-      byType[item.type] = (byType[item.type] ?? 0) + 1;
-      byAuthor[item.author] = (byAuthor[item.author] ?? 0) + 1;
-    }
-    return { id: state.id, revision: state.revision, itemCount: Object.keys(state.items).length, byType, byAuthor };
-  }
-  if (view === "structure") {
-    return {
-      id: state.id,
-      revision: state.revision,
-      items: Object.values(state.items).map((item) => ({
-        id: item.id,
-        type: item.type,
-        x: Math.round(item.x),
-        y: Math.round(item.y),
-        w: Math.round(item.w),
-        h: Math.round(item.h),
-      })),
-    };
-  }
-  return state;
-}
-
-const server = new McpServer({ name: "doodle", version: "2.0.0" });
+server.registerTool(
+  "board_guide",
+  {
+    description: "制图规范与最小示例。首次画图或不确定参数时先读它：版式选择、线型语义、角色词表、限制值、两个可直接套用的示例。",
+    inputSchema: z.object({}),
+  },
+  async () => toResult(boardGuide()),
+);
 
 server.registerTool(
   "board_get",
   {
-    description: "读取画板。默认 summary 省 token；structure 看对象骨架；full 看完整状态。传 since_revision 得到人的 HANDOFF。",
+    description: "读取画板。view: summary(默认,省token) / structure(骨架) / full；since_revision 拿人的 HANDOFF；include_image 附 PNG 成图。",
     inputSchema: z.object({
       view: z.enum(VIEW_LEVELS).default("summary"),
       since_revision: z.number().int().min(0).optional(),
       include_image: z.boolean().default(false),
+      board: boardParam,
     }),
   },
-  async ({ view, since_revision, include_image }) => {
-    const state = await api<BoardState>(`/api/boards/${BOARD_ID}`);
-    const payload: Record<string, unknown> = { board: projectState(state, view) };
-    if (since_revision !== undefined) {
-      const history = await api<HistoryEntry[]>(`/api/boards/${BOARD_ID}/history`);
-      payload.handoff = buildHandoff(history, since_revision);
-    }
-    const content: Array<
-      | { type: "text"; text: string }
-      | { type: "image"; data: string; mimeType: string }
-    > = [{ type: "text", text: JSON.stringify(payload, null, 2) }];
-    if (include_image) {
-      const response = await fetch(`${BASE_URL}/api/boards/${BOARD_ID}/png`);
-      if (!response.ok) throw new Error(await response.text());
-      const base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
-      content.push({ type: "image", data: base64, mimeType: "image/png" });
-    }
-    return { content, structuredContent: payload };
+  async ({ view, since_revision, include_image, board }) =>
+    safe(() => boardGet(api, BASE_URL, board ?? BOARD_ID, { view, since_revision, include_image })),
+);
+
+server.registerTool(
+  "board_diagram",
+  {
+    description:
+      "用结构化 diagram 生成整张图（推荐入口）。版式/线型/角色规范见 board_guide。expected_revision 省略时自动取当前 revision；replace:true 先清空画板再画（整图重画）；dry_run:true 只预览不落盘，返回 metrics + diagnosis + 预览图。返回 CHANGE_JSON / DIAGNOSIS_JSON / METRICS_JSON。",
+    inputSchema: z.object({
+      diagram: diagramInputSchema,
+      expected_revision: z.number().int().min(0).optional(),
+      replace: z.boolean().default(false),
+      dry_run: z.boolean().default(false),
+      board: boardParam,
+    }),
   },
+  async ({ diagram, expected_revision, replace, dry_run, board }) =>
+    safe(() =>
+      submitCommands(api, board ?? BOARD_ID, {
+        commands: [{ type: "diagram", actor: "ai", diagram } as BoardCommand],
+        expected_revision,
+        replace,
+        dry_run,
+      }),
+    ),
+);
+
+server.registerTool(
+  "board_edit",
+  {
+    description: "精修：item.add / item.update / item.remove 批量命令（1-50 条）。expected_revision 省略时自动取当前 revision；dry_run 预览不落盘。",
+    inputSchema: z.object({
+      commands: itemCommandsSchema,
+      expected_revision: z.number().int().min(0).optional(),
+      dry_run: z.boolean().default(false),
+      board: boardParam,
+    }),
+  },
+  async ({ commands, expected_revision, dry_run, board }) =>
+    safe(() =>
+      submitCommands(api, board ?? BOARD_ID, {
+        commands: commands as BoardCommand[],
+        expected_revision,
+        dry_run,
+      }),
+    ),
 );
 
 server.registerTool(
   "board_apply",
   {
     description:
-      "批量提交意图命令。优先用 diagram 表达结构：声明 groups 划分子系统容器、title/description 写标题与范围、node.role 标架构角色(service/module/store/gate/client)、edge.style 区分实线调用与虚线数据流(虚线箭头必须沿真实流向)。汇报级架构图用 layout=tiers + detail=overview(横向分层条带+组间聚合流, 线少层清)；组件级细节图用 layout=architecture + detail=full(Sugiyama 分层+dummy 链布线)。引擎自动减交叉、避障、按词换行自适应尺寸、生成图例。item.add/update 用于精修。expected_revision 来自 board_get，防止覆盖人的新改动。返回 CHANGE_JSON 和 DIAGNOSIS_JSON(LINE_CROSSING/EDGE_THROUGH_NODE 真实几何诊断+itemIds，据此布局级迭代)；失败返回可修复 ERROR_JSON。AI 不需要写 actor，默认 ai。",
+      "通用批量提交（diagram + item 命令混合，1-50 条）。优先用 board_diagram / board_edit；本工具用于需要混合命令的场合。expected_revision 省略时自动取当前 revision；replace / dry_run 语义同 board_diagram。",
     inputSchema: z.object({
       commands: commandsSchema,
-      expected_revision: z.number().int().min(0),
+      expected_revision: z.number().int().min(0).optional(),
+      replace: z.boolean().default(false),
+      dry_run: z.boolean().default(false),
+      board: boardParam,
     }),
   },
-  async ({ commands, expected_revision }) => {
-    try {
-      const state = await api<BoardState & { diagnosis?: unknown[] }>(`/api/boards/${BOARD_ID}/commands`, {
-        method: "POST",
-        body: JSON.stringify({ commands, expected_revision }),
-      });
-      return toolResult({
-        CHANGE_JSON: { revision: state.revision, applied: commands.length },
-        DIAGNOSIS_JSON: state.diagnosis ?? [],
-      });
-    } catch (error) {
-      return toolResult({ ERROR_JSON: errorPayload(error) });
-    }
+  async ({ commands, expected_revision, replace, dry_run, board }) =>
+    safe(() =>
+      submitCommands(api, board ?? BOARD_ID, {
+        commands: commands as BoardCommand[],
+        expected_revision,
+        replace,
+        dry_run,
+      }),
+    ),
+);
+
+server.registerTool(
+  "board_revert",
+  {
+    description: "把画板回滚到某个历史 revision（0 = 空板）。用于画错时撤销；事件日志不完整时返回 HISTORY_INCOMPLETE。",
+    inputSchema: z.object({ revision: z.number().int().min(0), board: boardParam }),
   },
+  async ({ revision, board }) => safe(() => boardRevert(api, board ?? BOARD_ID, revision)),
 );
 
 server.registerTool(
   "board_show",
-  { description: "给出人查看和编辑画板的本地地址", inputSchema: z.object({}) },
-  async () => toolResult({ panelUrl: `${BASE_URL}/?board=${BOARD_ID}` }),
+  { description: "给出人查看和编辑画板的本地地址", inputSchema: z.object({ board: boardParam }) },
+  async ({ board }) => toResult({ payload: { panelUrl: `${BASE_URL}/?board=${board ?? BOARD_ID}` } }),
 );
 
 server.registerTool(
   "board_history",
-  { description: "读取画板最近的意图命令历史", inputSchema: z.object({}) },
-  async () => toolResult({ history: await api<HistoryEntry[]>(`/api/boards/${BOARD_ID}/history`) }),
+  { description: "读取画板最近的意图命令历史", inputSchema: z.object({ board: boardParam }) },
+  async ({ board }) => safe(() => boardHistory(api, board ?? BOARD_ID)),
 );
 
 server.registerTool(
   "board_list",
   { description: "列出服务器上的所有画板（id、名称、对象数、revision、更新时间），按最近更新排序。", inputSchema: z.object({}) },
-  async () => {
-    try {
-      return toolResult({ boards: await api<BoardMeta[]>("/api/boards") });
-    } catch (error) {
-      return toolResult({ ERROR_JSON: errorPayload(error) });
-    }
-  },
+  async () => safe(() => boardList(api)),
 );
 
 server.registerTool(
   "board_create",
   {
-    description:
-      "创建新画板，返回 {id, name, panelUrl}。注意：本 MCP 进程的目标画板由 DOODLE_BOARD 环境变量决定（当前 " +
-      BOARD_ID +
-      "）；要操作新画板，请用 DOODLE_BOARD=<新id> 重启/配置 MCP 服务器。",
-    inputSchema: z.object({ name: z.string().optional() }),
+    description: "创建新画板，返回 {id, name, panelUrl}。之后在 board_diagram / board_get 等工具传 board=<id> 即可直接操作新画板（无需重启 MCP）。",
+    inputSchema: z.object({ name: z.string().max(60).optional() }),
   },
-  async ({ name }) => {
-    try {
-      const created = await api<{ id: string; name: string }>("/api/boards", {
-        method: "POST",
-        body: JSON.stringify(name === undefined ? {} : { name }),
-      });
-      return toolResult({ id: created.id, name: created.name, panelUrl: `${BASE_URL}/?board=${created.id}` });
-    } catch (error) {
-      return toolResult({ ERROR_JSON: errorPayload(error) });
-    }
-  },
+  async ({ name }) => safe(() => boardCreate(api, BASE_URL, name)),
 );
 
 server.registerTool(
   "board_rename",
-  { description: "重命名当前画板（DOODLE_BOARD 指定的画板）。name 需为 1-60 个字符。", inputSchema: z.object({ name: z.string() }) },
-  async ({ name }) => {
-    try {
-      const meta = await api<BoardMeta>(`/api/boards/${BOARD_ID}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name }),
-      });
-      return toolResult({ id: meta.id, name: meta.name });
-    } catch (error) {
-      return toolResult({ ERROR_JSON: errorPayload(error) });
-    }
-  },
+  { description: "重命名画板。name 需为 1-60 个字符。", inputSchema: z.object({ name: z.string(), board: boardParam }) },
+  async ({ name, board }) => safe(() => boardRename(api, board ?? BOARD_ID, name)),
 );
 
 await server.connect(new StdioServerTransport());

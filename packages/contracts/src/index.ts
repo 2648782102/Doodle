@@ -185,6 +185,8 @@ export interface RepairError {
   path: string;
   expected: string;
   fix: string;
+  /** additional validation problems (up to 5) so one round trip can fix them all */
+  issues?: Array<{ path: string; expected: string }>;
 }
 
 export type ExpectedRevisionResult =
@@ -212,6 +214,8 @@ export interface BoardWarning {
   message: string;
   fix?: string;
   itemIds?: string[];
+  /** connectors referenced by their diagram endpoints so callers can map back to their input */
+  edgeRefs?: Array<{ id: string; from?: string; to?: string }>;
 }
 
 export interface HistoryEntry {
@@ -221,6 +225,9 @@ export interface HistoryEntry {
   timestamp: number;
   commands: BoardCommand[];
   count: number;
+  /** revert entries carry the resulting snapshot so replay stays correct after rollbacks */
+  revertedTo?: number;
+  items?: BoardItems;
 }
 
 const pointSchema = z.object({ x: z.number(), y: z.number() });
@@ -302,28 +309,28 @@ export const commandSchema = z.discriminatedUnion("type", [
       nodes: z.array(z.object({
         id: z.string().optional(),
         label: z.string(),
-        kind: z.enum(NODE_KINDS).optional(),
-        shape: z.enum(NODE_SHAPE_TYPES).optional(),
+        kind: z.enum(NODE_KINDS).optional().describe("semantic color/tag: idea | decision | task | risk | question (shown in legend)"),
+        shape: z.enum(NODE_SHAPE_TYPES).optional().describe("note | rect | ellipse | class | interface | actor | usecase | component | package | decision; default rect"),
         group: z.string().optional().describe("subsystem/container id; declare it in diagram.groups"),
-        role: z.string().max(24).optional().describe("architectural role badge: service / module / store / gate / client ..."),
-      })).min(1).max(30),
+        role: z.string().max(24).optional().describe("role badge; suggested vocabulary: service | module | store | gate | client | port | adapter | kernel | pipeline | tooling | source | cdn | legacy | actor | use case"),
+      })).min(1).max(30).describe("1-30 nodes; every node needs an id when edges are present"),
       edges: z.array(z.object({
         from: z.string(),
         to: z.string(),
-        relation: z.enum(RELATION_KINDS),
+        relation: z.enum(RELATION_KINDS).describe("semantic relation: 依赖 | 导致 | 属于 | 对比 | 下一步 | 数据流向 | 调用 | 关联"),
         fromPort: z.string().optional(),
         toPort: z.string().optional(),
         routeMode: z.enum(EDGE_ROUTES).optional(),
         style: z.enum(EDGE_STYLES).optional().describe("solid = call/dependency (default), dashed = data flow; arrow points along the flow for dashed"),
         label: z.string().max(40).optional(),
         arrow: z.boolean().optional().describe("false = plain association line without arrowhead (UML)"),
-      })).max(60).optional(),
-      layout: z.enum(DIAGRAM_LAYOUTS).optional(),
+      })).max(60).optional().describe("up to 60 edges; endpoints must reference node ids and must not be self loops"),
+      layout: z.enum(DIAGRAM_LAYOUTS).optional().describe("architecture = subsystem columns + layered routing (component detail) | tiers = horizontal layers in groups declaration order (overview) | usecase = actors left + boundary right | flow/timeline/compare = simple grids"),
       origin: pointSchema.optional(),
       title: z.string().max(80).optional().describe("diagram title rendered as a title block"),
       description: z.string().max(200).optional().describe("scope note rendered under the title"),
       direction: z.enum(DIAGRAM_DIRECTIONS).optional().describe("LR = dependency flow left-to-right (default for architecture), TB = top-to-bottom"),
-      groups: z.array(z.object({ id: z.string(), title: z.string().max(40) })).max(12).optional().describe("subsystem containers; members reference group id; laid out as framed columns/rows"),
+      groups: z.array(z.object({ id: z.string(), title: z.string().max(40) })).max(12).optional().describe("up to 12 subsystem containers; nodes reference group id; for tiers the declaration order is the top-to-bottom layer order"),
       detail: z.enum(["full", "overview"]).optional().describe("overview: aggregate to one labeled flow per group pair and drop intra-group edges — use for architecture overviews; full: draw every edge"),
       groupOrder: z.array(z.string()).max(12).optional().describe("explicit left-to-right group order (e.g. actors before system boundary for use case diagrams)"),
     }),
@@ -331,6 +338,19 @@ export const commandSchema = z.discriminatedUnion("type", [
 ]);
 
 export const commandsSchema = z.array(commandSchema).min(1).max(50);
+
+/** Item-level commands only (for the dedicated edit tool). */
+export const itemCommandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("item.add"), actor: z.enum(ACTORS).default("ai"), item: itemInputSchema.extend({ id: z.string().optional() }) }),
+  z.object({ type: z.literal("item.update"), actor: z.enum(ACTORS).default("ai"), id: z.string(), patch: patchSchema }),
+  z.object({ type: z.literal("item.remove"), actor: z.enum(ACTORS).default("ai"), ids: z.array(z.string()).min(1) }),
+]);
+export const itemCommandsSchema = z.array(itemCommandSchema).min(1).max(50).describe("1-50 item commands (add / update / remove)");
+
+/** Diagram command only (for the dedicated diagram tool). */
+export const diagramCommandSchema = commandSchema.options[3]!;
+/** The diagram payload itself (input of the dedicated diagram tool). */
+export const diagramInputSchema = commandSchema.options[3]!.shape.diagram;
 
 export function parseCommands(value: unknown): { success: true; commands: BoardCommand[] } | { success: false; error: RepairError } {
   const result = commandsSchema.safeParse(value);
@@ -349,6 +369,10 @@ export function parseCommands(value: unknown): { success: true; commands: BoardC
       path: `commands.${path}`,
       expected: issue?.message ?? "a valid command batch",
       fix: "fix the field at path and resend the batch",
+      issues: result.error.issues.slice(0, 5).map((entry) => ({
+        path: `commands.${entry.path?.map(String).join(".") ?? ""}`,
+        expected: entry.message,
+      })),
     },
   };
 }
@@ -367,7 +391,30 @@ function validateCommandSemantics(commands: BoardCommand[]): RepairError | null 
   for (let index = 0; index < commands.length; index += 1) {
     const command = commands[index];
     if (command.type !== "diagram") continue;
-    const { nodes, edges } = command.diagram;
+    const { nodes, edges, groups } = command.diagram;
+    const seen = new Set<string>();
+    for (const node of nodes) {
+      if (node.id && seen.has(node.id)) {
+        return {
+          code: "DIAGRAM_DUPLICATE_NODE_ID",
+          path: `commands[${index}].diagram.nodes`,
+          expected: `node id "${node.id}" appears once`,
+          fix: "give every node a unique id",
+        };
+      }
+      if (node.id) seen.add(node.id);
+    }
+    const declared = new Set((groups ?? []).map((group) => group.id));
+    for (const node of nodes) {
+      if (node.group && !declared.has(node.group)) {
+        return {
+          code: "DIAGRAM_UNKNOWN_GROUP",
+          path: `commands[${index}].diagram.nodes`,
+          expected: `node group "${node.group}" is declared in diagram.groups`,
+          fix: "add {id, title} to diagram.groups, or remove the group field",
+        };
+      }
+    }
     if (edges?.length && nodes.some((node) => !node.id)) {
       return {
         code: "DIAGRAM_NODE_ID_REQUIRED",
@@ -379,6 +426,14 @@ function validateCommandSemantics(commands: BoardCommand[]): RepairError | null 
     if (edges?.length) {
       const ids = new Set(nodes.map((node) => node.id));
       for (const edge of edges) {
+        if (edge.from === edge.to) {
+          return {
+            code: "DIAGRAM_SELF_LOOP",
+            path: `commands[${index}].diagram.edges`,
+            expected: `edge endpoints differ (got "${edge.from}" -> "${edge.to}")`,
+            fix: "remove the self edge or point it at another node",
+          };
+        }
         if (!ids.has(edge.from) || !ids.has(edge.to)) {
           return {
             code: "DIAGRAM_EDGE_UNKNOWN_NODE",

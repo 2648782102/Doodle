@@ -1,13 +1,36 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { SNAPSHOT_VERSION, type BoardMeta, type BoardSnapshotFile, type BoardState, type HistoryEntry } from "@doodle/contracts";
+import { applyCommandsToItems } from "@doodle/core";
+import {
+  SNAPSHOT_VERSION,
+  type BoardItems,
+  type BoardMeta,
+  type BoardSnapshotFile,
+  type BoardState,
+  type HistoryEntry,
+} from "@doodle/contracts";
 
 /** On-disk snapshot: contracts' BoardSnapshotFile plus an optional meta block (schemaVersion stays 1). */
 export interface StoredSnapshotFile extends BoardSnapshotFile {
   meta?: BoardMeta;
 }
 
+/** Thrown when the event log cannot rebuild the requested revision. */
+export class HistoryIncompleteError extends Error {
+  readonly code = "HISTORY_INCOMPLETE";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "HistoryIncompleteError";
+  }
+}
+
 const HISTORY_LIMIT = 500;
+
+export interface ReplayResult {
+  items: BoardItems;
+  revision: number;
+}
 
 export class BoardRepository {
   constructor(private readonly dataDir: string) {}
@@ -96,6 +119,60 @@ export class BoardRepository {
   async appendEvent(id: string, entry: HistoryEntry): Promise<void> {
     await fs.mkdir(this.dataDir, { recursive: true });
     await fs.appendFile(this.eventsPath(id), `${JSON.stringify(entry)}\n`, "utf8");
+  }
+
+  /**
+   * Rebuild the board items as they were at `targetRevision` by replaying the complete
+   * event log from an empty board. The log is read in full (never truncated to HISTORY_LIMIT).
+   * Throws HistoryIncompleteError when the log is missing, does not start at revision 1,
+   * or does not reach `targetRevision`.
+   */
+  async replay(id: string, targetRevision: number): Promise<ReplayResult> {
+    let text: string;
+    try {
+      text = await fs.readFile(this.eventsPath(id), "utf8");
+    } catch {
+      throw new HistoryIncompleteError(`event log for board ${id} is missing`);
+    }
+
+    const entries: Array<{ entry: HistoryEntry; index: number }> = [];
+    for (const [index, line] of text.split("\n").entries()) {
+      if (!line.trim()) continue;
+      try {
+        const parsed = JSON.parse(line) as HistoryEntry;
+        if (parsed && typeof parsed.revision === "number") entries.push({ entry: parsed, index });
+      } catch {
+        // Unparsable lines are skipped; a hole that hides revision 1 is caught below.
+      }
+    }
+    if (!entries.length) throw new HistoryIncompleteError(`event log for board ${id} is empty`);
+
+    entries.sort((a, b) => a.entry.revision - b.entry.revision || a.index - b.index);
+    if (entries[0].entry.revision > 1) {
+      throw new HistoryIncompleteError(
+        `event log for board ${id} starts at revision ${entries[0].entry.revision}, history is incomplete`,
+      );
+    }
+    const maxRevision = entries[entries.length - 1].entry.revision;
+    if (targetRevision > maxRevision) {
+      throw new HistoryIncompleteError(
+        `event log for board ${id} only reaches revision ${maxRevision}, cannot replay revision ${targetRevision}`,
+      );
+    }
+
+    let items: BoardItems = {};
+    for (const { entry } of entries) {
+      if (entry.revision > targetRevision) break;
+      // revert entries are state snapshots, not command batches
+      if (entry.items && typeof entry.items === "object") {
+        items = entry.items;
+        continue;
+      }
+      const commands = Array.isArray(entry.commands) ? entry.commands : [];
+      if (!commands.length) continue;
+      items = applyCommandsToItems(items, commands, typeof entry.timestamp === "number" ? entry.timestamp : Date.now()).items;
+    }
+    return { items, revision: targetRevision };
   }
 
   /** Lightweight scan of snapshot files; corrupt entries are skipped, never quarantined. */

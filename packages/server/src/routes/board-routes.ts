@@ -1,7 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { parseCommands, parseExpectedRevision } from "@doodle/contracts";
 import type { Actor, BoardCommand, RepairError } from "@doodle/contracts";
-import { BoardService } from "../services/board-service.js";
+import { measureBoard } from "@doodle/core";
+import { BoardService, historyIncompleteError, invalidRevisionError } from "../services/board-service.js";
+import { HistoryIncompleteError } from "../repos/board-repo.js";
 import { boardToSvg, renderBoardPng } from "../render.js";
 import { invalidBoardIdError, isValidBoardId } from "../board-id.js";
 
@@ -96,7 +98,7 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
   app.post("/api/boards/:id/commands", async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
-    const body = request.body as { commands?: unknown; expected_revision?: unknown } | unknown;
+    const body = request.body as { commands?: unknown; expected_revision?: unknown; dry_run?: unknown } | unknown;
     const rawCommands =
       body && typeof body === "object" && "commands" in body
         ? (body as { commands: unknown }).commands
@@ -110,6 +112,34 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
         : undefined,
     );
     if (!expected.success) return reply.code(400).send({ ERROR_JSON: expected.error });
+
+    const rawDryRun = body && typeof body === "object" && "dry_run" in body ? (body as { dry_run?: unknown }).dry_run : undefined;
+    if (rawDryRun !== undefined && typeof rawDryRun !== "boolean") {
+      return reply.code(400).send({
+        ERROR_JSON: {
+          code: "INVALID_DRY_RUN",
+          path: "dry_run",
+          expected: "true or false",
+          fix: "send dry_run as a boolean, or omit it to write for real",
+        },
+      });
+    }
+    const dryRun = rawDryRun === true;
+
+    if (dryRun) {
+      // Read-only: no snapshot, no event log, no revision bump, no broadcast.
+      const preview = await service.preview(id, parsed.commands as BoardCommand[], expected.revision);
+      if (preview.error) return reply.code(409).send({ ERROR_JSON: preview.error });
+      return {
+        dryRun: true,
+        state: preview.state,
+        touched: preview.touched,
+        diagnosis: preview.diagnosis,
+        metrics: preview.metrics,
+        image: { mimeType: "image/png", base64: renderBoardPng(preview.state).toString("base64") },
+      };
+    }
+
     if (expected.revision === undefined) {
       return reply.code(400).send({
         ERROR_JSON: {
@@ -135,6 +165,37 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
       ...result.state,
       diagnosis: result.diagnosis,
       touched: result.touched,
+      metrics: measureBoard(result.state),
     };
+  });
+
+  app.post("/api/boards/:id/revert", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
+    const body = request.body as { revision?: unknown } | unknown;
+    const revision = body && typeof body === "object" && "revision" in body ? (body as { revision?: unknown }).revision : undefined;
+    if (typeof revision !== "number" || !Number.isInteger(revision) || revision < 0) {
+      return reply.code(400).send({ ERROR_JSON: invalidRevisionError() });
+    }
+    if (!(await service.exists(id))) return reply.code(404).send({ ERROR_JSON: boardNotFoundError() });
+
+    let result: Awaited<ReturnType<BoardService["revert"]>>;
+    try {
+      result = await service.revert(id, revision);
+    } catch (error) {
+      if (error instanceof HistoryIncompleteError || (error as { code?: unknown })?.code === "HISTORY_INCOMPLETE") {
+        return reply.code(409).send({ ERROR_JSON: historyIncompleteError() });
+      }
+      throw error;
+    }
+    if (!result.ok) return reply.code(400).send({ ERROR_JSON: result.error });
+
+    broadcaster.broadcast(id, {
+      revision: result.state.revision,
+      state: result.state,
+      touched: Object.keys(result.state.items),
+      actor: "ai",
+    });
+    return { ...result.state, metrics: result.metrics };
   });
 }

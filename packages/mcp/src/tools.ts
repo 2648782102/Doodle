@@ -1,0 +1,258 @@
+import type { BoardCommand, BoardMeta, BoardState, HistoryEntry } from "@doodle/contracts";
+import { buildHandoff } from "./handoff.js";
+
+export interface DoodleApiErrorPayload {
+  code: string;
+  path?: string;
+  expected?: string;
+  fix?: string;
+  issues?: Array<{ path: string; expected: string }>;
+}
+
+export class DoodleApiError extends Error {
+  payload: unknown;
+  constructor(payload: unknown) {
+    super("Doodle API error");
+    this.payload = payload;
+  }
+}
+
+export interface DoodleApi {
+  get<T>(path: string): Promise<T>;
+  post<T>(path: string, body: unknown): Promise<T>;
+  patch<T>(path: string, body: unknown): Promise<T>;
+}
+
+export function createClient(baseUrl: string): DoodleApi {
+  const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
+    const response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    });
+    const text = await response.text();
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = { error: text };
+    }
+    if (!response.ok) throw new DoodleApiError(payload);
+    return payload as T;
+  };
+  return {
+    get: (path) => call(path),
+    post: (path, body) => call(path, { method: "POST", body: JSON.stringify(body) }),
+    patch: (path, body) => call(path, { method: "PATCH", body: JSON.stringify(body) }),
+  };
+}
+
+export interface ToolOutput {
+  payload: Record<string, unknown>;
+  image?: { base64: string; mimeType: string };
+}
+
+export function errorPayload(error: unknown): DoodleApiErrorPayload {
+  if (!(error instanceof DoodleApiError)) return { code: "UNKNOWN_ERROR", expected: String(error) };
+  const payload = error.payload as { ERROR_JSON?: DoodleApiErrorPayload } | undefined;
+  return payload?.ERROR_JSON ?? { code: "UNKNOWN_ERROR", expected: JSON.stringify(error.payload) };
+}
+
+function projectState(state: BoardState, view: "summary" | "structure" | "full") {
+  if (view === "summary") {
+    const byType: Record<string, number> = {};
+    const byAuthor: Record<string, number> = {};
+    for (const item of Object.values(state.items)) {
+      byType[item.type] = (byType[item.type] ?? 0) + 1;
+      byAuthor[item.author] = (byAuthor[item.author] ?? 0) + 1;
+    }
+    return { id: state.id, revision: state.revision, itemCount: Object.keys(state.items).length, byType, byAuthor };
+  }
+  if (view === "structure") {
+    return {
+      id: state.id,
+      revision: state.revision,
+      items: Object.values(state.items).map((item) => ({
+        id: item.id,
+        type: item.type,
+        x: Math.round(item.x),
+        y: Math.round(item.y),
+        w: Math.round(item.w),
+        h: Math.round(item.h),
+      })),
+    };
+  }
+  return state;
+}
+
+export async function boardGet(
+  api: DoodleApi,
+  baseUrl: string,
+  board: string,
+  params: { view?: "summary" | "structure" | "full"; since_revision?: number; include_image?: boolean },
+): Promise<ToolOutput> {
+  const state = await api.get<BoardState>(`/api/boards/${board}`);
+  const payload: Record<string, unknown> = { board: projectState(state, params.view ?? "summary") };
+  if (params.since_revision !== undefined) {
+    const history = await api.get<HistoryEntry[]>(`/api/boards/${board}/history`);
+    payload.handoff = buildHandoff(history, params.since_revision);
+  }
+  if (params.include_image) {
+    const response = await fetch(`${baseUrl}/api/boards/${board}/png`);
+    if (!response.ok) throw new DoodleApiError({ ERROR_JSON: { code: "EXPORT_FAILED", expected: `png ${response.status}` } });
+    const base64 = Buffer.from(await response.arrayBuffer()).toString("base64");
+    return { payload, image: { base64, mimeType: "image/png" } };
+  }
+  return { payload };
+}
+
+async function currentRevision(api: DoodleApi, board: string): Promise<number> {
+  const state = await api.get<BoardState>(`/api/boards/${board}`);
+  return state.revision;
+}
+
+interface SubmitParams {
+  commands: BoardCommand[];
+  expected_revision?: number;
+  dry_run?: boolean;
+  replace?: boolean;
+}
+
+interface CommandsResponse {
+  revision?: number;
+  dryRun?: boolean;
+  touched?: string[];
+  diagnosis?: unknown[];
+  metrics?: unknown;
+  image?: { base64: string; mimeType: string };
+}
+
+export async function submitCommands(api: DoodleApi, board: string, params: SubmitParams): Promise<ToolOutput> {
+  let commands = params.commands;
+  if (params.replace) {
+    const state = await api.get<BoardState>(`/api/boards/${board}`);
+    const ids = Object.keys(state.items);
+    if (ids.length) commands = [{ type: "item.remove", actor: "ai", ids }, ...commands];
+  }
+  const expected = params.expected_revision ?? (await currentRevision(api, board));
+  const response = await api.post<CommandsResponse>(`/api/boards/${board}/commands`, {
+    commands,
+    expected_revision: expected,
+    ...(params.dry_run ? { dry_run: true } : {}),
+  });
+  if (response.dryRun) {
+    return {
+      payload: {
+        PREVIEW_JSON: {
+          metrics: response.metrics ?? null,
+          diagnosis: response.diagnosis ?? [],
+          touched: response.touched ?? [],
+        },
+      },
+      ...(response.image ? { image: response.image } : {}),
+    };
+  }
+  return {
+    payload: {
+      CHANGE_JSON: { revision: response.revision, applied: commands.length },
+      DIAGNOSIS_JSON: response.diagnosis ?? [],
+      METRICS_JSON: response.metrics ?? null,
+    },
+  };
+}
+
+export async function boardRevert(api: DoodleApi, board: string, revision: number): Promise<ToolOutput> {
+  const response = await api.post<BoardState & { metrics?: unknown }>(`/api/boards/${board}/revert`, { revision });
+  return { payload: { CHANGE_JSON: { revision: response.revision }, METRICS_JSON: response.metrics ?? null } };
+}
+
+export async function boardList(api: DoodleApi): Promise<ToolOutput> {
+  return { payload: { boards: await api.get<BoardMeta[]>("/api/boards") } };
+}
+
+export async function boardCreate(api: DoodleApi, baseUrl: string, name?: string): Promise<ToolOutput> {
+  const created = await api.post<{ id: string; name: string }>("/api/boards", name === undefined ? {} : { name });
+  return { payload: { id: created.id, name: created.name, panelUrl: `${baseUrl}/?board=${created.id}` } };
+}
+
+export async function boardRename(api: DoodleApi, board: string, name: string): Promise<ToolOutput> {
+  const meta = await api.patch<BoardMeta>(`/api/boards/${board}`, { name });
+  return { payload: { id: meta.id, name: meta.name } };
+}
+
+export async function boardHistory(api: DoodleApi, board: string): Promise<ToolOutput> {
+  return { payload: { history: await api.get<HistoryEntry[]>(`/api/boards/${board}/history`) } };
+}
+
+export const GUIDE = {
+  conventions: [
+    "先选版式：汇报级架构图 layout=tiers + detail=overview；组件级细节 layout=architecture + detail=full；用例图 layout=usecase。",
+    "groups 划分子系统容器（虚线框）；tiers 的层序 = groups 声明顺序（自上而下）。",
+    "edge.style：solid=调用/依赖（默认），dashed=数据流（箭头必须沿真实流向）；UML 关联用 arrow:false + label:\"\"。",
+    "edge.relation 只能取 依赖/导致/属于/对比/下一步/数据流向/调用/关联；显示名用 edge.label 覆盖。",
+    "node.role 是徽章（建议词表 service/module/store/gate/client/port/adapter/kernel/pipeline/tooling/source/cdn/legacy/actor/use case）；node.kind 是语义色。",
+    "每个 node 给稳定 id；边不能自环、不能引用未声明的 id；node.group 必须在 groups 里声明。",
+    "迭代：先 dry_run 看 metrics/diagnosis/预览图，满意再提交；要整图重画用 replace:true。",
+    "诊断 DIAGNOSIS_JSON 的 edgeRefs 给出交叉/穿节点连线的 from->to，据此在布局级调整（移动节点后重新 diagram）。",
+  ],
+  layouts: {
+    architecture: "子系统竖列 + 全局分层布线（Sugiyama dummy 链），组件级细节",
+    tiers: "按 groups 声明顺序的横向分层条带，概览用 detail=overview",
+    usecase: "参与者组自动居左、系统边界居右",
+    flow: "简单网格（flow/timeline/compare）",
+  },
+  limits: { nodes: 30, edges: 60, groups: 12, commandsPerBatch: 50, nameMaxLength: 60 },
+  examples: {
+    architectureOverview: {
+      type: "diagram",
+      actor: "ai",
+      diagram: {
+        title: "订单系统架构",
+        description: "范围：运行时组件",
+        layout: "tiers",
+        detail: "overview",
+        groups: [
+          { id: "web", title: "① 接入层" },
+          { id: "svc", title: "② 服务层" },
+          { id: "data", title: "③ 数据层" },
+        ],
+        nodes: [
+          { id: "api", label: "API 网关", group: "web", role: "gateway" },
+          { id: "order", label: "订单服务", group: "svc", role: "service" },
+          { id: "pay", label: "支付服务", group: "svc", role: "service" },
+          { id: "db", label: "订单库", group: "data", role: "store" },
+        ],
+        edges: [
+          { from: "api", to: "order", relation: "调用" },
+          { from: "order", to: "pay", relation: "调用" },
+          { from: "order", to: "db", relation: "数据流向", style: "dashed" },
+        ],
+      },
+    },
+    useCase: {
+      type: "diagram",
+      actor: "ai",
+      diagram: {
+        title: "商城用例",
+        layout: "usecase",
+        groups: [
+          { id: "actors", title: "参与者" },
+          { id: "system", title: "商城系统边界" },
+        ],
+        nodes: [
+          { id: "buyer", label: "买家", shape: "actor", group: "actors", role: "actor" },
+          { id: "browse", label: "浏览商品", shape: "usecase", group: "system", role: "use case" },
+          { id: "checkout", label: "下单支付", shape: "usecase", group: "system", role: "use case" },
+        ],
+        edges: [
+          { from: "buyer", to: "browse", relation: "关联", arrow: false, label: "" },
+          { from: "buyer", to: "checkout", relation: "关联", arrow: false, label: "" },
+          { from: "checkout", to: "browse", relation: "依赖", style: "dashed", label: "«include»" },
+        ],
+      },
+    },
+  },
+};
+
+export function boardGuide(): ToolOutput {
+  return { payload: { GUIDE } };
+}
