@@ -279,8 +279,8 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
   edges.forEach((edge) => {
     const fromId = resolve(edge.from);
     const toId = resolve(edge.to);
-    const from = rects.get(fromId);
-    const to = rects.get(toId);
+    const from = rects.get(fromId) ?? frames.get(fromId);
+    const to = rects.get(toId) ?? frames.get(toId);
     if (!from || !to) return;
     const sameGroup = groupOf.get(fromId) === groupOf.get(toId);
     const pre = sugRoutes.get(`${fromId}->${toId}`);
@@ -301,14 +301,19 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       fromSide = sideAt(from, start);
       toSide = sideAt(to, end);
     } else {
-      [fromSide, toSide] = sideOf.get(edge)!;
+      const preset = sideOf.get(edge);
+      if (preset) {
+        [fromSide, toSide] = preset;
+      } else {
+        [fromSide, toSide] = sidesFor(from, to, false, nodeObstacles);
+      }
       start = portPoint(from, fromSide);
       end = portPoint(to, toSide);
       const fromGroup = groupOf.get(fromId);
       const toGroup = groupOf.get(toId);
       const obstacles = [
         ...nodeObstacles.filter((rect) => rect !== from && rect !== to),
-        ...[...frames.entries()].filter(([gid]) => gid !== fromGroup && gid !== toGroup).map(([, rect]) => rect),
+        ...[...frames.entries()].filter(([gid]) => gid !== fromId && gid !== toId && gid !== fromGroup && gid !== toGroup).map(([, rect]) => rect),
       ];
       route = routeOrthogonal(start, fromSide, end, toSide, obstacles);
     }
@@ -374,26 +379,26 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     数据流向: "数据流",
     关联: "关联",
   };
-  const combos = new Map<string, { style: "solid" | "dashed"; arrow: boolean; text: string }>();
+  const combos = new Map<string, { style: "solid" | "dashed"; arrow: boolean; texts: string[] }>();
   for (const edge of edges) {
     const style = edge.style ?? "solid";
     const text = edge.label ?? edge.relation;
-    const key = `${style}|${edge.arrow !== false}|${text}`;
-    if (!combos.has(key)) combos.set(key, { style, arrow: edge.arrow !== false, text });
+    const key = `${style}|${edge.arrow !== false}`;
+    const entry = combos.get(key) ?? { style, arrow: edge.arrow !== false, texts: [] };
+    if (!entry.texts.includes(text)) entry.texts.push(text);
+    combos.set(key, entry);
   }
   const legend: Array<{ sample: "solid" | "dashed" | NodeKind | "frame"; arrow?: boolean; label: string }> = [];
-  const comboList = [...combos.values()];
-  const shownCombos = comboList.slice(0, 12);
-  for (const combo of shownCombos) {
+  for (const combo of combos.values()) {
     const line = `${combo.style === "dashed" ? "虚线" : "实线"}${combo.arrow ? "" : "（无箭头）"}`;
-    const meaning = combo.text ? `${combo.text}${MEANING[combo.text] ? `（${MEANING[combo.text]}）` : ""}` : "关联";
+    const texts = combo.texts.length ? combo.texts : [""];
+    const shown = texts.slice(0, 4).map((text) => (text ? `${text}${MEANING[text] ? `（${MEANING[text]}）` : ""}` : "关联"));
+    const meaning = shown.join(" / ") + (texts.length > 4 ? ` 等 ${texts.length} 种` : "");
     legend.push({ sample: combo.style, arrow: combo.arrow, label: `${line} = ${meaning}` });
-  }
-  if (comboList.length > shownCombos.length) {
-    legend.push({ sample: "solid", arrow: true, label: `…另有 ${comboList.length - shownCombos.length} 种线型未在图例列出` });
   }
   for (const kind of usedKinds) legend.push({ sample: kind, label: `节点色 = ${KIND_LABELS[kind]}` });
   if (frames.size) legend.push({ sample: "frame", label: "虚线容器 = 子系统分组 / 系统边界" });
+  if (input.legend === false) return items;
   const legendTop = bounds.y + bounds.h + 48;
   const perColumn = Math.ceil(legend.length / 2);
   legend.forEach((entry, index) => {

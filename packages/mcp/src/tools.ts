@@ -176,6 +176,26 @@ export async function boardRevert(api: DoodleApi, board: string, revision: numbe
   return { payload: { CHANGE_JSON: { revision: response.revision }, METRICS_JSON: response.metrics ?? null } };
 }
 
+/** Dry-run the same diagram under several layouts and return their metrics side by side. */
+export async function compareLayouts(
+  api: DoodleApi,
+  board: string,
+  diagram: Record<string, unknown>,
+  layouts: string[],
+): Promise<ToolOutput> {
+  const revision = await currentRevision(api, board);
+  const variants = [];
+  for (const layout of layouts) {
+    const response = await api.post<CommandsResponse>(`/api/boards/${board}/commands`, {
+      commands: [{ type: "diagram", actor: "ai", diagram: { ...diagram, layout } }],
+      expected_revision: revision,
+      dry_run: true,
+    });
+    variants.push({ layout, metrics: response.metrics ?? null, diagnosis: response.diagnosis ?? [] });
+  }
+  return { payload: { VARIANTS_JSON: variants } };
+}
+
 export async function boardList(api: DoodleApi): Promise<ToolOutput> {
   return { payload: { boards: await api.get<BoardMeta[]>("/api/boards") } };
 }
@@ -212,7 +232,12 @@ export const GUIDE = {
     "edge.label 是自由文本，原样渲染（如 «include»、发起支付）；diagram 不支持 routeMode（布局决定走线）。",
     "dry_run 预览的是合并结果；要预览整图重画请同时传 replace:true（PREVIEW_JSON.mode 显示 merge/replace）。",
     "提交成功默认不回图；需要成图传 include_image:true（或再调 board_get include_image）。",
-    "layout=usecase 下 detail 无效（始终全画）。",
+    "layout=usecase：参与者纵向堆叠在左、用例在边界内网格；关联线每参与者一条竖直通道、端口自动展开；direction/detail 在该版式下无效。",
+    "同层多边已分配独立 lane 与展开端口；若 overlaps 仍非 0，通常是同一节点向同一方向出线过多——减少并发边或把目标拆到相邻层。",
+    "board_edit 新建 line 不给 route 也会按两端节点自动生成；手工连线不会被自动重路由（引擎连线带 autoRoute 才会跟随节点移动）。",
+    "board_edit 里关联线要无标签用 labelHidden:true；线色请显式给深色（如 #64748b），默认 #fde68a 在米色底上几乎看不见。",
+    "不确定版式时用 board_diagram 的 try_layouts 一次比较多个 layout 的 metrics（不落盘）。",
+    "单批 commands 上限 50 条；需要更多时分多次 board_edit（每次带最新 expected_revision）。",
   ],
   itemFields: {
     "item.add.item": "type(note|rect|ellipse|line|stroke|text|frame|class|interface|actor|usecase|component|package|decision) · x · y · w · h · text · color · 可选 kind/role/style/arrow/labelHidden/z/fontSize/locked/points/route/relation/startItemId/endItemId",
@@ -226,7 +251,7 @@ export const GUIDE = {
     usecase: "参与者组自动居左、系统边界居右",
     flow: "简单网格（flow/timeline/compare）",
   },
-  limits: { nodes: 30, edges: 60, groups: 12, commandsPerBatch: 50, nameMaxLength: 60 },
+  limits: { nodes: 30, edges: 60, groups: 12, commandsPerBatch: 50, nameMaxLength: 60, groupTitleMaxLength: 40, edgeLabelMaxLength: 40, descriptionMaxLength: 200, titleMaxLength: 80 },
   examples: {
     architectureOverview: {
       type: "diagram",

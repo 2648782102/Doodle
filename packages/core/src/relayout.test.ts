@@ -42,4 +42,15 @@ describe("rerouteMoved", () => {
     const blocker = { x: 150, y: -40, w: 100, h: 60 };
     expect(polylineHitsRect(route, { x: blocker.x - 14, y: blocker.y - 14, w: blocker.w + 28, h: blocker.h + 28 })).toBe(false);
   });
+
+  it("gives connectors without a route an initial route", () => {
+    const items: BoardItems = {
+      a: node("a", 0, 0),
+      b: node("b", 300, 0),
+      fresh: { ...line("fresh", false), route: undefined },
+    };
+    const patches = rerouteMoved(items, new Set(), { includeRouteless: true });
+    expect(patches.map((patch) => patch.id)).toEqual(["fresh"]);
+    expect(patches[0].patch.route.length).toBeGreaterThanOrEqual(2);
+  });
 });

@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import {
   commandsSchema,
+  DIAGRAM_LAYOUTS,
   diagramInputSchema,
   itemCommandsSchema,
   VIEW_LEVELS,
@@ -16,6 +17,7 @@ import {
   boardList,
   boardRename,
   boardRevert,
+  compareLayouts,
   createClient,
   errorPayload,
   submitCommands,
@@ -81,18 +83,21 @@ server.registerTool(
       replace: z.boolean().default(false),
       dry_run: z.boolean().default(false),
       include_image: z.boolean().default(false).describe("attach the rendered PNG after a successful write"),
+      try_layouts: z.array(z.enum(DIAGRAM_LAYOUTS)).max(4).optional().describe("dry-run the same diagram under several layouts and return their metrics side by side (nothing is written)"),
       board: boardParam,
     }),
   },
-  async ({ diagram, expected_revision, replace, dry_run, include_image, board }) =>
+  async ({ diagram, expected_revision, replace, dry_run, include_image, try_layouts, board }) =>
     safe(() =>
-      submitCommands(api, board ?? BOARD_ID, {
-        commands: [{ type: "diagram", actor: "ai", diagram } as BoardCommand],
-        expected_revision,
-        replace,
-        dry_run,
-        include_image,
-      }),
+      try_layouts?.length
+        ? compareLayouts(api, board ?? BOARD_ID, diagram as unknown as Record<string, unknown>, try_layouts)
+        : submitCommands(api, board ?? BOARD_ID, {
+            commands: [{ type: "diagram", actor: "ai", diagram } as BoardCommand],
+            expected_revision,
+            replace,
+            dry_run,
+            include_image,
+          }),
     ),
 );
 

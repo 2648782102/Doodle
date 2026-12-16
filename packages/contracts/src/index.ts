@@ -175,6 +175,8 @@ export interface DiagramInput {
   groupOrder?: string[];
   /** left-to-right order of node ids inside their group/band; the layout keeps it (no barycenter reshuffle) */
   nodeOrder?: string[];
+  /** false = no legend block (default true) */
+  legend?: boolean;
 }
 
 export type BoardCommand =
@@ -340,6 +342,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       detail: z.enum(["full", "overview"]).optional().describe("overview: aggregate to one labeled flow per group pair and drop intra-group edges — use for architecture overviews; full: draw every edge"),
       groupOrder: z.array(z.string()).max(12).optional().describe("explicit left-to-right group order (e.g. actors before system boundary for use case diagrams)"),
       nodeOrder: z.array(z.string()).max(30).optional().describe("left-to-right order of node ids inside their group/band; the layout keeps this order instead of reshuffling"),
+      legend: z.boolean().optional().describe("false = omit the legend block"),
     }),
   }),
 ]);

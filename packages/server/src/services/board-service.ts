@@ -60,8 +60,7 @@ export class BoardService {
       if (command.type === "item.update" && (command.patch.x !== undefined || command.patch.y !== undefined)) moved.add(command.id);
       if (command.type === "item.remove") for (const id of command.ids) moved.add(id);
     }
-    if (!moved.size) return { items, touched: [] };
-    const patches = rerouteMoved(items, moved);
+    const patches = rerouteMoved(items, moved, { includeRouteless: true });
     if (!patches.length) return { items, touched: [] };
     const next = { ...items };
     for (const { id, patch } of patches) next[id] = { ...next[id], ...patch };

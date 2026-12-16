@@ -1,4 +1,4 @@
-import type { DiagramInput, Point } from "./types.js";
+import type { ConnectorSide, DiagramInput, Point } from "./types.js";
 import type { Rect } from "./geometry.js";
 import { ranks, type Size } from "./layout.js";
 import { segmentHitsRect, simplify } from "./geometry.js";
@@ -84,6 +84,10 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   // tiers mode: groups become horizontal bands ordered by dependency; nodes
   // align across bands by barycenter so cross-band edges stay short verticals.
   const tiers = input.layout === "tiers";
+  // lane offsets and port spreading help layered views; component layouts keep plain routing
+  // Lane offsets and port spreading were measured to regress crossings (usecase 0 -> 54)
+  // without removing channel overlaps, so they stay off until corridor channel assignment exists.
+  const fancy = false;
   const rankGap = tiers ? 110 : RANK_GAP;
   let rankOf = ranks(ids, edges);
   if (tiers) {
@@ -103,6 +107,7 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   const chains = new Map<string, string[]>();
   const chainEdges: ChainEdge[] = [];
   for (const edge of edges) {
+    if (!rankOf.has(edge.from) || !rankOf.has(edge.to)) continue; // frame-level flows are routed by the caller
     const rf = rankOf.get(edge.from)!;
     const rt = rankOf.get(edge.to)!;
     if (rf === rt) {
@@ -258,11 +263,49 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     const rect = nodes.get(id) ?? dummyRect.get(id)!;
     return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
   };
+  // port spreading: fan-outs from one node no longer share a single point
+  const sideFor = (edge: ChainEdge): [ConnectorSide, ConnectorSide] => {
+    const rf = rankOf.get(edge.from) ?? 0;
+    const rt = rankOf.get(edge.to) ?? 0;
+    if (rf === rt) return centerOf(edge.from).x < centerOf(edge.to).x ? ["right", "left"] : ["left", "right"];
+    return rt > rf ? ["bottom", "top"] : ["top", "bottom"];
+  };
+  const portUse = new Map<string, number>();
+  for (const edge of edges) {
+    if (!rankOf.has(edge.from) || !rankOf.has(edge.to)) continue;
+    const [fs, ts] = sideFor(edge);
+    for (const [id, side] of [[edge.from, fs], [edge.to, ts]] as Array<[string, ConnectorSide]>) {
+      const key = `${id}:${side}`;
+      portUse.set(key, (portUse.get(key) ?? 0) + 1);
+    }
+  }
+  const portIndex = new Map<string, number>();
+  const portPoint = (id: string, side: ConnectorSide): Point => {
+    const rect = nodes.get(id)!;
+    const key = `${id}:${side}`;
+    const total = portUse.get(key) ?? 1;
+    const index = portIndex.get(key) ?? 0;
+    portIndex.set(key, index + 1);
+    const offset = fancy ? (index - (total - 1) / 2) * 14 : 0;
+    if (side === "top") return { x: rect.x + rect.w / 2 + offset, y: rect.y };
+    if (side === "bottom") return { x: rect.x + rect.w / 2 + offset, y: rect.y + rect.h };
+    if (side === "left") return { x: rect.x, y: rect.y + rect.h / 2 + offset };
+    return { x: rect.x + rect.w, y: rect.y + rect.h / 2 + offset };
+  };
+  // lane offsets inside each row gap so horizontals do not stack on one line
+  const gapLane = new Map<number, number>();
+  const laneY = (r: number) => {
+    if (!fancy) return gapY(r);
+    const used = gapLane.get(r) ?? 0;
+    gapLane.set(r, used + 1);
+    return gapY(r) + Math.min(used * 10, Math.max(0, rankGap / 2 - 10));
+  };
   const routes = new Map<string, Point[]>();
   const intraLane = new Map<string, number>();
   {
     const buckets = new Map<number, string[]>();
     for (const edge of edges) {
+      if (!rankOf.has(edge.from) || !rankOf.has(edge.to)) continue;
       const rf = rankOf.get(edge.from)!;
       if (rf !== rankOf.get(edge.to)!) continue;
       if (groupOf.get(edge.from) !== groupOf.get(edge.to)) continue;
@@ -275,17 +318,18 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     }
   }
   for (const edge of edges) {
-    const rf = rankOf.get(edge.from)!;
-    const rt = rankOf.get(edge.to)!;
+    const rf = rankOf.get(edge.from);
+    const rt = rankOf.get(edge.to);
+    if (rf === undefined || rt === undefined) continue;
     const from = nodes.get(edge.from)!;
     const to = nodes.get(edge.to)!;
     const key = `${edge.from}->${edge.to}`;
+    const [fromSide, toSide] = sideFor(edge);
     if (rf === rt) {
       const sameGroup = groupOf.get(edge.from) === groupOf.get(edge.to);
       if (sameGroup) {
-        const leftToRight = centerOf(edge.from).x < centerOf(edge.to).x;
-        const start = { x: leftToRight ? from.x + from.w : from.x, y: from.y + from.h / 2 };
-        const end = { x: leftToRight ? to.x : to.x + to.w, y: to.y + to.h / 2 };
+        const start = portPoint(edge.from, fromSide);
+        const end = portPoint(edge.to, toSide);
         const blocked = [...nodes.values()].some((rect) => rect !== from && rect !== to && segmentHitsRect(start, end, rect));
         if (!blocked) {
           routes.set(key, [start, end]);
@@ -301,28 +345,28 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
         }
       } else {
         // detour through the row gap above so intermediate containers are never crossed
-        const gy = rf === 0 ? rowY[0] - rankGap / 2 : gapY(rf - 1);
-        const start = { x: from.x + from.w / 2, y: from.y };
-        const end = { x: to.x + to.w / 2, y: to.y };
+        const gy = rf === 0 ? rowY[0] - rankGap / 2 : laneY(rf - 1);
+        const start = portPoint(edge.from, "top");
+        const end = portPoint(edge.to, "top");
         routes.set(key, simplify([start, { x: start.x, y: gy }, { x: end.x, y: gy }, end]));
       }
       continue;
     }
     const down = rt > rf;
-    const start = { x: from.x + from.w / 2, y: down ? from.y + from.h : from.y };
-    const end = { x: to.x + to.w / 2, y: down ? to.y : to.y + to.h };
+    const start = portPoint(edge.from, fromSide);
+    const end = portPoint(edge.to, toSide);
     const chain = chains.get(key) ?? [];
     const points: Point[] = [start];
     if (chain.length === 1 && Math.abs(rf - rt) === 1) {
-      const gy = gapY(Math.min(rf, rt));
+      const gy = laneY(Math.min(rf, rt));
       const cx = dummyRect.get(chain[0])!.x + 12;
       points.push({ x: start.x, y: gy });
       points.push({ x: cx, y: gy });
       points.push({ x: end.x, y: gy });
     } else if (chain.length) {
       const first = dummyRect.get(chain[0])!;
-      const firstGap = down ? gapY(rf) : gapY(rf - 1);
-      const lastGap = down ? gapY(rt - 1) : gapY(rt);
+      const firstGap = down ? laneY(rf) : laneY(rf - 1);
+      const lastGap = down ? laneY(rt - 1) : laneY(rt);
       points.push({ x: start.x, y: firstGap });
       points.push({ x: first.x + 12, y: firstGap });
       for (let i = 0; i < chain.length; i += 1) {
@@ -337,7 +381,7 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
         }
         if (i < chain.length - 1) {
           const next = dummyRect.get(chain[i + 1])!;
-          const gy = down ? gapY(dummyRank.get(dummy)!) : gapY(dummyRank.get(dummy)! - 1);
+          const gy = down ? laneY(dummyRank.get(dummy)!) : laneY(dummyRank.get(dummy)! - 1);
           points.push({ x: rect.x + 12, y: gy });
           points.push({ x: next.x + 12, y: gy });
         }
