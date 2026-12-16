@@ -1,5 +1,5 @@
 import type { BoardItem, BoardState } from "./types.js";
-import { collinearOverlap, detourLength, polylinesCross, polylineHitsRect, type Rect } from "./geometry.js";
+import { collinearOverlap, crossingPoints, detourLength, polylineHitsRect, type Rect } from "./geometry.js";
 
 export interface BoardMetrics {
   width: number;
@@ -46,8 +46,7 @@ export function measureBoard(state: BoardState): BoardMetrics {
     for (let j = i + 1; j < lines.length; j += 1) {
       const a = lines[i];
       const b = lines[j];
-      if (a.startItemId === b.endItemId || a.endItemId === b.startItemId) continue;
-      if (polylinesCross(routeOf(a), routeOf(b))) crossings += 1;
+      crossings += crossingPoints(routeOf(a), routeOf(b)).length;
     }
   }
   let throughNodes = 0;

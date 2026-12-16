@@ -207,7 +207,7 @@ export interface RepairError {
   /** what the server actually received at `path` (truncated) — distinguishes a wrong value from an encoding problem */
   received?: string;
   /** additional validation problems (up to 5) so one round trip can fix them all */
-  issues?: Array<{ path: string; expected: string }>;
+  issues?: Array<{ path: string; expected: string; code?: string; fix?: string; received?: string }>;
 }
 
 export type ExpectedRevisionResult =
@@ -253,7 +253,16 @@ export interface HistoryEntry {
   items?: BoardItems;
 }
 
-const pointSchema = z.object({ x: z.number(), y: z.number() });
+// Bounds that keep the renderer safe: absurd coordinates used to crash PNG export.
+const COORD_LIMIT = 1_000_000;
+const SIZE_LIMIT = 100_000;
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
+const coordSchema = () => z.number().finite().min(-COORD_LIMIT).max(COORD_LIMIT);
+const sizeSchema = () => z.number().finite().min(0).max(SIZE_LIMIT);
+const safeText = <T extends z.ZodType<string>>(schema: T) =>
+  schema.refine((value) => !CONTROL_CHARS.test(value), { message: "text must not contain control characters (e.g. NUL)" });
+
+const pointSchema = z.object({ x: coordSchema(), y: coordSchema() });
 const portSchema = z.object({
   id: z.string(),
   side: z.enum(CONNECTOR_SIDES),
@@ -265,11 +274,11 @@ const portSchema = z.object({
 
 const itemInputSchema = z.object({
   type: z.enum(ITEM_TYPES),
-  x: z.number(),
-  y: z.number(),
-  w: z.number(),
-  h: z.number(),
-  text: z.string().default(""),
+  x: coordSchema(),
+  y: coordSchema(),
+  w: sizeSchema(),
+  h: sizeSchema(),
+  text: safeText(z.string().default("")),
   color: z.string().default("#fde68a"),
   points: z.array(pointSchema).optional(),
   kind: z.enum(NODE_KINDS).optional(),
@@ -298,11 +307,11 @@ const itemInputSchema = z.object({
 
 const patchSchema = z
   .object({
-    x: z.number(),
-    y: z.number(),
-    w: z.number(),
-    h: z.number(),
-    text: z.string(),
+    x: coordSchema(),
+    y: coordSchema(),
+    w: sizeSchema(),
+    h: sizeSchema(),
+    text: safeText(z.string()),
         color: z.string(),
         kind: z.enum(NODE_KINDS),
         relation: z.string(),
@@ -337,7 +346,7 @@ export const commandSchema = z.discriminatedUnion("type", [
     diagram: z.object({
       nodes: z.array(z.object({
         id: z.string().optional(),
-        label: z.string(),
+        label: safeText(z.string()),
         kind: z.enum(NODE_KINDS).optional().describe("semantic color/tag: idea | decision | task | risk | question (shown in legend)"),
         shape: z.enum(NODE_SHAPE_TYPES).optional().describe("note | rect | ellipse | class | interface | actor | usecase | component | package | decision; default rect"),
         group: z.string().optional().describe("subsystem/container id; declare it in diagram.groups"),
@@ -351,15 +360,15 @@ export const commandSchema = z.discriminatedUnion("type", [
         toPort: z.string().optional(),
         style: z.enum(EDGE_STYLES).optional().describe("solid = call/dependency (default), dashed = data flow; arrow points along the flow for dashed"),
         marker: z.enum(EDGE_MARKERS).optional().describe("line-end marker: arrow (default) | none | generalization (hollow triangle, UML inheritance) | composition (filled diamond at the start) | aggregation (hollow diamond at the start)"),
-        label: z.string().max(40).optional(),
+        label: safeText(z.string().max(40)).optional(),
         arrow: z.boolean().optional().describe("false = plain association line without arrowhead (UML)"),
       })).max(60).optional().describe("up to 60 edges; endpoints must reference node ids and must not be self loops"),
       layout: z.enum(DIAGRAM_LAYOUTS).optional().describe("architecture = subsystem columns + layered routing (component detail) | tiers = horizontal layers in groups declaration order (overview) | usecase = actors left + boundary right | flow/timeline/compare = simple grids"),
       origin: pointSchema.optional(),
-      title: z.string().max(80).optional().describe("diagram title rendered as a title block"),
-      description: z.string().max(200).optional().describe("scope note rendered under the title"),
+      title: safeText(z.string().max(80)).optional().describe("diagram title rendered as a title block"),
+      description: safeText(z.string().max(200)).optional().describe("scope note rendered under the title"),
       direction: z.enum(DIAGRAM_DIRECTIONS).optional().describe("LR = dependency flow left-to-right (default for architecture), TB = top-to-bottom"),
-      groups: z.array(z.object({ id: z.string(), title: z.string().max(40) })).max(12).optional().describe("up to 12 subsystem containers; nodes reference group id; for tiers the declaration order is the top-to-bottom layer order"),
+      groups: z.array(z.object({ id: z.string(), title: safeText(z.string().max(40)) })).max(12).optional().describe("up to 12 subsystem containers; nodes reference group id; for tiers the declaration order is the top-to-bottom layer order"),
       detail: z.enum(["full", "overview"]).optional().describe("overview: aggregate to one labeled flow per group pair and drop intra-group edges — use for architecture overviews; full: draw every edge"),
       groupOrder: z.array(z.string()).max(12).optional().describe("explicit left-to-right group order (e.g. actors before system boundary for use case diagrams)"),
       nodeOrder: z.array(z.string()).max(30).optional().describe("left-to-right order of node ids inside their group/band; the layout keeps this order instead of reshuffling"),
@@ -426,78 +435,168 @@ export function parseCommands(value: unknown): { success: true; commands: BoardC
   };
 }
 
+interface SemanticProblem {
+  code: string;
+  path: string;
+  expected: string;
+  fix: string;
+  received?: string;
+}
+
+const RELATIONS = RELATION_KINDS as readonly string[];
+
+/** Collect every semantic problem so one round trip can fix them all. */
 function validateCommandSemantics(commands: BoardCommand[]): RepairError | null {
+  const problems: SemanticProblem[] = [];
   const actors = new Set(commands.map((command) => command.actor));
   if (actors.size > 1) {
-    return {
+    problems.push({
       code: "MIXED_ACTORS",
       path: "commands[].actor",
       expected: "all commands in one batch must share the same actor",
       fix: "split human and AI commands into separate batches",
       received: [...actors].join(","),
-    };
+    });
   }
 
-  for (let index = 0; index < commands.length; index += 1) {
-    const command = commands[index];
-    if (command.type !== "diagram") continue;
-    const { nodes, edges, groups } = command.diagram;
-    const seen = new Set<string>();
-    for (const node of nodes) {
-      if (node.id && seen.has(node.id)) {
-        return {
-          code: "DIAGRAM_DUPLICATE_NODE_ID",
-          path: `commands[${index}].diagram.nodes`,
-          expected: `node id "${node.id}" appears once`,
-          fix: "give every node a unique id",
-          received: node.id,
-        };
+  commands.forEach((command, index) => {
+    if (command.type === "diagram") {
+      const { nodes, edges, groups, nodeOrder, groupOrder } = command.diagram;
+      const seen = new Set<string>();
+      for (const node of nodes) {
+        if (!node.id) continue;
+        if (seen.has(node.id)) {
+          problems.push({
+            code: "DIAGRAM_DUPLICATE_NODE_ID",
+            path: `commands[${index}].diagram.nodes`,
+            expected: `node id "${node.id}" appears once`,
+            fix: "give every node a unique id",
+            received: node.id,
+          });
+        }
+        seen.add(node.id);
       }
-      if (node.id) seen.add(node.id);
-    }
-    const declared = new Set((groups ?? []).map((group) => group.id));
-    for (const node of nodes) {
-      if (node.group && !declared.has(node.group)) {
-        return {
-          code: "DIAGRAM_UNKNOWN_GROUP",
-          path: `commands[${index}].diagram.nodes`,
-          expected: `node group "${node.group}" is declared in diagram.groups`,
-          fix: "add {id, title} to diagram.groups, or remove the group field",
-          received: node.group,
-        };
+      const declared = new Set<string>();
+      for (const group of groups ?? []) {
+        if (declared.has(group.id)) {
+          problems.push({
+            code: "DIAGRAM_DUPLICATE_GROUP_ID",
+            path: `commands[${index}].diagram.groups`,
+            expected: `group id "${group.id}" appears once`,
+            fix: "give every group a unique id",
+            received: group.id,
+          });
+        }
+        declared.add(group.id);
       }
-    }
-    if (edges?.length && nodes.some((node) => !node.id)) {
-      return {
-        code: "DIAGRAM_NODE_ID_REQUIRED",
-        path: `commands[${index}].diagram.nodes`,
-        expected: "every node needs an id when edges are present",
-        fix: "add a stable id to every node so edges can reference them",
-      };
-    }
-    if (edges?.length) {
+      for (const node of nodes) {
+        if (node.group && !declared.has(node.group)) {
+          problems.push({
+            code: "DIAGRAM_UNKNOWN_GROUP",
+            path: `commands[${index}].diagram.nodes`,
+            expected: `node group "${node.group}" is declared in diagram.groups`,
+            fix: "add {id, title} to diagram.groups, or remove the group field",
+            received: node.group,
+          });
+        }
+      }
+      for (const id of nodeOrder ?? []) {
+        if (!seen.has(id)) {
+          problems.push({
+            code: "DIAGRAM_UNKNOWN_ORDER_ID",
+            path: `commands[${index}].diagram.nodeOrder`,
+            expected: "ids of nodes declared in diagram.nodes",
+            fix: "use node ids from diagram.nodes",
+            received: id,
+          });
+        }
+      }
+      for (const id of groupOrder ?? []) {
+        if (!declared.has(id)) {
+          problems.push({
+            code: "DIAGRAM_UNKNOWN_ORDER_ID",
+            path: `commands[${index}].diagram.groupOrder`,
+            expected: "ids of groups declared in diagram.groups",
+            fix: "use group ids from diagram.groups",
+            received: id,
+          });
+        }
+      }
+      if (edges?.length && nodes.some((node) => !node.id)) {
+        problems.push({
+          code: "DIAGRAM_NODE_ID_REQUIRED",
+          path: `commands[${index}].diagram.nodes`,
+          expected: "every node needs an id when edges are present",
+          fix: "add a stable id to every node so edges can reference them",
+        });
+      }
       const ids = new Set(nodes.map((node) => node.id));
-      for (const edge of edges) {
+      for (const edge of edges ?? []) {
         if (edge.from === edge.to) {
-          return {
+          problems.push({
             code: "DIAGRAM_SELF_LOOP",
             path: `commands[${index}].diagram.edges`,
             expected: `edge endpoints differ (got "${edge.from}" -> "${edge.to}")`,
             fix: "remove the self edge or point it at another node",
             received: `${edge.from}->${edge.to}`,
-          };
+          });
         }
         if (!ids.has(edge.from) || !ids.has(edge.to)) {
-          return {
+          problems.push({
             code: "DIAGRAM_EDGE_UNKNOWN_NODE",
             path: `commands[${index}].diagram.edges`,
             expected: "edge endpoints must reference declared node ids",
             fix: "use ids from diagram.nodes in from/to",
             received: JSON.stringify({ from: edge.from, to: edge.to }),
-          };
+          });
         }
       }
     }
-  }
-  return null;
+    if (command.type === "item.add" && command.item.type === "line") {
+      const item = command.item as { startItemId?: string; endItemId?: string; relation?: string };
+      if (item.startItemId && item.startItemId === item.endItemId) {
+        problems.push({
+          code: "ITEM_SELF_LOOP",
+          path: `commands[${index}].item`,
+          expected: "startItemId and endItemId differ",
+          fix: "point the line at another item",
+          received: item.startItemId,
+        });
+      }
+      if (item.relation && !RELATIONS.includes(item.relation)) {
+        problems.push({
+          code: "INVALID_RELATION",
+          path: `commands[${index}].item.relation`,
+          expected: `one of ${RELATIONS.join(" | ")}`,
+          fix: "use a relation from the list",
+          received: item.relation,
+        });
+      }
+    }
+    if (command.type === "item.update") {
+      const relation = (command.patch as { relation?: string }).relation;
+      if (relation !== undefined && !RELATIONS.includes(relation)) {
+        problems.push({
+          code: "INVALID_RELATION",
+          path: `commands[${index}].patch.relation`,
+          expected: `one of ${RELATIONS.join(" | ")}`,
+          fix: "use a relation from the list",
+          received: relation,
+        });
+      }
+    }
+  });
+
+  if (!problems.length) return null;
+  const [first] = problems;
+  return {
+    ...first,
+    issues: problems.slice(0, 5).map((problem) => ({
+      path: problem.path,
+      expected: problem.expected,
+      code: problem.code,
+      fix: problem.fix,
+      ...(problem.received ? { received: problem.received } : {}),
+    })),
+  };
 }

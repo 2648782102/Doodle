@@ -408,6 +408,9 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   }
   const gapYFor = (key: string, gap: number) => (input.lanes ? laneOf.get(`${key}@${gap}`)?.y ?? gapY(gap) : laneY(gap));
   const gapSlot = (key: string, gap: number) => (input.lanes ? laneOf.get(`${key}@${gap}`)?.slot ?? 0 : 0);
+  // in lanes mode chains stay on the trunk; only adjacent edges are separated (never adding crossings)
+  const chainGapY = (key: string, gap: number) => (input.lanes ? gapY(gap) : gapYFor(key, gap));
+  const chainSlot = (key: string, gap: number) => (input.lanes ? 0 : gapSlot(key, gap));
   const intraLane = new Map<string, number>();
   {
     const buckets = new Map<number, string[]>();
@@ -475,14 +478,14 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
       points.push({ x: end.x, y: gy });
     } else if (chain.length) {
       const first = dummyRect.get(chain[0])!;
-      const firstGap = gapYFor(key, down ? rf : rf - 1);
-      const lastGap = gapYFor(key, down ? rt - 1 : rt);
+      const firstGap = chainGapY(key, down ? rf : rf - 1);
+      const lastGap = chainGapY(key, down ? rt - 1 : rt);
       points.push({ x: start.x, y: firstGap });
       points.push({ x: first.x + 12, y: firstGap });
       for (let i = 0; i < chain.length; i += 1) {
         const dummy = chain[i];
         const rect = dummyRect.get(dummy)!;
-        const channelX = rect.x + 12 + gapSlot(key, down ? dummyRank.get(dummy)! : dummyRank.get(dummy)! - 1) * 6;
+        const channelX = rect.x + 12 + chainSlot(key, down ? dummyRank.get(dummy)! : dummyRank.get(dummy)! - 1) * 6;
         if (down) {
           points.push({ x: channelX, y: rect.y });
           points.push({ x: channelX, y: rect.y + rect.h });
@@ -492,13 +495,13 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
         }
         if (i < chain.length - 1) {
           const next = dummyRect.get(chain[i + 1])!;
-          const gy = gapYFor(key, down ? dummyRank.get(dummy)! : dummyRank.get(dummy)! - 1);
+          const gy = chainGapY(key, down ? dummyRank.get(dummy)! : dummyRank.get(dummy)! - 1);
           points.push({ x: channelX, y: gy });
-          points.push({ x: next.x + 12 + gapSlot(key, down ? dummyRank.get(dummy)! : dummyRank.get(dummy)! - 1) * 6, y: gy });
+          points.push({ x: next.x + 12 + chainSlot(key, down ? dummyRank.get(dummy)! : dummyRank.get(dummy)! - 1) * 6, y: gy });
         }
       }
       const lastRect = dummyRect.get(chain[chain.length - 1])!;
-      points.push({ x: lastRect.x + 12 + gapSlot(key, down ? rt - 1 : rt) * 6, y: lastGap });
+      points.push({ x: lastRect.x + 12 + chainSlot(key, down ? rt - 1 : rt) * 6, y: lastGap });
       points.push({ x: end.x, y: lastGap });
     }
     points.push(end);

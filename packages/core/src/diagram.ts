@@ -138,14 +138,17 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
 
   const sizes = new Map<string, Size>();
   input.nodes.forEach((node, index) => {
+    const isClass = node.shape === "class" || node.shape === "interface";
     const box = labelBox(node.label, {
       fontSize: 16,
       minW: 150,
-      maxW: 260,
+      maxW: isClass ? 320 : 260,
       minH: 76,
       padY: node.kind || node.role ? 36 : 22,
+      maxLines: isClass ? 12 : 4,
     });
-    sizes.set(ids[index], { w: box.w, h: box.h });
+    // class boxes carry a title bar above the body lines
+    sizes.set(ids[index], { w: box.w, h: box.h + (isClass ? 36 : 0) });
   });
 
   // grid layouts only when there is nothing to route; a flow with edges gets the layered engine

@@ -1,5 +1,5 @@
 import type { BoardItem, BoardState, BoardWarning } from "./types.js";
-import { collinearOverlap, detourLength, polylinesCross, polylineHitsRect, segmentCrossing, type Rect } from "./geometry.js";
+import { collinearOverlap, crossingPoints, detourLength, polylineHitsRect, type Rect } from "./geometry.js";
 import { wrapLabel } from "./text.js";
 
 function boxOf(item: BoardItem) {
@@ -108,34 +108,25 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       const a = lines[i];
       const b = lines[j];
       if (!a.startItemId || !b.startItemId) continue; // legend samples etc.
-      if (a.startItemId && a.startItemId === b.endItemId) continue;
-      if (a.endItemId && a.endItemId === b.startItemId) continue;
-      if (!polylinesCross(routeOf(a), routeOf(b))) continue;
-      crossings += 1;
+      const points = crossingPoints(routeOf(a), routeOf(b));
+      if (!points.length) continue;
+      crossings += points.length;
       crossingIds.push(a.id, b.id);
       if (crossingPairs.length < 8) {
-        const ra = routeOf(a);
-        const rb = routeOf(b);
-        let point: { x: number; y: number } | null = null;
-        for (let p = 0; p < ra.length - 1 && !point; p += 1) {
-          for (let q = 0; q < rb.length - 1 && !point; q += 1) point = segmentCrossing(ra[p], ra[p + 1], rb[q], rb[q + 1]);
-        }
-        if (point) {
-          crossingPairs.push({
-            a: { id: a.id, from: a.startItemId, to: a.endItemId },
-            b: { id: b.id, from: b.startItemId, to: b.endItemId },
-            x: Math.round(point.x),
-            y: Math.round(point.y),
-          });
-        }
+        crossingPairs.push({
+          a: { id: a.id, from: a.startItemId, to: a.endItemId },
+          b: { id: b.id, from: b.startItemId, to: b.endItemId },
+          x: Math.round(points[0].x),
+          y: Math.round(points[0].y),
+        });
       }
     }
   }
   if (crossings > 0) {
     warnings.push({
       code: "LINE_CROSSING",
-      message: `${crossings} 处连线交叉`,
-      fix: "优先 item.update 移动交叉对端点节点的位置后重新 diagram（布局级消交叉）；单边改 route 只做局部避让，不保证全局交叉下降",
+      message: `${crossings} 处连线交叉（明细仅列前 ${Math.min(8, crossingPairs.length)} 对）`,
+      fix: "优先 item.update 移动交叉对端点节点的位置后重新 diagram（布局级消交叉）；或用 board_edit 只改这两条边的 route（无需移动节点）",
       itemIds: [...new Set(crossingIds)].slice(0, 8),
       edgeRefs: edgeRefsOf(items, crossingIds),
       ...(crossingPairs.length ? { crossings: crossingPairs } : {}),
@@ -153,11 +144,12 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     }
   }
   if (through.length) {
+    const throughLines = new Set(through).size;
     warnings.push({
       code: "EDGE_THROUGH_NODE",
-      message: `${through.length} 条连线穿过无关节点`,
+      message: `${throughLines} 条连线穿过无关节点（共 ${through.length} 处）`,
       fix: "用 diagram 重新生成（自动避障布线），或 item.update 修正 route",
-      itemIds: [...new Set(through)].slice(0, 5),
+      itemIds: [...new Set(through)].slice(0, 8),
       edgeRefs: edgeRefsOf(items, through),
     });
   }
@@ -168,7 +160,6 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       const a = lines[i];
       const b = lines[j];
       if (!a.startItemId || !b.startItemId) continue;
-      if (a.startItemId === b.endItemId || a.endItemId === b.startItemId) continue;
       if (collinearOverlap(routeOf(a), routeOf(b)) >= 24) overlappingPairs.push(a.id, b.id);
     }
   }
@@ -246,7 +237,8 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     if (!item.text) return false;
     const fontSize = item.fontSize ?? 16;
     const lines = wrapLabel(item.text, item.w * 0.8, fontSize, 8);
-    return lines.length * fontSize * 1.3 > item.h + 4;
+    const titleBar = item.type === "class" || item.type === "interface" ? 36 : 0;
+    return lines.length * fontSize * 1.3 > item.h - titleBar + 4;
   });
   if (overflowing.length) {
     warnings.push({
@@ -254,6 +246,17 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       message: `${overflowing.length} 个图形的文字放不下`,
       fix: "加高或加宽该图形，或精简文字",
       itemIds: overflowing.slice(0, 8).map((item) => item.id),
+    });
+  }
+
+  const hiddenLabels = lines.filter((line) => line.labelHidden && line.text);
+  if (hiddenLabels.length) {
+    warnings.push({
+      code: "LABEL_HIDDEN",
+      message: `${hiddenLabels.length} 条连线的标签被自动隐藏（标签比边长）`,
+      fix: "用 board_edit 设 labelHidden:false 并给 labelAt，或加长该边 / 缩短标签",
+      itemIds: hiddenLabels.slice(0, 8).map((line) => line.id),
+      edgeRefs: edgeRefsOf(items, hiddenLabels.map((line) => line.id)),
     });
   }
 

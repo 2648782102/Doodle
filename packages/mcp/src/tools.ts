@@ -26,10 +26,23 @@ export interface DoodleApi {
 
 export function createClient(baseUrl: string): DoodleApi {
   const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
-    const response = await fetch(`${baseUrl}${path}`, {
-      ...init,
-      headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}${path}`, {
+        ...init,
+        headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+      });
+    } catch (error) {
+      throw new DoodleApiError({
+        ERROR_JSON: {
+          code: "BACKEND_UNAVAILABLE",
+          path: "DOODLE_URL",
+          expected: `a reachable Doodle server at ${baseUrl}`,
+          fix: "start the server (node packages/server/dist/main.js) and retry",
+          received: error instanceof Error ? error.message : String(error),
+        },
+      });
+    }
     const text = await response.text();
     let payload: unknown;
     try {
@@ -225,7 +238,13 @@ export const GUIDE = {
     "lanes 现在是安全的：先全部走主干，再只在不新增交叉的前提下把边分离到独立 lane（重叠减少、交叉不上升）。",
     "手工连线必须带 startItemId/endItemId 才计入 metrics；不带端点的 line 会让 connectors=0、指标全 0 是假象（诊断会报 UNCOUNTED_LINES）。纯装饰线不带端点即可。",
     "文字支持 \\n 硬换行（每段仍按宽度自动折行）；class / interface 的第一行是类名（标题栏），其余行是属性/方法。",
-    "UML 关系用 edge.marker：generalization（空心三角，继承）、composition（实心菱形，组合）、aggregation（空心菱形，聚合）、none（无箭头）。",
+    "UML 关系用 edge.marker：generalization（空心三角，继承）、composition（实心菱形，组合）、aggregation（空心菱形，聚合）、none（无箭头）；marker 优先级高于 arrow。",
+    "class / interface 框高度按行数自适应（最多 12 行）；TEXT_OVERFLOW 会把标题栏算进去。",
+    "同一批 stdin 里的多个 tools/call 是并发执行的——有先后依赖（先写后读）时必须分开发送。",
+    "item.update 改节点 x/y/w/h 会让引擎连线自动跟随；同一批里显式给了该线的 route（或 autoRoute:false）则尊重你的 route。容器 frame 不会跟随节点，需要单独 item.update。",
+    "对齐与方向：alignColumns 只保证跨层同列（不是父节点居中）；direction 对 tiers 无效。",
+    "标签比边长时会被自动隐藏，并报 LABEL_HIDDEN 诊断（带 edgeRefs）——需要标签就用 board_edit 设 labelHidden:false + labelAt。",
+    "只读与预览不会创建画板：对不存在的 board 调 board_get / board_history / dry_run 会返回 BOARD_NOT_FOUND；item.update / item.remove 指向不存在的 id 会返回 ITEM_NOT_FOUND；语义错误一次返回最多 5 条 issues。",
     "item.add 的 id 不能与已有 item 重复（会报 ITEM_ID_EXISTS）；equalFrames:true 让所有容器等宽贯穿（泳道带、矩阵行）。",
     "诊断新增 UNCOUNTED_LINES（连线没端点没计入统计）、ITEM_OVERLAP（图形互相压盖）、TEXT_OVERFLOW（文字放不下）。",
     "先选版式：汇报级架构图 layout=tiers + detail=overview；组件级细节 layout=architecture + detail=full；用例图 layout=usecase。",
@@ -259,8 +278,8 @@ export const GUIDE = {
     "单批 commands 上限 50 条；需要更多时分多次 board_edit（每次带最新 expected_revision）。",
   ],
   itemFields: {
-    "item.add.item": "type(note|rect|ellipse|line|stroke|text|frame|class|interface|actor|usecase|component|package|decision) · x · y · w · h · text · color · 可选 kind/role/style/arrow/labelHidden/z/fontSize/locked/points/route/relation/startItemId/endItemId",
-    "item.update.patch": "x · y · w · h · text · color · kind · relation · points · route · z · fontSize · locked · style · role · labelAt · arrow · labelHidden",
+    "item.add.item": "type(note|rect|ellipse|line|stroke|text|frame|class|interface|actor|usecase|component|package|decision) · x · y · w · h · text · color · 可选 kind/role/style/arrow/marker/labelHidden/z/fontSize/locked/points/route/relation/startItemId/endItemId",
+    "item.update.patch": "x · y · w · h · text · color · kind · relation · points · route · z · fontSize · locked · style · role · labelAt · arrow · marker · labelHidden · hops · autoRoute",
     "item.remove.ids": "要删除的 item id 数组（≥1）",
     note: "移动节点不会自动重路由连线：改节点 x/y 后，用同批 item.update 更新相关 line 的 route（绝对坐标点数组）。",
   },

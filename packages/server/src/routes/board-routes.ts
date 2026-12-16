@@ -47,7 +47,12 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
   app.post("/api/boards", async (request, reply) => {
     const name = parseBoardName(request.body);
     if (name === null) return reply.code(400).send({ ERROR_JSON: invalidBoardNameError() });
-    const id = `board_${Date.now().toString(36)}`;
+    // unique id: timestamp alone collides when several boards are created in the same millisecond
+    let id = `board_${Date.now().toString(36)}`;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      id = `board_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      if (!(await service.exists(id))) break;
+    }
     const state = await service.ensure(id, name);
     return { id, name: state.name ?? id };
   });
@@ -72,18 +77,21 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
   app.get("/api/boards/:id", async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
+    if (!(await service.exists(id))) return reply.code(404).send({ ERROR_JSON: boardNotFoundError() });
     return service.getState(id);
   });
 
   app.get("/api/boards/:id/history", async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
+    if (!(await service.exists(id))) return reply.code(404).send({ ERROR_JSON: boardNotFoundError() });
     return service.getHistory(id);
   });
 
   app.get("/api/boards/:id/png", async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
+    if (!(await service.exists(id))) return reply.code(404).send({ ERROR_JSON: boardNotFoundError() });
     const state = await service.getState(id);
     return reply.type("image/png").send(renderBoardPng(state));
   });
@@ -91,6 +99,7 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
   app.get("/api/boards/:id/svg", async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!isValidBoardId(id)) return reply.code(400).send({ ERROR_JSON: invalidBoardIdError() });
+    if (!(await service.exists(id))) return reply.code(404).send({ ERROR_JSON: boardNotFoundError() });
     const state = await service.getState(id);
     return reply.type("image/svg+xml").send(boardToSvg(state));
   });
@@ -126,10 +135,12 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
     }
     const dryRun = rawDryRun === true;
 
-    const duplicate = await service.duplicateIdError(id, parsed.commands as BoardCommand[]);
-    if (duplicate) return reply.code(400).send({ ERROR_JSON: duplicate });
+    const invalid = await service.validateBatch(id, parsed.commands as BoardCommand[]);
+    if (invalid) return reply.code(400).send({ ERROR_JSON: invalid });
 
     if (dryRun) {
+      // a preview must never create a board
+      if (!(await service.exists(id))) return reply.code(404).send({ ERROR_JSON: boardNotFoundError() });
       // Read-only: no snapshot, no event log, no revision bump, no broadcast.
       const preview = await service.preview(id, parsed.commands as BoardCommand[], expected.revision);
       if (preview.error) return reply.code(409).send({ ERROR_JSON: preview.error });

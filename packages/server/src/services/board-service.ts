@@ -56,19 +56,25 @@ export class BoardService {
   /** Engine-generated connectors follow moved endpoints; manual connectors stay untouched. */
   private withReroute(items: BoardItems, commands: BoardCommand[]): { items: BoardItems; touched: string[] } {
     const moved = new Set<string>();
+    const pinned = new Set<string>();
     for (const command of commands) {
-      if (command.type === "item.update" && (command.patch.x !== undefined || command.patch.y !== undefined)) moved.add(command.id);
+      if (command.type === "item.update") {
+        const patch = command.patch;
+        if (patch.x !== undefined || patch.y !== undefined || patch.w !== undefined || patch.h !== undefined) moved.add(command.id);
+        // an explicit route (or autoRoute:false) in the same batch must win over auto re-routing
+        if (patch.route !== undefined || patch.autoRoute === false) pinned.add(command.id);
+      }
       if (command.type === "item.remove") for (const id of command.ids) moved.add(id);
     }
-    const patches = rerouteMoved(items, moved, { includeRouteless: true });
+    const patches = rerouteMoved(items, moved, { includeRouteless: true, pinned });
     if (!patches.length) return { items, touched: [] };
     const next = { ...items };
     for (const { id, patch } of patches) next[id] = { ...next[id], ...patch };
     return { items: next, touched: patches.map((entry) => entry.id) };
   }
 
-  /** item.add must not silently overwrite an existing item. */
-  async duplicateIdError(id: string, commands: BoardCommand[]): Promise<RepairError | null> {
+  /** Batch pre-check: no silent overwrite on item.add, no fake success on update/remove of missing ids. */
+  async validateBatch(id: string, commands: BoardCommand[]): Promise<RepairError | null> {
     let items: BoardItems;
     try {
       items = (await this.loadRecord(id)).items;
@@ -79,7 +85,29 @@ export class BoardService {
     const added = new Set<string>();
     for (let index = 0; index < commands.length; index += 1) {
       const command = commands[index];
-      if (command.type === "item.remove") for (const removed of command.ids) present.delete(removed);
+      if (command.type === "item.remove") {
+        for (const removed of command.ids) {
+          if (!present.has(removed)) {
+            return {
+              code: "ITEM_NOT_FOUND",
+              path: `commands[${index}].ids`,
+              expected: "ids of items that exist on the board",
+              fix: "call board_get to see existing ids, or drop the missing id",
+              received: removed,
+            };
+          }
+          present.delete(removed);
+        }
+      }
+      if (command.type === "item.update" && !present.has(command.id)) {
+        return {
+          code: "ITEM_NOT_FOUND",
+          path: `commands[${index}].id`,
+          expected: "the id of an item that exists on the board",
+          fix: "call board_get to see existing ids",
+          received: command.id,
+        };
+      }
       if (command.type === "item.add" && command.item.id) {
         const itemId = command.item.id;
         if (present.has(itemId) || added.has(itemId)) {
@@ -207,7 +235,7 @@ export class BoardService {
       const result = applyCommandsToItems(record.items, commands, timestamp);
       const rerouted = this.withReroute(result.items, commands);
       const items = rerouted.items;
-      const touched = [...result.touched, ...rerouted.touched];
+      const touched = [...new Set([...result.touched, ...rerouted.touched])];
 
       if (!result.touched.length) {
         return { state: currentState, touched: [], diagnosis: diagnoseBoard(currentState) };
@@ -295,7 +323,7 @@ export class BoardService {
     };
     return {
       state: previewState,
-      touched: [...result.touched, ...rerouted.touched],
+      touched: [...new Set([...result.touched, ...rerouted.touched])],
       diagnosis: diagnoseBoard(previewState),
       metrics: measureBoard(previewState),
     };

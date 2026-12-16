@@ -223,30 +223,41 @@ describe("board routes", () => {
     });
   });
 
-  it("dry_run previews without broadcasting, persisting or bumping the revision", async () => {
+  it("dry_run on a missing board returns 404 and creates nothing", async () => {
     const broadcasts: Array<{ id: string; message: Record<string, unknown> }> = [];
     const { app, dir } = await makeAppWithDir(broadcasts);
 
     const response = await postCommands(app, 0, { dry_run: true });
+    expect(response.statusCode).toBe(404);
+    expect(response.json().ERROR_JSON.code).toBe("BOARD_NOT_FOUND");
+    expect(broadcasts).toHaveLength(0);
+    expect(await fs.readdir(dir)).toHaveLength(0);
+  });
+
+  it("dry_run previews without broadcasting, persisting or bumping the revision", async () => {
+    const broadcasts: Array<{ id: string; message: Record<string, unknown> }> = [];
+    const { app, dir } = await makeAppWithDir(broadcasts);
+    await postCommands(app, 0); // create the board
+    broadcasts.length = 0;
+    const before = (await fs.readdir(dir)).sort();
+
+    const response = await postCommands(app, 1, { dry_run: true });
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.dryRun).toBe(true);
-    expect(body.state.revision).toBe(0);
-    expect(Object.keys(body.state.items)).toHaveLength(1);
+    expect(body.state.revision).toBe(1);
+    expect(Object.keys(body.state.items)).toHaveLength(2);
     expect(body.touched).toHaveLength(1);
     expect(Array.isArray(body.diagnosis)).toBe(true);
-    expect(body.metrics.items).toBe(1);
-    expect(body.metrics.nodes).toBe(1);
+    expect(body.metrics.items).toBe(2);
     expect(body.image.mimeType).toBe("image/png");
     expect(Buffer.from(body.image.base64, "base64").subarray(0, 4).toString("hex")).toBe("89504e47");
 
     expect(broadcasts).toHaveLength(0);
-    expect((await fs.readdir(dir)).some((file) => file.startsWith("b.json") || file.startsWith("b.events"))).toBe(false);
-    // a dry run must not even create an in-memory record
-+    expect(await app.inject({ method: "GET", url: "/api/boards" }).then((response) => response.json())).toEqual([]);
+    expect((await fs.readdir(dir)).sort()).toEqual(before);
     const current = await app.inject({ method: "GET", url: "/api/boards/b" });
-    expect(current.json().revision).toBe(0);
-    expect(Object.keys(current.json().items)).toHaveLength(0);
+    expect(current.json().revision).toBe(1);
+    expect(Object.keys(current.json().items)).toHaveLength(1);
   });
 
   it("dry_run returns 409 REVISION_CONFLICT for a stale expected revision", async () => {

@@ -53,6 +53,24 @@ export function segmentCrossing(a: Point, b: Point, c: Point, d: Point): Point |
   return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
 }
 
+/**
+ * All proper crossing points of two polylines, ignoring crossings that happen
+ * right at a shared endpoint (chained edges meeting at a node port).
+ */
+export function crossingPoints(p: Point[], q: Point[], tolerance = 6): Point[] {
+  const found: Point[] = [];
+  const endpoints = [p[0], p[p.length - 1], q[0], q[q.length - 1]];
+  for (let i = 0; i < p.length - 1; i += 1) {
+    for (let j = 0; j < q.length - 1; j += 1) {
+      const point = segmentCrossing(p[i], p[i + 1], q[j], q[j + 1]);
+      if (!point) continue;
+      if (endpoints.some((end) => end && Math.hypot(end.x - point.x, end.y - point.y) <= tolerance)) continue;
+      found.push(point);
+    }
+  }
+  return found;
+}
+
 export type EdgeMarker = "arrow" | "generalization" | "composition" | "aggregation";
 
 /** Polygon for a line-end marker. Triangles sit at the end, diamonds at the start. */

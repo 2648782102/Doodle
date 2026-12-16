@@ -15,6 +15,8 @@ const KIND_BADGES: Record<NodeKind, string> = {
 
 function escapeXml(value: string): string {
   return value
+    // characters that are illegal in XML 1.0 would make the renderer fail
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -204,19 +206,32 @@ export function boardToSvg(state: BoardState): string {
   const maxY = Math.max(...bounds.map((b) => b.y2)) + 40;
   const width = maxX - minX;
   const height = maxY - minY;
+  // keep the raster canvas bounded: extreme coordinates must not crash the renderer
+  const MAX_CANVAS = 8000;
+  const safeWidth = Number.isFinite(width) && width > 0 ? width : 800;
+  const safeHeight = Number.isFinite(height) && height > 0 ? height : 400;
+  const safeMinX = Number.isFinite(minX) ? minX : 0;
+  const safeMinY = Number.isFinite(minY) ? minY : 0;
+  const scale = Math.min(1, MAX_CANVAS / safeWidth, MAX_CANVAS / safeHeight);
+  const outWidth = Math.max(1, Math.round(safeWidth * scale));
+  const outHeight = Math.max(1, Math.round(safeHeight * scale));
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${minX} ${minY} ${width} ${height}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="${safeMinX} ${safeMinY} ${safeWidth} ${safeHeight}">
     <defs>
       <marker id="png-arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
         <path d="M0,0 L0,9 L8,4.5 z" fill="#475569" />
       </marker>
     </defs>
-    <rect x="${minX}" y="${minY}" width="${width}" height="${height}" fill="${PAPER}" />
+      <rect x="${safeMinX}" y="${safeMinY}" width="${safeWidth}" height="${safeHeight}" fill="${PAPER}" />
     ${items.map(renderItem).join("\n")}
   </svg>`;
 }
 
 export function renderBoardPng(state: BoardState): Buffer {
   const svg = boardToSvg(state);
-  return new Resvg(svg).render().asPng();
+  try {
+    return new Resvg(svg).render().asPng();
+  } catch (error) {
+ throw new Error(`PNG render failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }

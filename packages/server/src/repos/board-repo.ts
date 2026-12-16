@@ -110,7 +110,7 @@ export class BoardRepository {
       revision: snapshot.revision,
       itemCount: Object.keys(snapshot.items).length,
     };
-    const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
+    const temp = `${target}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     const file: StoredSnapshotFile = { schemaVersion: SNAPSHOT_VERSION, state: snapshot, meta };
     await fs.writeFile(temp, JSON.stringify(file, null, 2), "utf8");
     await fs.rename(temp, target);
