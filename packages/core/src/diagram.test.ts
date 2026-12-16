@@ -163,4 +163,47 @@ describe("diagram command", () => {
       }
     }
   });
+
+  it("lays out a compact use case diagram with plain associations and a faithful legend", () => {
+    const items = diagramToItems(
+      {
+        title: "用例",
+        layout: "usecase",
+        groups: [
+          { id: "actors", title: "参与者" },
+          { id: "system", title: "系统边界" },
+        ],
+        nodes: [
+          { id: "user", label: "用户", shape: "actor", group: "actors", role: "actor" },
+          { id: "admin", label: "管理员", shape: "actor", group: "actors", role: "actor" },
+          { id: "a", label: "下单", shape: "usecase", group: "system", role: "use case" },
+          { id: "b", label: "支付", shape: "usecase", group: "system", role: "use case" },
+          { id: "c", label: "审计", shape: "usecase", group: "system", role: "use case" },
+        ],
+        edges: [
+          { from: "user", to: "a", relation: "关联", arrow: false, label: "" },
+          { from: "admin", to: "c", relation: "关联", arrow: false, label: "" },
+          { from: "a", to: "b", relation: "依赖", style: "dashed", label: "«include»" },
+        ],
+      },
+      "ai",
+      1,
+    );
+    const user = items.find((item) => item.id === "user")!;
+    const boundary = items.find((item) => item.type === "frame" && item.text === "系统边界")!;
+    expect(user.x).toBeLessThan(boundary.x);
+    for (const id of ["a", "b", "c"]) {
+      const rect = items.find((item) => item.id === id)!;
+      expect(rect.x).toBeGreaterThan(boundary.x);
+      expect(rect.x + rect.w).toBeLessThan(boundary.x + boundary.w);
+    }
+    const association = items.find((item) => item.type === "line" && item.startItemId === "user")!;
+    expect(association.arrow).toBe(false);
+    expect(association.text).toBe("");
+    const include = items.find((item) => item.type === "line" && item.startItemId === "a")!;
+    expect(include.text).toBe("«include»");
+    const legendText = items.filter((item) => item.type === "text").map((item) => item.text);
+    expect(legendText.some((text) => text.includes("无箭头"))).toBe(true);
+    expect(legendText.some((text) => text.includes("«include»"))).toBe(true);
+  });
 });

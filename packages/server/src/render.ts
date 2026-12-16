@@ -74,13 +74,13 @@ function renderItem(item: BoardItem): string {
     const points = item.route?.length
       ? item.route
       : [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
-    const label = item.text || item.relation || "";
+    const label = item.labelHidden ? "" : item.text || item.relation || "";
     const labelWidth = Math.max(36, label.length * 14 + 12);
     const labelPoint = item.labelAt ?? labelAnchor(points);
     const mx = labelPoint.x;
     const my = labelPoint.y;
     return `
-      <polyline points="${points.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"${item.style === "dashed" ? ' stroke-dasharray="8 6"' : ""} marker-end="url(#png-arrow)" />
+      <polyline points="${points.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"${item.style === "dashed" ? ' stroke-dasharray="8 6"' : ""}${item.arrow === false ? "" : ' marker-end="url(#png-arrow)"'} />
       ${label ? `<g>
         <rect x="${mx - labelWidth / 2}" y="${my - 22}" width="${labelWidth}" height="20" rx="8" fill="${PAPER}" stroke="#d8d2c4" />
         <text x="${mx}" y="${my - 8}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#475569" text-anchor="middle">${escapeXml(label)}</text>

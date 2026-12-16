@@ -175,7 +175,14 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       nodes: input.nodes.map((node, index) => ({ ...node, id: ids[index] })),
       edges: edges.map((edge) => ({ ...edge, from: resolve(edge.from), to: resolve(edge.to) })),
     };
-    const layout = layoutSugiyama(layoutInput, sizes);
+    let effective = layoutInput;
+    if (input.layout === "usecase") {
+      // actor groups first (left), then system boundary groups in declaration order
+      const actorGroups = new Set(layoutInput.nodes.filter((node) => node.shape === "actor").map((node) => node.group ?? "__solo__"));
+      const all = (input.groups ?? []).map((group) => group.id);
+      effective = { ...layoutInput, groupOrder: [...all.filter((gid) => actorGroups.has(gid)), ...all.filter((gid) => !actorGroups.has(gid))] };
+    }
+    const layout = layoutSugiyama(effective, sizes);
     for (const [id, rect] of layout.nodes) rects.set(id, rect);
     for (const [gid, rect] of layout.frames) frames.set(gid, rect);
     for (const node of layoutInput.nodes) groupOf.set(node.id!, node.group ?? "__solo__");
@@ -314,11 +321,12 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       y: start.y,
       w: end.x - start.x,
       h: end.y - start.y,
-      text: edge.relation,
+      text: edge.label !== undefined ? edge.label : edge.relation,
       relation: edge.relation,
-      ...(edge.label ? { text: edge.label } : {}),
+      ...(edge.label === "" ? { labelHidden: true } : {}),
       color: style === "dashed" ? DATA_INK : SOLID_INK,
       style,
+      ...(edge.arrow === false ? { arrow: false } : {}),
       startItemId: fromId,
       endItemId: toId,
       fromPortId: edge.fromPort ?? fromSide,
@@ -356,18 +364,37 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     items.push({ id: createId("scope"), type: "text", x: bounds.x, y: bounds.y - 40, w: 720, h: 26, text: input.description, color: MUTED, fontSize: 13, z: 4, ...base });
   }
 
-  // legend
-  const legend: Array<{ sample: "solid" | "dashed" | NodeKind | "frame"; label: string }> = [];
-  if (usedStyles.has("solid")) legend.push({ sample: "solid", label: "实线 = 调用 / 依赖" });
-  if (usedStyles.has("dashed")) legend.push({ sample: "dashed", label: "虚线 = 数据流（箭头沿流向）" });
+  // legend: derived from what this diagram actually uses, not engine defaults
+  const MEANING: Record<string, string> = {
+    "«include»": "包含",
+    "«extend»": "扩展",
+    调用: "调用/依赖",
+    依赖: "依赖",
+    数据流向: "数据流",
+    关联: "关联",
+  };
+  const combos = new Map<string, { style: "solid" | "dashed"; arrow: boolean; text: string }>();
+  for (const edge of edges) {
+    const style = edge.style ?? "solid";
+    const text = edge.label ?? edge.relation;
+    const key = `${style}|${edge.arrow !== false}|${text}`;
+    if (!combos.has(key)) combos.set(key, { style, arrow: edge.arrow !== false, text });
+  }
+  const legend: Array<{ sample: "solid" | "dashed" | NodeKind | "frame"; arrow?: boolean; label: string }> = [];
+  for (const combo of [...combos.values()].slice(0, 6)) {
+    const line = `${combo.style === "dashed" ? "虚线" : "实线"}${combo.arrow ? "" : "（无箭头）"}`;
+    const meaning = combo.text ? `${combo.text}${MEANING[combo.text] ? `（${MEANING[combo.text]}）` : ""}` : "关联";
+    legend.push({ sample: combo.style, arrow: combo.arrow, label: `${line} = ${meaning}` });
+  }
   for (const kind of usedKinds) legend.push({ sample: kind, label: `节点色 = ${KIND_LABELS[kind]}` });
-  if (frames.size) legend.push({ sample: "frame", label: "虚线容器 = 子系统分组" });
+  if (frames.size) legend.push({ sample: "frame", label: "虚线容器 = 子系统分组 / 系统边界" });
   let legendY = bounds.y + bounds.h + 48;
   for (const entry of legend) {
     if (entry.sample === "solid" || entry.sample === "dashed") {
       items.push({
         id: createId("legend"), type: "line", x: bounds.x, y: legendY + 10, w: 44, h: 0, text: "", color: entry.sample === "dashed" ? DATA_INK : SOLID_INK,
-        style: entry.sample, route: [{ x: bounds.x, y: legendY + 10 }, { x: bounds.x + 44, y: legendY + 10 }], routeMode: "straight", z: 4, ...base,
+        style: entry.sample, ...(entry.arrow === false ? { arrow: false } : {}),
+        route: [{ x: bounds.x, y: legendY + 10 }, { x: bounds.x + 44, y: legendY + 10 }], routeMode: "straight", z: 4, ...base,
       });
     } else if (entry.sample === "frame") {
       items.push({ id: createId("legend"), type: "frame", x: bounds.x, y: legendY, w: 44, h: 22, text: "", color: MUTED, z: 4, ...base });

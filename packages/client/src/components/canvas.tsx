@@ -97,7 +97,7 @@ const BoardShape = memo(function BoardShape({
   if (item.type === "line") {
     const points = linePoints(item);
     const labelPoint = item.labelAt ?? labelAnchor(points);
-    const label = item.text || item.relation || "";
+    const label = item.labelHidden ? "" : item.text || item.relation || "";
     const labelWidth = Math.max(36, label.length * 13 + 14);
     shape = (
       <g {...common}>
@@ -110,7 +110,9 @@ const BoardShape = memo(function BoardShape({
           points={points.map((point) => `${point.x},${point.y}`).join(" ")}
           fill="none" stroke="transparent" strokeWidth={14}
         />
-        <polygon points={arrowHead(points)} fill={item.color} stroke="none" pointerEvents="none" />
+        {item.arrow === false ? null : (
+          <polygon points={arrowHead(points)} fill={item.color} stroke="none" pointerEvents="none" />
+        )}
         {label && !editing ? (
           <g pointerEvents="none">
             <rect x={labelPoint.x - labelWidth / 2} y={labelPoint.y - 24} width={labelWidth} height={20} rx={9} fill="#fffdf6" stroke="#d8d2c4" />

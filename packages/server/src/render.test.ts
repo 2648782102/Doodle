@@ -125,6 +125,25 @@ describe("render", () => {
     expect(svg).not.toContain("任务");
   });
 
+  it("omits the arrowhead for plain association lines and empty labels", () => {
+    const plain = boardToSvg(
+      state([item({
+        id: "e", type: "line", x: 0, y: 0, w: 300, h: 0, color: "#64748b", relation: "关联", text: "", arrow: false, labelHidden: true,
+        route: [{ x: 0, y: 0 }, { x: 300, y: 0 }],
+      })]),
+    );
+    expect(plain).not.toContain('marker-end="url(#png-arrow)"');
+    expect(plain).not.toContain("关联");
+
+    const arrowed = boardToSvg(
+      state([item({
+        id: "e", type: "line", x: 0, y: 0, w: 300, h: 0, color: "#64748b", relation: "调用",
+        route: [{ x: 0, y: 0 }, { x: 300, y: 0 }],
+      })]),
+    );
+    expect(arrowed).toContain('marker-end="url(#png-arrow)"');
+  });
+
   it("still renders a PNG buffer", () => {
     const png = renderBoardPng(state([item({ id: "n", type: "note", text: "你好", kind: "idea" })]));
     expect(png.length).toBeGreaterThan(100);

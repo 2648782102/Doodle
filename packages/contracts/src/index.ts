@@ -35,7 +35,7 @@ export const EDGE_STYLES = ["solid", "dashed"] as const;
 export const DIAGRAM_DIRECTIONS = ["LR", "TB"] as const;
 export const PORT_KINDS = ["default", "provided", "required", "dependency"] as const;
 export const NODE_KINDS = ["idea", "decision", "task", "risk", "question"] as const;
-export const DIAGRAM_LAYOUTS = ["flow", "timeline", "compare", "architecture", "tiers"] as const;
+export const DIAGRAM_LAYOUTS = ["flow", "timeline", "compare", "architecture", "tiers", "usecase"] as const;
 export const RELATION_KINDS = ["依赖", "导致", "属于", "对比", "下一步", "数据流向", "调用", "关联"] as const;
 export const VIEW_LEVELS = ["summary", "structure", "full"] as const;
 export const SNAPSHOT_VERSION = 1;
@@ -93,10 +93,14 @@ export interface BoardItem {
   routeMode?: EdgeRouteMode;
   /** solid = call/dependency, dashed = data flow. */
   style?: EdgeStyle;
+  /** false = plain line without arrowhead (UML association) */
+  arrow?: boolean;
   /** Architectural role badge, e.g. service / module / store / gate. */
   role?: string;
   /** Explicit label anchor for connectors; renderers fall back to route midpoint. */
   labelAt?: Point;
+  /** true = draw no label chip (UML associations) */
+  labelHidden?: boolean;
   /** Paint order; higher paints later. Assigned by the reducer when omitted. */
   z?: number;
   fontSize?: number;
@@ -147,6 +151,7 @@ export interface DiagramEdgeInput {
   style?: EdgeStyle;
   /** display label override (e.g. aggregated flow); relation stays the semantic kind */
   label?: string;
+  arrow?: boolean;
 }
 
 export interface DiagramGroup {
@@ -171,7 +176,7 @@ export interface DiagramInput {
 
 export type BoardCommand =
   | { type: "item.add"; actor: Actor; item: Omit<BoardItem, "id" | "createdAt" | "updatedAt" | "author"> & { id?: string } }
-  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked" | "style" | "role" | "labelAt">> }
+  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked" | "style" | "role" | "labelAt" | "arrow" | "labelHidden">> }
   | { type: "item.remove"; actor: Actor; ids: string[] }
   | { type: "diagram"; actor: Actor; diagram: DiagramInput };
 
@@ -252,8 +257,10 @@ const itemInputSchema = z.object({
   fontSize: z.number().min(8).max(120).optional(),
   locked: z.boolean().optional(),
   style: z.enum(EDGE_STYLES).optional(),
+  arrow: z.boolean().optional(),
   role: z.string().max(24).optional(),
   labelAt: pointSchema.optional(),
+  labelHidden: z.boolean().optional(),
 });
 
 const patchSchema = z
@@ -277,8 +284,10 @@ const patchSchema = z
         fontSize: z.number().min(8).max(120),
         locked: z.boolean(),
         style: z.enum(EDGE_STYLES),
+        arrow: z.boolean(),
         role: z.string().max(24),
         labelAt: pointSchema,
+        labelHidden: z.boolean(),
   })
   .partial();
 
@@ -307,6 +316,7 @@ export const commandSchema = z.discriminatedUnion("type", [
         routeMode: z.enum(EDGE_ROUTES).optional(),
         style: z.enum(EDGE_STYLES).optional().describe("solid = call/dependency (default), dashed = data flow; arrow points along the flow for dashed"),
         label: z.string().max(40).optional(),
+        arrow: z.boolean().optional().describe("false = plain association line without arrowhead (UML)"),
       })).max(60).optional(),
       layout: z.enum(DIAGRAM_LAYOUTS).optional(),
       origin: pointSchema.optional(),
