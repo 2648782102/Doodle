@@ -147,7 +147,6 @@ export interface DiagramEdgeInput {
   relation: string;
   fromPort?: string;
   toPort?: string;
-  routeMode?: EdgeRouteMode;
   style?: EdgeStyle;
   /** display label override (e.g. aggregated flow); relation stays the semantic kind */
   label?: string;
@@ -172,6 +171,8 @@ export interface DiagramInput {
   detail?: "full" | "overview";
   /** explicit group column order (architecture layout) / band order (tiers); omitted = auto */
   groupOrder?: string[];
+  /** left-to-right order of node ids inside their group/band; the layout keeps it (no barycenter reshuffle) */
+  nodeOrder?: string[];
 }
 
 export type BoardCommand =
@@ -185,6 +186,8 @@ export interface RepairError {
   path: string;
   expected: string;
   fix: string;
+  /** what the server actually received at `path` (truncated) — distinguishes a wrong value from an encoding problem */
+  received?: string;
   /** additional validation problems (up to 5) so one round trip can fix them all */
   issues?: Array<{ path: string; expected: string }>;
 }
@@ -320,7 +323,6 @@ export const commandSchema = z.discriminatedUnion("type", [
         relation: z.enum(RELATION_KINDS).describe("semantic relation: 依赖 | 导致 | 属于 | 对比 | 下一步 | 数据流向 | 调用 | 关联"),
         fromPort: z.string().optional(),
         toPort: z.string().optional(),
-        routeMode: z.enum(EDGE_ROUTES).optional(),
         style: z.enum(EDGE_STYLES).optional().describe("solid = call/dependency (default), dashed = data flow; arrow points along the flow for dashed"),
         label: z.string().max(40).optional(),
         arrow: z.boolean().optional().describe("false = plain association line without arrowhead (UML)"),
@@ -333,6 +335,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       groups: z.array(z.object({ id: z.string(), title: z.string().max(40) })).max(12).optional().describe("up to 12 subsystem containers; nodes reference group id; for tiers the declaration order is the top-to-bottom layer order"),
       detail: z.enum(["full", "overview"]).optional().describe("overview: aggregate to one labeled flow per group pair and drop intra-group edges — use for architecture overviews; full: draw every edge"),
       groupOrder: z.array(z.string()).max(12).optional().describe("explicit left-to-right group order (e.g. actors before system boundary for use case diagrams)"),
+      nodeOrder: z.array(z.string()).max(30).optional().describe("left-to-right order of node ids inside their group/band; the layout keeps this order instead of reshuffling"),
     }),
   }),
 ]);
@@ -362,6 +365,20 @@ export function parseCommands(value: unknown): { success: true; commands: BoardC
   }
   const issue = result.error.issues[0];
   const path = issue?.path?.map(String).join(".") ?? "commands";
+  let received: string | undefined;
+  try {
+    let cursor: unknown = value;
+    for (const key of issue?.path ?? []) {
+      if (cursor === null || typeof cursor !== "object") {
+        cursor = undefined;
+        break;
+      }
+      cursor = (cursor as Record<string, unknown>)[String(key)];
+    }
+    if (cursor !== undefined) received = JSON.stringify(cursor)?.slice(0, 120);
+  } catch {
+    received = undefined;
+  }
   return {
     success: false,
     error: {
@@ -369,6 +386,7 @@ export function parseCommands(value: unknown): { success: true; commands: BoardC
       path: `commands.${path}`,
       expected: issue?.message ?? "a valid command batch",
       fix: "fix the field at path and resend the batch",
+      ...(received ? { received } : {}),
       issues: result.error.issues.slice(0, 5).map((entry) => ({
         path: `commands.${entry.path?.map(String).join(".") ?? ""}`,
         expected: entry.message,
@@ -385,6 +403,7 @@ function validateCommandSemantics(commands: BoardCommand[]): RepairError | null 
       path: "commands[].actor",
       expected: "all commands in one batch must share the same actor",
       fix: "split human and AI commands into separate batches",
+      received: [...actors].join(","),
     };
   }
 
@@ -400,6 +419,7 @@ function validateCommandSemantics(commands: BoardCommand[]): RepairError | null 
           path: `commands[${index}].diagram.nodes`,
           expected: `node id "${node.id}" appears once`,
           fix: "give every node a unique id",
+          received: node.id,
         };
       }
       if (node.id) seen.add(node.id);
@@ -412,6 +432,7 @@ function validateCommandSemantics(commands: BoardCommand[]): RepairError | null 
           path: `commands[${index}].diagram.nodes`,
           expected: `node group "${node.group}" is declared in diagram.groups`,
           fix: "add {id, title} to diagram.groups, or remove the group field",
+          received: node.group,
         };
       }
     }
@@ -432,6 +453,7 @@ function validateCommandSemantics(commands: BoardCommand[]): RepairError | null 
             path: `commands[${index}].diagram.edges`,
             expected: `edge endpoints differ (got "${edge.from}" -> "${edge.to}")`,
             fix: "remove the self edge or point it at another node",
+            received: `${edge.from}->${edge.to}`,
           };
         }
         if (!ids.has(edge.from) || !ids.has(edge.to)) {
@@ -440,6 +462,7 @@ function validateCommandSemantics(commands: BoardCommand[]): RepairError | null 
             path: `commands[${index}].diagram.edges`,
             expected: "edge endpoints must reference declared node ids",
             fix: "use ids from diagram.nodes in from/to",
+            received: JSON.stringify({ from: edge.from, to: edge.to }),
           };
         }
       }

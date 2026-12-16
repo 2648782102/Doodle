@@ -171,6 +171,21 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
       reindex();
     }
   }
+  // explicit node order wins over barycenter reshuffling
+  const nodeOrderIndex = new Map((input.nodeOrder ?? []).map((id, index) => [id, index]));
+  if (nodeOrderIndex.size) {
+    const ownerOf = (id: string) => {
+      const match = id.match(/^__d_(.+?)_(.+?)_\d+$/);
+      return match ? match[1] : id;
+    };
+    const key = (id: string) => nodeOrderIndex.get(ownerOf(id)) ?? Number.MAX_SAFE_INTEGER;
+    for (const rows of rowsByColumn.values()) {
+      for (let r = 0; r < rows.length; r += 1) {
+        rows[r] = [...rows[r]].sort((a, b) => key(a) - key(b));
+      }
+    }
+    reindex();
+  }
 
   // coordinates
   const rowThickness = Array.from({ length: maxRank + 1 }, (_, r) => {

@@ -62,6 +62,7 @@ pnpm mcp
 `expected_revision` 省略时自动取当前 revision；`dry_run: true` 返回 `PREVIEW_JSON {metrics, diagnosis, touched}` + 预览图且不落盘；
 提交成功返回 `CHANGE_JSON` / `DIAGNOSIS_JSON` / `METRICS_JSON`（宽高、对象数、交叉数、穿节点数）。
 失败统一返回可修复的 `ERROR_JSON {code, path, expected, fix}`，校验错误附带 `issues`（最多 5 条，一次往返可全修）。
+错误里带 `received`（服务端实际收到的值），可一眼区分"值写错"与"编码坏了"（例如中文变成 `??`）。
 
 ### diagram 制图规范（引擎 v2）
 
@@ -82,6 +83,9 @@ pnpm mcp
   枢纽型密集图的剩余交叉需要全局边路由（cluster-Sugiyama / dummy-node 坐标赋值），属引擎后续工作。
 - **校验**：未知边端点、节点 id 重复、自环、未声明的 `group` 都会在提交前拒绝并给出修复建议。
 - **UML 关联线**：`arrow: false` 无箭头，`label: ""` 不显示标签（`labelHidden`）；图例按本图实际线型/标签生成。
+- **可控性**：`groupOrder` 定列/层序，`nodeOrder` 定组内左右顺序（布局不再重排）；diagram 不接受节点坐标，
+  移动节点用 `board_edit` 并同步更新连线 `route`（绝对坐标）。
+- **指标盲区已补**：`metrics` 含 `overlaps`（连线共线重叠）与 `detours`（绕远），诊断对应 `EDGE_OVERLAP` / `EDGE_DETOUR`。
 
 ## CLI
 

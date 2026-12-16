@@ -82,6 +82,35 @@ export function polylineLength(points: Point[]): number {
   return total;
 }
 
+/** Longest shared collinear (axis-aligned) overlap between two polylines, in px. */
+export function collinearOverlap(p: Point[], q: Point[]): number {
+  let best = 0;
+  for (let i = 0; i < p.length - 1; i += 1) {
+    for (let j = 0; j < q.length - 1; j += 1) {
+      const a1 = p[i];
+      const a2 = p[i + 1];
+      const b1 = q[j];
+      const b2 = q[j + 1];
+      if (a1.x === a2.x && b1.x === b2.x && a1.x === b1.x) {
+        const overlap = Math.min(Math.max(a1.y, a2.y), Math.max(b1.y, b2.y)) - Math.max(Math.min(a1.y, a2.y), Math.min(b1.y, b2.y));
+        if (overlap > best) best = overlap;
+      } else if (a1.y === a2.y && b1.y === b2.y && a1.y === b1.y) {
+        const overlap = Math.min(Math.max(a1.x, a2.x), Math.max(b1.x, b2.x)) - Math.max(Math.min(a1.x, a2.x), Math.min(b1.x, b2.x));
+        if (overlap > best) best = overlap;
+      }
+    }
+  }
+  return best;
+}
+
+/** How much longer a route is than the straight line between its ends. */
+export function detourLength(points: Point[]): number {
+  if (points.length < 2) return 0;
+  const first = points[0];
+  const last = points[points.length - 1];
+  return polylineLength(points) - Math.hypot(last.x - first.x, last.y - first.y);
+}
+
 /** Midpoint of the longest segment — a stable, readable label anchor. */
 export function labelAnchor(points: Point[]): Point {
   let best = points[0];

@@ -218,6 +218,8 @@ describe("board routes", () => {
       frames: 0,
       crossings: 0,
       throughNodes: 0,
+      overlaps: 0,
+      detours: 0,
     });
   });
 

@@ -60,4 +60,16 @@ describe("diagnose with real polyline geometry", () => {
     ]));
     expect(warnings.some((warning) => warning.code === "EDGE_THROUGH_NODE")).toBe(false);
   });
+
+  it("flags collinear overlaps and long detours", () => {
+    const warnings = diagnoseBoard(state([
+      line("l1", [{ x: 0, y: 0 }, { x: 0, y: 200 }], { startItemId: "s1", endItemId: "t1" }),
+      line("l2", [{ x: 0, y: 50 }, { x: 0, y: 250 }], { startItemId: "s2", endItemId: "t2" }),
+      line("l3", [{ x: 400, y: 0 }, { x: 900, y: 0 }, { x: 900, y: 500 }, { x: 400, y: 500 }], { startItemId: "s3", endItemId: "t3" }),
+    ]));
+    const overlap = warnings.find((warning) => warning.code === "EDGE_OVERLAP");
+    expect(overlap?.edgeRefs?.map((ref) => ref.id).sort()).toEqual(["l1", "l2"]);
+    const detour = warnings.find((warning) => warning.code === "EDGE_DETOUR");
+    expect(detour?.edgeRefs?.[0].id).toBe("l3");
+  });
 });

@@ -206,4 +206,24 @@ describe("diagram command", () => {
     expect(legendText.some((text) => text.includes("无箭头"))).toBe(true);
     expect(legendText.some((text) => text.includes("«include»"))).toBe(true);
   });
+
+  it("keeps the declared node order inside a group", () => {
+    const items = diagramToItems(
+      {
+        layout: "architecture",
+        groups: [{ id: "g", title: "G" }],
+        nodeOrder: ["c", "a", "b"],
+        nodes: [
+          { id: "a", label: "A", group: "g" },
+          { id: "b", label: "B", group: "g" },
+          { id: "c", label: "C", group: "g" },
+        ],
+      },
+      "ai",
+      1,
+    );
+    const x = (id: string) => items.find((item) => item.id === id)!.x;
+    expect(x("c")).toBeLessThan(x("a"));
+    expect(x("a")).toBeLessThan(x("b"));
+  });
 });

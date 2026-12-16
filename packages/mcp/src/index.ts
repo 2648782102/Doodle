@@ -80,16 +80,18 @@ server.registerTool(
       expected_revision: z.number().int().min(0).optional(),
       replace: z.boolean().default(false),
       dry_run: z.boolean().default(false),
+      include_image: z.boolean().default(false).describe("attach the rendered PNG after a successful write"),
       board: boardParam,
     }),
   },
-  async ({ diagram, expected_revision, replace, dry_run, board }) =>
+  async ({ diagram, expected_revision, replace, dry_run, include_image, board }) =>
     safe(() =>
       submitCommands(api, board ?? BOARD_ID, {
         commands: [{ type: "diagram", actor: "ai", diagram } as BoardCommand],
         expected_revision,
         replace,
         dry_run,
+        include_image,
       }),
     ),
 );
@@ -102,15 +104,17 @@ server.registerTool(
       commands: itemCommandsSchema,
       expected_revision: z.number().int().min(0).optional(),
       dry_run: z.boolean().default(false),
+      include_image: z.boolean().default(false),
       board: boardParam,
     }),
   },
-  async ({ commands, expected_revision, dry_run, board }) =>
+  async ({ commands, expected_revision, dry_run, include_image, board }) =>
     safe(() =>
       submitCommands(api, board ?? BOARD_ID, {
         commands: commands as BoardCommand[],
         expected_revision,
         dry_run,
+        include_image,
       }),
     ),
 );
@@ -125,16 +129,18 @@ server.registerTool(
       expected_revision: z.number().int().min(0).optional(),
       replace: z.boolean().default(false),
       dry_run: z.boolean().default(false),
+      include_image: z.boolean().default(false),
       board: boardParam,
     }),
   },
-  async ({ commands, expected_revision, replace, dry_run, board }) =>
+  async ({ commands, expected_revision, replace, dry_run, include_image, board }) =>
     safe(() =>
       submitCommands(api, board ?? BOARD_ID, {
         commands: commands as BoardCommand[],
         expected_revision,
         replace,
         dry_run,
+        include_image,
       }),
     ),
 );

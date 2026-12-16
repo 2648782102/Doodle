@@ -111,6 +111,17 @@ describe("mcp tool helpers", () => {
     expect(guide.limits.nodes).toBe(30);
     expect(guide.examples.architectureOverview.diagram.layout).toBe("tiers");
     expect(guide.examples.useCase.diagram.layout).toBe("usecase");
+    expect((boardGuide().payload.GUIDE as { itemFields?: Record<string, string> }).itemFields?.["item.update.patch"]).toContain("labelHidden");
+  });
+
+  it("attaches the rendered PNG after a successful write when include_image is set", async () => {
+    const { api, calls } = fakeApi({ baseUrl: "http://example.test" });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+    const out = await submitCommands(api, "b", { commands: [diagramCommand], expected_revision: 1, include_image: true });
+    expect(fetchSpy).toHaveBeenCalledWith("http://example.test/api/boards/b/png");
+    expect(out.image?.mimeType).toBe("image/png");
+    expect(calls.at(-1)?.method).toBe("post");
+    fetchSpy.mockRestore();
   });
 
   it("fetches the PNG from the configured base url", async () => {

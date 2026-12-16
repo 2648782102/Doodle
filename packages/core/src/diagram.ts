@@ -381,29 +381,36 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     if (!combos.has(key)) combos.set(key, { style, arrow: edge.arrow !== false, text });
   }
   const legend: Array<{ sample: "solid" | "dashed" | NodeKind | "frame"; arrow?: boolean; label: string }> = [];
-  for (const combo of [...combos.values()].slice(0, 6)) {
+  const comboList = [...combos.values()];
+  const shownCombos = comboList.slice(0, 12);
+  for (const combo of shownCombos) {
     const line = `${combo.style === "dashed" ? "虚线" : "实线"}${combo.arrow ? "" : "（无箭头）"}`;
     const meaning = combo.text ? `${combo.text}${MEANING[combo.text] ? `（${MEANING[combo.text]}）` : ""}` : "关联";
     legend.push({ sample: combo.style, arrow: combo.arrow, label: `${line} = ${meaning}` });
   }
+  if (comboList.length > shownCombos.length) {
+    legend.push({ sample: "solid", arrow: true, label: `…另有 ${comboList.length - shownCombos.length} 种线型未在图例列出` });
+  }
   for (const kind of usedKinds) legend.push({ sample: kind, label: `节点色 = ${KIND_LABELS[kind]}` });
   if (frames.size) legend.push({ sample: "frame", label: "虚线容器 = 子系统分组 / 系统边界" });
-  let legendY = bounds.y + bounds.h + 48;
-  for (const entry of legend) {
+  const legendTop = bounds.y + bounds.h + 48;
+  const perColumn = Math.ceil(legend.length / 2);
+  legend.forEach((entry, index) => {
+    const columnX = bounds.x + (index >= perColumn ? 620 : 0);
+    const legendY = legendTop + (index % perColumn) * 30;
     if (entry.sample === "solid" || entry.sample === "dashed") {
       items.push({
-        id: createId("legend"), type: "line", x: bounds.x, y: legendY + 10, w: 44, h: 0, text: "", color: entry.sample === "dashed" ? DATA_INK : SOLID_INK,
+        id: createId("legend"), type: "line", x: columnX, y: legendY + 10, w: 44, h: 0, text: "", color: entry.sample === "dashed" ? DATA_INK : SOLID_INK,
         style: entry.sample, ...(entry.arrow === false ? { arrow: false } : {}),
-        route: [{ x: bounds.x, y: legendY + 10 }, { x: bounds.x + 44, y: legendY + 10 }], routeMode: "straight", z: 4, ...base,
+        z: 4, ...base,
       });
     } else if (entry.sample === "frame") {
-      items.push({ id: createId("legend"), type: "frame", x: bounds.x, y: legendY, w: 44, h: 22, text: "", color: MUTED, z: 4, ...base });
+      items.push({ id: createId("legend"), type: "frame", x: columnX, y: legendY, w: 44, h: 22, text: "", color: MUTED, z: 4, ...base });
     } else {
-      items.push({ id: createId("legend"), type: "rect", x: bounds.x, y: legendY, w: 22, h: 22, text: "", color: NODE_COLORS[entry.sample], z: 4, ...base });
+      items.push({ id: createId("legend"), type: "rect", x: columnX, y: legendY, w: 22, h: 22, text: "", color: NODE_COLORS[entry.sample], z: 4, ...base });
     }
-    items.push({ id: createId("legend"), type: "text", x: bounds.x + 56, y: legendY + 16, w: 420, h: 22, text: entry.label, color: MUTED, fontSize: 13, z: 4, ...base });
-    legendY += 30;
-  }
+    items.push({ id: createId("legend"), type: "text", x: columnX + 56, y: legendY + 16, w: 540, h: 22, text: entry.label, color: MUTED, fontSize: 13, z: 4, ...base });
+  });
 
   return items;
 }

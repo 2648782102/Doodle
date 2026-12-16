@@ -1,5 +1,5 @@
 import type { BoardItem, BoardState } from "./types.js";
-import { polylinesCross, polylineHitsRect, type Rect } from "./geometry.js";
+import { collinearOverlap, detourLength, polylinesCross, polylineHitsRect, type Rect } from "./geometry.js";
 
 export interface BoardMetrics {
   width: number;
@@ -10,6 +10,8 @@ export interface BoardMetrics {
   frames: number;
   crossings: number;
   throughNodes: number;
+  overlaps: number;
+  detours: number;
 }
 
 function routeOf(item: BoardItem) {
@@ -64,5 +66,17 @@ export function measureBoard(state: BoardState): BoardMetrics {
     frames: items.filter((item) => item.type === "frame").length,
     crossings,
     throughNodes,
+    overlaps: countOverlaps(lines),
+    detours: lines.filter((line) => detourLength(routeOf(line)) > 240).length,
   };
+}
+
+function countOverlaps(lines: BoardItem[]): number {
+  let overlaps = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    for (let j = i + 1; j < lines.length; j += 1) {
+      if (collinearOverlap(routeOf(lines[i]), routeOf(lines[j])) >= 24) overlaps += 1;
+    }
+  }
+  return overlaps;
 }

@@ -1,5 +1,5 @@
 import type { BoardItem, BoardState, BoardWarning } from "./types.js";
-import { polylinesCross, polylineHitsRect, type Rect } from "./geometry.js";
+import { collinearOverlap, detourLength, polylinesCross, polylineHitsRect, type Rect } from "./geometry.js";
 
 function boxOf(item: BoardItem) {
   if (item.type === "line") {
@@ -144,6 +144,37 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
+  const overlappingPairs: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const a = lines[i];
+      const b = lines[j];
+      if (!a.startItemId || !b.startItemId) continue;
+      if (a.startItemId === b.endItemId || a.endItemId === b.startItemId) continue;
+      if (collinearOverlap(routeOf(a), routeOf(b)) >= 24) overlappingPairs.push(a.id, b.id);
+    }
+  }
+  if (overlappingPairs.length) {
+    warnings.push({
+      code: "EDGE_OVERLAP",
+      message: `${overlappingPairs.length / 2} 对连线共线重叠（视觉上分不清谁连谁）`,
+      fix: "用 diagram.nodeOrder 调整节点左右顺序，或把共用同一目标的关联拆成独立节点/用例",
+      itemIds: [...new Set(overlappingPairs)].slice(0, 8),
+      edgeRefs: edgeRefsOf(items, overlappingPairs),
+    });
+  }
+
+  const detoured = lines.filter((line) => line.startItemId && detourLength(routeOf(line)) > 240);
+  if (detoured.length) {
+    warnings.push({
+      code: "EDGE_DETOUR",
+      message: `${detoured.length} 条连线绕远（路径远长于直线距离）`,
+      fix: "调整分层或节点顺序让端点相邻；跨多层的边可考虑在中间层补一个节点",
+      itemIds: detoured.slice(0, 8).map((line) => line.id),
+      edgeRefs: edgeRefsOf(items, detoured.map((line) => line.id)),
+    });
+  }
+
   const connectedIds = new Set<string>();
   for (const line of lines) {
     if (line.startItemId) connectedIds.add(line.startItemId);
@@ -160,5 +191,5 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
-  return warnings.slice(0, 5);
+  return warnings.slice(0, 8);
 }

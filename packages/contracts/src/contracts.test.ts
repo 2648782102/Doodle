@@ -97,4 +97,12 @@ describe("command contract", () => {
       expect(result.error.issues?.length).toBeLessThanOrEqual(5);
     }
   });
+
+  it("echoes the received value so encoding problems are distinguishable", () => {
+    const result = parseCommands([
+      { type: "item.add", actor: "ai", item: { type: "nope", x: 0, y: 0, w: 10, h: 10, text: "", color: "#fff" } },
+    ]);
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.received).toContain("nope");
+  });
 });

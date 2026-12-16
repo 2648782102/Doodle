@@ -18,6 +18,7 @@ export class DoodleApiError extends Error {
 }
 
 export interface DoodleApi {
+  baseUrl?: string;
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
   patch<T>(path: string, body: unknown): Promise<T>;
@@ -40,6 +41,7 @@ export function createClient(baseUrl: string): DoodleApi {
     return payload as T;
   };
   return {
+    baseUrl,
     get: (path) => call(path),
     post: (path, body) => call(path, { method: "POST", body: JSON.stringify(body) }),
     patch: (path, body) => call(path, { method: "PATCH", body: JSON.stringify(body) }),
@@ -115,6 +117,7 @@ interface SubmitParams {
   expected_revision?: number;
   dry_run?: boolean;
   replace?: boolean;
+  include_image?: boolean;
 }
 
 interface CommandsResponse {
@@ -143,6 +146,7 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
     return {
       payload: {
         PREVIEW_JSON: {
+          mode: params.replace ? "replace" : "merge",
           metrics: response.metrics ?? null,
           diagnosis: response.diagnosis ?? [],
           touched: response.touched ?? [],
@@ -151,14 +155,21 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
       ...(response.image ? { image: response.image } : {}),
     };
   }
+  let image: ToolOutput["image"];
+  if (params.include_image) {
+    const png = await fetch(`${api.baseUrl ?? "http://127.0.0.1:8787"}/api/boards/${board}/png`);
+    if (png.ok) image = { base64: Buffer.from(await png.arrayBuffer()).toString("base64"), mimeType: "image/png" };
+  }
   return {
     payload: {
       CHANGE_JSON: { revision: response.revision, applied: commands.length },
       DIAGNOSIS_JSON: response.diagnosis ?? [],
       METRICS_JSON: response.metrics ?? null,
     },
+    ...(image ? { image } : {}),
   };
 }
+
 
 export async function boardRevert(api: DoodleApi, board: string, revision: number): Promise<ToolOutput> {
   const response = await api.post<BoardState & { metrics?: unknown }>(`/api/boards/${board}/revert`, { revision });
@@ -193,7 +204,22 @@ export const GUIDE = {
     "每个 node 给稳定 id；边不能自环、不能引用未声明的 id；node.group 必须在 groups 里声明。",
     "迭代：先 dry_run 看 metrics/diagnosis/预览图，满意再提交；要整图重画用 replace:true。",
     "诊断 DIAGNOSIS_JSON 的 edgeRefs 给出交叉/穿节点连线的 from->to，据此在布局级调整（移动节点后重新 diagram）。",
+    "overview 聚合：每组对一条边，端点落在组内首个节点，标签为「关系名 ×N」；要精确到组件请用 detail=full。",
+    "full 模式下组内边：两端相邻走直线，否则走层间公共走线（可能绕远，metrics.detours 会提示）。",
+    "metrics.overlaps = 多条连线共线重叠（比交叉更糟）；detours = 绕远；两者都会出现在 diagnosis（EDGE_OVERLAP / EDGE_DETOUR）。",
+    "metrics.width > 2000 时不适合汇报：改用 tiers、减少每层节点，或接受横版。",
+    "nodeOrder 固定组内左右顺序（布局不再重排）；diagram 不接受节点坐标，移动节点用 board_edit 并同步改连线 route。",
+    "edge.label 是自由文本，原样渲染（如 «include»、发起支付）；diagram 不支持 routeMode（布局决定走线）。",
+    "dry_run 预览的是合并结果；要预览整图重画请同时传 replace:true（PREVIEW_JSON.mode 显示 merge/replace）。",
+    "提交成功默认不回图；需要成图传 include_image:true（或再调 board_get include_image）。",
+    "layout=usecase 下 detail 无效（始终全画）。",
   ],
+  itemFields: {
+    "item.add.item": "type(note|rect|ellipse|line|stroke|text|frame|class|interface|actor|usecase|component|package|decision) · x · y · w · h · text · color · 可选 kind/role/style/arrow/labelHidden/z/fontSize/locked/points/route/relation/startItemId/endItemId",
+    "item.update.patch": "x · y · w · h · text · color · kind · relation · points · route · z · fontSize · locked · style · role · labelAt · arrow · labelHidden",
+    "item.remove.ids": "要删除的 item id 数组（≥1）",
+    note: "移动节点不会自动重路由连线：改节点 x/y 后，用同批 item.update 更新相关 line 的 route（绝对坐标点数组）。",
+  },
   layouts: {
     architecture: "子系统竖列 + 全局分层布线（Sugiyama dummy 链），组件级细节",
     tiers: "按 groups 声明顺序的横向分层条带，概览用 detail=overview",
