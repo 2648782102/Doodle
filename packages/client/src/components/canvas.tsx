@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { BoardItem, Point } from "@doodle/contracts";
-import { labelAnchor, wrapLabel } from "@doodle/core";
+import { labelAnchor, splitAtHops, wrapLabel } from "@doodle/core";
 import { isNodeLike, HANDLE_CURSORS, HANDLE_IDS, handlePoints } from "../board-geometry.js";
 import { boundsOf, NODE_KINDS, selectionPortPoint } from "../board-model.js";
 import type { BoardController } from "../hooks/use-board.js";
@@ -101,11 +101,14 @@ const BoardShape = memo(function BoardShape({
     const labelWidth = Math.max(36, label.length * 13 + 14);
     shape = (
       <g {...common}>
-        <polyline
-          points={points.map((point) => `${point.x},${point.y}`).join(" ")}
-          fill="none" stroke={item.color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
-          strokeDasharray={item.style === "dashed" ? "8 6" : undefined}
-        />
+        {splitAtHops(points, item.hops).map((run, index) => (
+          <polyline
+            key={index}
+            points={run.map((point) => `${point.x},${point.y}`).join(" ")}
+            fill="none" stroke={item.color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
+            strokeDasharray={item.style === "dashed" ? "8 6" : undefined}
+          />
+        ))}
         <polyline
           points={points.map((point) => `${point.x},${point.y}`).join(" ")}
           fill="none" stroke="transparent" strokeWidth={14}

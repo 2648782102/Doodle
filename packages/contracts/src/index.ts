@@ -101,6 +101,8 @@ export interface BoardItem {
   labelAt?: Point;
   /** true = draw no label chip (UML associations) */
   labelHidden?: boolean;
+  /** crossing points where this line hops over another (renderers leave a small gap) */
+  hops?: Point[];
   /** engine-generated connector: re-routed automatically when an endpoint node moves */
   autoRoute?: boolean;
   /** Paint order; higher paints later. Assigned by the reducer when omitted. */
@@ -277,6 +279,7 @@ const itemInputSchema = z.object({
   role: z.string().max(24).optional(),
   labelAt: pointSchema.optional(),
   labelHidden: z.boolean().optional(),
+  hops: z.array(pointSchema).optional(),
   autoRoute: z.boolean().optional(),
 });
 
@@ -305,6 +308,7 @@ const patchSchema = z
         role: z.string().max(24),
         labelAt: pointSchema,
         labelHidden: z.boolean(),
+        hops: z.array(pointSchema),
         autoRoute: z.boolean(),
   })
   .partial();

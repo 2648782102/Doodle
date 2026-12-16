@@ -12,3 +12,4 @@ export * from "./layout.js";
 export * from "./metrics.js";
 export * from "./relayout.js";
 export * from "./deoverlap.js";
+export * from "./hops.js";

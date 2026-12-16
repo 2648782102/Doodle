@@ -144,6 +144,17 @@ describe("render", () => {
     expect(arrowed).toContain('marker-end="url(#png-arrow)"');
   });
 
+  it("renders a line hop as a gap in the polyline", () => {
+    const svg = boardToSvg(
+      state([item({
+        id: "e", type: "line", x: 100, y: 0, w: 0, h: 200, color: "#64748b",
+        route: [{ x: 100, y: 0 }, { x: 100, y: 200 }], hops: [{ x: 100, y: 100 }],
+      })]),
+    );
+    const polylines = svg.match(/<polyline/g) ?? [];
+    expect(polylines.length).toBe(2);
+  });
+
   it("still renders a PNG buffer", () => {
     const png = renderBoardPng(state([item({ id: "n", type: "note", text: "你好", kind: "idea" })]));
     expect(png.length).toBeGreaterThan(100);

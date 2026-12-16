@@ -1,5 +1,5 @@
 import { Resvg } from "@resvg/resvg-js";
-import { labelAnchor, wrapLabel } from "@doodle/core";
+import { labelAnchor, splitAtHops, wrapLabel } from "@doodle/core";
 import type { BoardItem, BoardState, NodeKind } from "@doodle/core";
 
 const INK = "#26323d";
@@ -80,7 +80,12 @@ function renderItem(item: BoardItem): string {
     const mx = labelPoint.x;
     const my = labelPoint.y;
     return `
-      <polyline points="${points.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"${item.style === "dashed" ? ' stroke-dasharray="8 6"' : ""}${item.arrow === false ? "" : ' marker-end="url(#png-arrow)"'} />
+      ${splitAtHops(points, item.hops)
+        .map(
+          (run, index, runs) =>
+            `<polyline points="${run.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${item.color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"${item.style === "dashed" ? ' stroke-dasharray="8 6"' : ""}${item.arrow === false || index < runs.length - 1 ? "" : ' marker-end="url(#png-arrow)"'} />`,
+        )
+        .join("\n      ")}
       ${label ? `<g>
         <rect x="${mx - labelWidth / 2}" y="${my - 22}" width="${labelWidth}" height="20" rx="8" fill="${PAPER}" stroke="#d8d2c4" />
         <text x="${mx}" y="${my - 8}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="12" font-weight="700" fill="#475569" text-anchor="middle">${escapeXml(label)}</text>

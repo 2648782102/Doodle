@@ -43,6 +43,16 @@ export function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
   return d1 * d2 < 0 && d3 * d4 < 0;
 }
 
+/** Intersection point of two properly crossing segments. */
+export function segmentCrossing(a: Point, b: Point, c: Point, d: Point): Point | null {
+  const denominator = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (denominator === 0) return null;
+  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / denominator;
+  const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / denominator;
+  if (t <= 0 || t >= 1 || u <= 0 || u >= 1) return null;
+  return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+}
+
 export function polylinesCross(p: Point[], q: Point[]): boolean {
   for (let i = 0; i < p.length - 1; i += 1) {
     for (let j = 0; j < q.length - 1; j += 1) {

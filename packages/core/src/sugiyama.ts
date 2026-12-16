@@ -3,6 +3,7 @@ import type { Rect } from "./geometry.js";
 import { ranks, type Size } from "./layout.js";
 import { segmentHitsRect, simplify } from "./geometry.js";
 import { separateOverlaps } from "./deoverlap.js";
+import { computeHops } from "./hops.js";
 
 const NODE_GAP = 44;
 const RANK_GAP = 72;
@@ -23,6 +24,7 @@ export interface SugiyamaResult {
   bounds: Rect;
   order: string[];
   routes: Map<string, Point[]>;
+  hops: Map<string, Point[]>;
 }
 
 function union(rects: Rect[]): Rect {
@@ -481,5 +483,6 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     routes.set(key, simplify(points));
   }
 
-  return { nodes, frames, bounds, order: groupOrder, routes: separateOverlaps(routes) };
+  const finalRoutes = separateOverlaps(routes);
+  return { nodes, frames, bounds, order: groupOrder, routes: finalRoutes, hops: computeHops(finalRoutes) };
 }

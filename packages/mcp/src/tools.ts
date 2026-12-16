@@ -235,6 +235,7 @@ export const GUIDE = {
     "layout=usecase：参与者纵向堆叠在左、用例在边界内网格；关联线每参与者一条竖直通道、端口自动展开；direction/detail 在该版式下无效。",
     "层间多条边默认共用走线（交叉 0 但可能 overlaps）；若 overlaps 非 0，用 nodeOrder 调整节点顺序、把目标拆到相邻层，或对少量边用 board_edit 改 route。",
     "实验开关 diagram.lanes=true：给每条层间边独立 lane，把共享主干重叠换成交叉（实测用例图 overlaps 152→31 但 crossings 0→129，慎用）。",
+    "交叉点自动画“跳线”（被跨过的线留缺口，接近垂直的交叉才跳，每条线最多 4 处），密集交叉也能分辨；密集二分图（多参与者×多用例）建议按参与者拆分用例或分多张图。",
     "board_edit 新建 line 不给 route 也会按两端节点自动生成；手工连线不会被自动重路由（引擎连线带 autoRoute 才会跟随节点移动）。",
     "board_edit 里关联线要无标签用 labelHidden:true；线色请显式给深色（如 #64748b），默认 #fde68a 在米色底上几乎看不见。",
     "不确定版式时用 board_diagram 的 try_layouts 一次比较多个 layout 的 metrics（不落盘）。",

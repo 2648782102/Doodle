@@ -155,6 +155,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
   let groupOf = new Map<string, string>();
   let groupOrder: string[] = [];
   let sugRoutes = new Map<string, Point[]>();
+  let sugHops = new Map<string, Point[]>();
 
   if (legacy) {
     const cell = {
@@ -198,6 +199,9 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     for (const [gid, rect] of frames) frames.set(gid, { ...rect, x: rect.x + shiftX, y: rect.y + shiftY });
     for (const [key, route] of layout.routes) {
       sugRoutes.set(key, route.map((point) => ({ x: point.x + shiftX, y: point.y + shiftY })));
+    }
+    for (const [key, points] of layout.hops) {
+      sugHops.set(key, points.map((point) => ({ x: point.x + shiftX, y: point.y + shiftY })));
     }
     bounds = { ...bounds, x: origin.x, y: origin.y };
   }
@@ -315,6 +319,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       route,
       routeMode: "orthogonal",
       labelAt: labelAnchor(route),
+      ...(sugHops.get(`${fromId}->${toId}`)?.length ? { hops: sugHops.get(`${fromId}->${toId}`) } : {}),
       z: 2,
       ...base,
     });
