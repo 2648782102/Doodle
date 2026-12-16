@@ -165,6 +165,8 @@ export interface DiagramInput {
   groups?: DiagramGroup[];
   /** overview = one aggregated flow per group pair, no intra-group edges (clean tiers); full = every edge */
   detail?: "full" | "overview";
+  /** explicit group column order (architecture layout) / band order (tiers); omitted = auto */
+  groupOrder?: string[];
 }
 
 export type BoardCommand =
@@ -313,6 +315,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       direction: z.enum(DIAGRAM_DIRECTIONS).optional().describe("LR = dependency flow left-to-right (default for architecture), TB = top-to-bottom"),
       groups: z.array(z.object({ id: z.string(), title: z.string().max(40) })).max(12).optional().describe("subsystem containers; members reference group id; laid out as framed columns/rows"),
       detail: z.enum(["full", "overview"]).optional().describe("overview: aggregate to one labeled flow per group pair and drop intra-group edges — use for architecture overviews; full: draw every edge"),
+      groupOrder: z.array(z.string()).max(12).optional().describe("explicit left-to-right group order (e.g. actors before system boundary for use case diagrams)"),
     }),
   }),
 ]);

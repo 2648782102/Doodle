@@ -60,7 +60,10 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   };
   const bySize = [...groups].sort((a, b) => ids.filter((id) => groupOf.get(id) === b).length - ids.filter((id) => groupOf.get(id) === a).length);
   let groupOrder = bySize;
-  if (groups.length <= 8) {
+  const explicitOrder = (input.groupOrder ?? []).filter((gid) => groups.includes(gid));
+  if (explicitOrder.length) {
+    groupOrder = [...explicitOrder, ...groups.filter((gid) => !explicitOrder.includes(gid))];
+  } else if (groups.length <= 8) {
     let best = Infinity;
     const permute = (prefix: string[], rest: string[]) => {
       if (!rest.length) {
