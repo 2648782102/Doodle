@@ -193,6 +193,59 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     reindex();
   }
 
+  // crossing-minimizing adjacent swaps (skipped when the caller fixed the order)
+  if (!nodeOrderIndex.size) {
+    const pairsByRank = new Map<number, Array<[string, string]>>();
+    for (const edge of chainEdges) {
+      const ra = entityRank(edge.from);
+      const rb = entityRank(edge.to);
+      if (Math.abs(ra - rb) !== 1) continue;
+      const low = ra < rb ? edge.from : edge.to;
+      const high = ra < rb ? edge.to : edge.from;
+      const r = Math.min(ra, rb);
+      pairsByRank.set(r, [...(pairsByRank.get(r) ?? []), [low, high]]);
+    }
+    const globalPos = () => {
+      const pos = new Map<string, number>();
+      for (let r = 0; r <= maxRank; r += 1) {
+        let index = 0;
+        for (const column of columns) {
+          for (const id of rowsByColumn.get(column)![r] ?? []) pos.set(id, index++);
+        }
+      }
+      return pos;
+    };
+    const countCrossings = (pos: Map<string, number>, r: number) => {
+      const list = pairsByRank.get(r) ?? [];
+      let total = 0;
+      for (let i = 0; i < list.length; i += 1) {
+        for (let j = i + 1; j < list.length; j += 1) {
+          const dl = pos.get(list[i][0])! - pos.get(list[j][0])!;
+          const dh = pos.get(list[i][1])! - pos.get(list[j][1])!;
+          if (dl * dh < 0) total += 1;
+        }
+      }
+      return total;
+    };
+    for (let pass = 0; pass < 6; pass += 1) {
+      let improved = false;
+      for (let r = 0; r <= maxRank; r += 1) {
+        for (const column of columns) {
+          const row = rowsByColumn.get(column)![r];
+          for (let i = 0; i + 1 < row.length; i += 1) {
+            const before = countCrossings(globalPos(), r - 1) + countCrossings(globalPos(), r);
+            [row[i], row[i + 1]] = [row[i + 1], row[i]];
+            const after = countCrossings(globalPos(), r - 1) + countCrossings(globalPos(), r);
+            if (after < before) improved = true;
+            else [row[i], row[i + 1]] = [row[i + 1], row[i]];
+          }
+        }
+      }
+      if (!improved) break;
+    }
+    reindex();
+  }
+
   // coordinates
   const rowThickness = Array.from({ length: maxRank + 1 }, (_, r) => {
     const at = allEntities.filter((id) => entityRank(id) === r);
@@ -287,7 +340,7 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     const total = portUse.get(key) ?? 1;
     const index = portIndex.get(key) ?? 0;
     portIndex.set(key, index + 1);
-    const offset = fancy ? (index - (total - 1) / 2) * 14 : 0;
+    const offset = fancy || input.lanes ? (index - (total - 1) / 2) * 14 : 0;
     if (side === "top") return { x: rect.x + rect.w / 2 + offset, y: rect.y };
     if (side === "bottom") return { x: rect.x + rect.w / 2 + offset, y: rect.y + rect.h };
     if (side === "left") return { x: rect.x, y: rect.y + rect.h / 2 + offset };
@@ -302,24 +355,37 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     return gapY(r) + Math.min(used * 10, Math.max(0, rankGap / 2 - 10));
   };
   const routes = new Map<string, Point[]>();
-  // optional per-edge lanes: one y per adjacent-rank edge in each gap, ordered by source x
-  const laneIndex = new Map<string, { y: number }>();
+  // optional per-edge lanes: every edge that traverses a gap gets its own y in it
+  const laneOf = new Map<string, { y: number; slot: number }>();
   if (input.lanes) {
     const byGap = new Map<number, Array<{ key: string; x: number }>>();
     for (const edge of edges) {
       const rf = rankOf.get(edge.from);
       const rt = rankOf.get(edge.to);
-      if (rf === undefined || rt === undefined || Math.abs(rf - rt) !== 1) continue;
-      const gap = Math.min(rf, rt);
-      byGap.set(gap, [...(byGap.get(gap) ?? []), { key: `${edge.from}->${edge.to}`, x: centerOf(edge.from).x }]);
+      if (rf === undefined || rt === undefined) continue;
+      const base = `${edge.from}->${edge.to}`;
+      const gaps: number[] = [];
+      if (rf === rt) {
+        if (rf > 0) gaps.push(rf - 1);
+      } else if (Math.abs(rf - rt) === 1) {
+        gaps.push(Math.min(rf, rt));
+      } else {
+        const step = rt > rf ? 1 : -1;
+        for (let r = rf; r !== rt; r += step) gaps.push(Math.min(r, r + step));
+      }
+      for (const gap of gaps) {
+        byGap.set(gap, [...(byGap.get(gap) ?? []), { key: `${base}@${gap}`, x: centerOf(edge.from).x }]);
+      }
     }
     for (const [gap, list] of byGap) {
       const sorted = [...list].sort((a, b) => a.x - b.x);
       const top = rowY[gap] + rowThickness[gap] + 8;
       const spacing = Math.min(10, Math.max(4, (rankGap - 16) / Math.max(1, sorted.length)));
-      sorted.forEach((entry, index) => laneIndex.set(entry.key, { y: top + index * spacing }));
+      sorted.forEach((entry, index) => laneOf.set(entry.key, { y: top + index * spacing, slot: index }));
     }
   }
+  const gapYFor = (key: string, gap: number) => (input.lanes ? laneOf.get(`${key}@${gap}`)?.y ?? gapY(gap) : laneY(gap));
+  const gapSlot = (key: string, gap: number) => (input.lanes ? laneOf.get(`${key}@${gap}`)?.slot ?? 0 : 0);
   const intraLane = new Map<string, number>();
   {
     const buckets = new Map<number, string[]>();
@@ -364,7 +430,7 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
         }
       } else {
         // detour through the row gap above so intermediate containers are never crossed
-        const gy = rf === 0 ? rowY[0] - rankGap / 2 : laneY(rf - 1);
+        const gy = rf === 0 ? rowY[0] - rankGap / 2 : gapYFor(key, rf - 1);
         const start = portPoint(edge.from, "top");
         const end = portPoint(edge.to, "top");
         routes.set(key, simplify([start, { x: start.x, y: gy }, { x: end.x, y: gy }, end]));
@@ -378,42 +444,37 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     const points: Point[] = [start];
     if (chain.length === 1 && Math.abs(rf - rt) === 1) {
       const gap = Math.min(rf, rt);
-      if (input.lanes) {
-        const gy = laneIndex.get(key)?.y ?? laneY(gap);
-        points.push({ x: start.x, y: gy });
-        points.push({ x: end.x, y: gy });
-      } else {
-        const gy = laneY(gap);
-        const cx = dummyRect.get(chain[0])!.x + 12;
-        points.push({ x: start.x, y: gy });
-        points.push({ x: cx, y: gy });
-        points.push({ x: end.x, y: gy });
-      }
+      const gy = gapYFor(key, gap);
+      const cx = dummyRect.get(chain[0])!.x + 12 + gapSlot(key, gap) * 6;
+      points.push({ x: start.x, y: gy });
+      points.push({ x: cx, y: gy });
+      points.push({ x: end.x, y: gy });
     } else if (chain.length) {
       const first = dummyRect.get(chain[0])!;
-      const firstGap = down ? laneY(rf) : laneY(rf - 1);
-      const lastGap = down ? laneY(rt - 1) : laneY(rt);
+      const firstGap = gapYFor(key, down ? rf : rf - 1);
+      const lastGap = gapYFor(key, down ? rt - 1 : rt);
       points.push({ x: start.x, y: firstGap });
       points.push({ x: first.x + 12, y: firstGap });
       for (let i = 0; i < chain.length; i += 1) {
         const dummy = chain[i];
         const rect = dummyRect.get(dummy)!;
+        const channelX = rect.x + 12 + gapSlot(key, down ? dummyRank.get(dummy)! : dummyRank.get(dummy)! - 1) * 6;
         if (down) {
-          points.push({ x: rect.x + 12, y: rect.y });
-          points.push({ x: rect.x + 12, y: rect.y + rect.h });
+          points.push({ x: channelX, y: rect.y });
+          points.push({ x: channelX, y: rect.y + rect.h });
         } else {
-          points.push({ x: rect.x + 12, y: rect.y + rect.h });
-          points.push({ x: rect.x + 12, y: rect.y });
+          points.push({ x: channelX, y: rect.y + rect.h });
+          points.push({ x: channelX, y: rect.y });
         }
         if (i < chain.length - 1) {
           const next = dummyRect.get(chain[i + 1])!;
-          const gy = down ? laneY(dummyRank.get(dummy)!) : laneY(dummyRank.get(dummy)! - 1);
-          points.push({ x: rect.x + 12, y: gy });
-          points.push({ x: next.x + 12, y: gy });
+          const gy = gapYFor(key, down ? dummyRank.get(dummy)! : dummyRank.get(dummy)! - 1);
+          points.push({ x: channelX, y: gy });
+          points.push({ x: next.x + 12 + gapSlot(key, down ? dummyRank.get(dummy)! : dummyRank.get(dummy)! - 1) * 6, y: gy });
         }
       }
       const lastRect = dummyRect.get(chain[chain.length - 1])!;
-      points.push({ x: lastRect.x + 12, y: lastGap });
+      points.push({ x: lastRect.x + 12 + gapSlot(key, down ? rt - 1 : rt) * 6, y: lastGap });
       points.push({ x: end.x, y: lastGap });
     }
     points.push(end);

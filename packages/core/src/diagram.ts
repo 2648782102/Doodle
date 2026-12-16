@@ -174,6 +174,9 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       ...input,
       nodes: input.nodes.map((node, index) => ({ ...node, id: ids[index] })),
       edges: edges.map((edge) => ({ ...edge, from: resolve(edge.from), to: resolve(edge.to) })),
+      // layered overviews default to per-edge lanes (no shared trunks); dense bipartite
+      // use case graphs keep trunk routing unless the caller opts in
+      lanes: input.lanes ?? input.layout === "tiers",
     };
     let effective = layoutInput;
     if (input.layout === "usecase") {
@@ -195,34 +198,6 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     for (const [gid, rect] of frames) frames.set(gid, { ...rect, x: rect.x + shiftX, y: rect.y + shiftY });
     for (const [key, route] of layout.routes) {
       sugRoutes.set(key, route.map((point) => ({ x: point.x + shiftX, y: point.y + shiftY })));
-    }
-    if (input.layout === "tiers" && input.detail === "overview") {
-      // few aggregated flows: obstacle-router with band-aware ports reads cleaner
-      sugRoutes = new Map();
-      const bandY = (id: string) => frames.get(groupOf.get(id)!)?.y ?? rects.get(id)!.y;
-      for (const edge of edges) {
-        const fromId = resolve(edge.from);
-        const toId = resolve(edge.to);
-        const from = rects.get(fromId);
-        const to = rects.get(toId);
-        if (!from || !to) continue;
-        const dy = bandY(toId) - bandY(fromId);
-        const dx = to.x - from.x;
-        if (dy === 0) {
-          const gy = (frames.get(groupOf.get(fromId)!)?.y ?? from.y) - 20;
-          const s = { x: from.x + from.w / 2, y: from.y };
-          const e = { x: to.x + to.w / 2, y: to.y };
-          sugRoutes.set(`${fromId}->${toId}`, [s, { x: s.x, y: gy }, { x: e.x, y: gy }, e]);
-        } else {
-          const fromSide: ConnectorSide = dy > 0 ? "bottom" : "top";
-          const toSide: ConnectorSide = dy > 0 ? "top" : "bottom";
-          const obstacles = [
-            ...[...rects.values()].filter((rect) => rect !== from && rect !== to),
-            ...[...frames.entries()].filter(([gid]) => gid !== groupOf.get(fromId) && gid !== groupOf.get(toId)).map(([, rect]) => rect),
-          ];
-          sugRoutes.set(`${fromId}->${toId}`, routeOrthogonal(portPoint(from, fromSide), fromSide, portPoint(to, toSide), toSide, obstacles));
-        }
-      }
     }
     bounds = { ...bounds, x: origin.x, y: origin.y };
   }
