@@ -81,7 +81,8 @@ describe("render", () => {
     );
     expect(svg).toContain('stroke-dasharray="7 5"');
     expect(svg).toContain("支付子系统");
-    expect(svg).toContain('font-size="14" font-weight="700" fill="#6f7c88"');
+    // title ink is fixed so a white/custom fill never hides it
+    expect(svg).toContain('font-size="14" font-weight="700" fill="#475569"');
   });
 
   it("renders dashed connectors with stroke-dasharray, solid ones without", () => {

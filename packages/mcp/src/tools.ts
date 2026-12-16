@@ -162,7 +162,7 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
   }
   return {
     payload: {
-      CHANGE_JSON: { revision: response.revision, applied: commands.length },
+      CHANGE_JSON: { revision: response.revision, applied: commands.length, touched: response.touched ?? [] },
       DIAGNOSIS_JSON: response.diagnosis ?? [],
       METRICS_JSON: response.metrics ?? null,
     },
@@ -191,7 +191,7 @@ export async function compareLayouts(
       expected_revision: revision,
       dry_run: true,
     });
-    variants.push({ layout, metrics: response.metrics ?? null, diagnosis: response.diagnosis ?? [] });
+    variants.push({ layout, metrics: response.metrics ?? null, diagnosis: response.diagnosis ?? [], image: response.image ?? null });
   }
   return { payload: { VARIANTS_JSON: variants } };
 }
@@ -232,7 +232,10 @@ export const GUIDE = {
     "edge.label 是自由文本，原样渲染（如 «include»、发起支付）；diagram 不支持 routeMode（布局决定走线）。",
     "dry_run 预览的是合并结果；要预览整图重画请同时传 replace:true（PREVIEW_JSON.mode 显示 merge/replace）。",
     "提交成功默认不回图；需要成图传 include_image:true（或再调 board_get include_image）。",
-    "layout=usecase：参与者纵向堆叠在左、用例在边界内网格；关联线每参与者一条竖直通道、端口自动展开；direction/detail 在该版式下无效。",
+    "layout=usecase 的真实形态：参与者组横排在最左一列，用例按 include/extend 层级排在右侧各列，关联线默认共用主干（交叉 0 但可能 overlaps）。direction/detail 在该版式下无效。",
+    "自动版式不达标时，手工版式是可靠路径：board_edit 用 item.add 显式给 id 与绝对坐标，显式 route 优先于 startItemId/endItemId 自动布线，再用 board_edit 的 dry_run 看 metrics。",
+    "actor 图形（小人+名字）实际约占 170px 高，摆放时给 h≥150 并留出间距，否则会与相邻参与者重叠。",
+    "try_layouts 现在每个候选都带预览图；CHANGE_JSON.touched 返回本次新增/修改的 item id（没显式给 id 的 item 也能从这里拿到）。",
     "层间多条边默认共用走线（交叉 0 但可能 overlaps）；若 overlaps 非 0，用 nodeOrder 调整节点顺序、把目标拆到相邻层，或对少量边用 board_edit 改 route。",
     "lanes：tiers 版式默认开启（每条层间边独立 lane：重叠 0、交叉为真实值）；usecase/architecture 默认关，可在 diagram 里显式传 true/false。",
     "诊断 LINE_CROSSING 的 crossings 给出交叉配对与坐标（a × b @ x,y），可直接定位；edgeRefs 只给涉及的边。",
@@ -257,6 +260,14 @@ export const GUIDE = {
   },
   limits: { nodes: 30, edges: 60, groups: 12, commandsPerBatch: 50, nameMaxLength: 60, groupTitleMaxLength: 40, edgeLabelMaxLength: 40, descriptionMaxLength: 200, titleMaxLength: 80 },
   examples: {
+    manualLayout: {
+      note: "自动版式不达标时的手工版式骨架：显式 id + 绝对坐标 + 显式 route，再 dry_run 看 metrics",
+      commands: [
+        { type: "item.add", actor: "ai", item: { id: "actor1", type: "actor", x: 40, y: 80, w: 120, h: 160, text: "住户", color: "#dbeafe" } },
+        { type: "item.add", actor: "ai", item: { id: "uc1", type: "usecase", x: 420, y: 100, w: 220, h: 80, text: "开关灯与空调", color: "#dbeafe" } },
+        { type: "item.add", actor: "ai", item: { id: "rel1", type: "line", x: 160, y: 160, w: 260, h: 0, text: "", color: "#64748b", startItemId: "actor1", endItemId: "uc1", arrow: false, labelHidden: true, route: [{ x: 160, y: 160 }, { x: 420, y: 160 }] } },
+      ],
+    },
     architectureOverview: {
       type: "diagram",
       actor: "ai",

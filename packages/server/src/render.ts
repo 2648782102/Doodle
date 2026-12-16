@@ -103,7 +103,7 @@ function renderItem(item: BoardItem): string {
   if (item.type === "frame") {
     return `<g>
       <rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="12" fill="rgba(38,50,61,0.035)" stroke="${item.color}" stroke-width="1.5" stroke-dasharray="7 5" />
-      <text x="${item.x + 14}" y="${item.y + 26}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="700" fill="${item.color}">${escapeXml(item.text)}</text>
+      <text x="${item.x + 14}" y="${item.y + 26}" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="700" fill="#475569">${escapeXml(item.text)}</text>
     </g>`;
   }
   if (item.type === "decision") {

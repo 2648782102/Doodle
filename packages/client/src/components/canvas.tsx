@@ -215,7 +215,7 @@ const BoardShape = memo(function BoardShape({
           x={item.x} y={item.y} width={item.w} height={item.h} rx={12}
           fill="rgba(38,50,61,0.035)" stroke={item.color} strokeWidth={1.5} strokeDasharray="7 5"
         />
-        <text x={item.x + 14} y={item.y + 26} fontSize={14} fontWeight={700} fill={item.color} pointerEvents="none">{item.text}</text>
+        <text x={item.x + 14} y={item.y + 26} fontSize={14} fontWeight={700} fill="#475569" pointerEvents="none">{item.text}</text>
       </g>
     );
   } else {

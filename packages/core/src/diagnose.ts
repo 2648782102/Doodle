@@ -71,7 +71,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
-  const unlabeledLines = items.filter((item) => item.type === "line" && item.startItemId && !item.relation && !item.text);
+  const unlabeledLines = items.filter((item) => item.type === "line" && item.startItemId && !item.relation && !item.text && !item.labelHidden);
   if (unlabeledLines.length >= 2) {
     warnings.push({
       code: "UNLABELED_CONNECTORS",
@@ -175,7 +175,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     warnings.push({
       code: "EDGE_OVERLAP",
       message: `${overlappingPairs.length / 2} 对连线共线重叠（视觉上分不清谁连谁）`,
-      fix: "用 diagram.nodeOrder 调整节点左右顺序，或把共用同一目标的关联拆成独立节点/用例",
+      fix: "默认版式会让多条边共用主干：传 lanes:true 让每条边走独立 lane（重叠换交叉），或用 board_edit 给冲突的边改 route；nodeOrder 只影响组内顺序",
       itemIds: [...new Set(overlappingPairs)].slice(0, 8),
       edgeRefs: edgeRefsOf(items, overlappingPairs),
     });
