@@ -2,6 +2,7 @@ import type { ConnectorSide, DiagramInput, Point } from "./types.js";
 import type { Rect } from "./geometry.js";
 import { ranks, type Size } from "./layout.js";
 import { segmentHitsRect, simplify } from "./geometry.js";
+import { separateOverlaps } from "./deoverlap.js";
 
 const NODE_GAP = 44;
 const RANK_GAP = 72;
@@ -301,6 +302,24 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     return gapY(r) + Math.min(used * 10, Math.max(0, rankGap / 2 - 10));
   };
   const routes = new Map<string, Point[]>();
+  // optional per-edge lanes: one y per adjacent-rank edge in each gap, ordered by source x
+  const laneIndex = new Map<string, { y: number }>();
+  if (input.lanes) {
+    const byGap = new Map<number, Array<{ key: string; x: number }>>();
+    for (const edge of edges) {
+      const rf = rankOf.get(edge.from);
+      const rt = rankOf.get(edge.to);
+      if (rf === undefined || rt === undefined || Math.abs(rf - rt) !== 1) continue;
+      const gap = Math.min(rf, rt);
+      byGap.set(gap, [...(byGap.get(gap) ?? []), { key: `${edge.from}->${edge.to}`, x: centerOf(edge.from).x }]);
+    }
+    for (const [gap, list] of byGap) {
+      const sorted = [...list].sort((a, b) => a.x - b.x);
+      const top = rowY[gap] + rowThickness[gap] + 8;
+      const spacing = Math.min(10, Math.max(4, (rankGap - 16) / Math.max(1, sorted.length)));
+      sorted.forEach((entry, index) => laneIndex.set(entry.key, { y: top + index * spacing }));
+    }
+  }
   const intraLane = new Map<string, number>();
   {
     const buckets = new Map<number, string[]>();
@@ -358,11 +377,18 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     const chain = chains.get(key) ?? [];
     const points: Point[] = [start];
     if (chain.length === 1 && Math.abs(rf - rt) === 1) {
-      const gy = laneY(Math.min(rf, rt));
-      const cx = dummyRect.get(chain[0])!.x + 12;
-      points.push({ x: start.x, y: gy });
-      points.push({ x: cx, y: gy });
-      points.push({ x: end.x, y: gy });
+      const gap = Math.min(rf, rt);
+      if (input.lanes) {
+        const gy = laneIndex.get(key)?.y ?? laneY(gap);
+        points.push({ x: start.x, y: gy });
+        points.push({ x: end.x, y: gy });
+      } else {
+        const gy = laneY(gap);
+        const cx = dummyRect.get(chain[0])!.x + 12;
+        points.push({ x: start.x, y: gy });
+        points.push({ x: cx, y: gy });
+        points.push({ x: end.x, y: gy });
+      }
     } else if (chain.length) {
       const first = dummyRect.get(chain[0])!;
       const firstGap = down ? laneY(rf) : laneY(rf - 1);
@@ -394,5 +420,5 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     routes.set(key, simplify(points));
   }
 
-  return { nodes, frames, bounds, order: groupOrder, routes };
+  return { nodes, frames, bounds, order: groupOrder, routes: separateOverlaps(routes) };
 }

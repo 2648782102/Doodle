@@ -177,6 +177,8 @@ export interface DiagramInput {
   nodeOrder?: string[];
   /** false = no legend block (default true) */
   legend?: boolean;
+  /** true = give every inter-layer edge its own lane in the gap (overlaps -> 0, crossings minimized by x order) */
+  lanes?: boolean;
 }
 
 export type BoardCommand =
@@ -343,6 +345,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       groupOrder: z.array(z.string()).max(12).optional().describe("explicit left-to-right group order (e.g. actors before system boundary for use case diagrams)"),
       nodeOrder: z.array(z.string()).max(30).optional().describe("left-to-right order of node ids inside their group/band; the layout keeps this order instead of reshuffling"),
       legend: z.boolean().optional().describe("false = omit the legend block"),
+      lanes: z.boolean().optional().describe("true = one lane per inter-layer edge in each gap: removes shared-trunk overlaps (crossings may appear where spans interleave)"),
     }),
   }),
 ]);
