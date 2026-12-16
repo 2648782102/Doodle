@@ -101,6 +101,8 @@ export interface BoardItem {
   labelAt?: Point;
   /** true = draw no label chip (UML associations) */
   labelHidden?: boolean;
+  /** engine-generated connector: re-routed automatically when an endpoint node moves */
+  autoRoute?: boolean;
   /** Paint order; higher paints later. Assigned by the reducer when omitted. */
   z?: number;
   fontSize?: number;
@@ -271,6 +273,7 @@ const itemInputSchema = z.object({
   role: z.string().max(24).optional(),
   labelAt: pointSchema.optional(),
   labelHidden: z.boolean().optional(),
+  autoRoute: z.boolean().optional(),
 });
 
 const patchSchema = z
@@ -298,6 +301,7 @@ const patchSchema = z
         role: z.string().max(24),
         labelAt: pointSchema,
         labelHidden: z.boolean(),
+        autoRoute: z.boolean(),
   })
   .partial();
 

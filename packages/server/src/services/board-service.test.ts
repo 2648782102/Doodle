@@ -206,6 +206,39 @@ describe("BoardService", () => {
     expect(Object.keys(back.state.items)).toEqual(["a"]);
   });
 
+  it("re-routes engine connectors when an endpoint node moves", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-service-"));
+    const service = new BoardService(new BoardRepository(dir));
+    await service.apply("b", [
+      { type: "item.add", actor: "ai", item: { id: "a", type: "rect", x: 0, y: 0, w: 100, h: 60, text: "a", color: "#fff" } },
+      { type: "item.add", actor: "ai", item: { id: "b", type: "rect", x: 300, y: 0, w: 100, h: 60, text: "b", color: "#fff" } },
+      {
+        type: "item.add",
+        actor: "ai",
+        item: {
+          id: "auto", type: "line", x: 100, y: 30, w: 200, h: 0, text: "", color: "#64748b",
+          startItemId: "a", endItemId: "b", fromPortId: "right", toPortId: "left", autoRoute: true,
+          route: [{ x: 100, y: 30 }, { x: 300, y: 30 }],
+        },
+      },
+      {
+        type: "item.add",
+        actor: "ai",
+        item: {
+          id: "manual", type: "line", x: 100, y: 30, w: 200, h: 0, text: "", color: "#64748b",
+          startItemId: "a", endItemId: "b", fromPortId: "right", toPortId: "left",
+          route: [{ x: 100, y: 30 }, { x: 300, y: 30 }],
+        },
+      },
+    ]);
+
+    const moved = await service.apply("b", [{ type: "item.update", actor: "ai", id: "a", patch: { x: -200 } }]);
+    expect(moved.touched).toContain("auto");
+    expect(moved.touched).not.toContain("manual");
+    expect(moved.state.items.auto.route?.[0]).toEqual({ x: -100, y: 30 });
+    expect(moved.state.items.manual.route?.[0]).toEqual({ x: 100, y: 30 });
+  });
+
   it("revert rejects revisions outside 0..current-1", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-service-"));
     const service = new BoardService(new BoardRepository(dir));

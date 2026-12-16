@@ -1,4 +1,4 @@
-import { applyCommandsToItems, diagnoseBoard, measureBoard, type BoardMetrics } from "@doodle/core";
+import { applyCommandsToItems, diagnoseBoard, measureBoard, rerouteMoved, type BoardMetrics } from "@doodle/core";
 import type { BoardCommand, BoardItems, BoardMeta, BoardState, BoardWarning, HistoryEntry, RepairError } from "@doodle/contracts";
 import { BoardRepository } from "../repos/board-repo.js";
 
@@ -52,6 +52,21 @@ export function historyIncompleteError(): RepairError {
 export class BoardService {
   private readonly records = new Map<string, BoardRecord>();
   private readonly writeTails = new Map<string, Promise<void>>();
+
+  /** Engine-generated connectors follow moved endpoints; manual connectors stay untouched. */
+  private withReroute(items: BoardItems, commands: BoardCommand[]): { items: BoardItems; touched: string[] } {
+    const moved = new Set<string>();
+    for (const command of commands) {
+      if (command.type === "item.update" && (command.patch.x !== undefined || command.patch.y !== undefined)) moved.add(command.id);
+      if (command.type === "item.remove") for (const id of command.ids) moved.add(id);
+    }
+    if (!moved.size) return { items, touched: [] };
+    const patches = rerouteMoved(items, moved);
+    if (!patches.length) return { items, touched: [] };
+    const next = { ...items };
+    for (const { id, patch } of patches) next[id] = { ...next[id], ...patch };
+    return { items: next, touched: patches.map((entry) => entry.id) };
+  }
 
   constructor(private readonly repo: BoardRepository) {}
 
@@ -160,6 +175,9 @@ export class BoardService {
       }
       const timestamp = Date.now();
       const result = applyCommandsToItems(record.items, commands, timestamp);
+      const rerouted = this.withReroute(result.items, commands);
+      const items = rerouted.items;
+      const touched = [...result.touched, ...rerouted.touched];
 
       if (!result.touched.length) {
         return { state: currentState, touched: [], diagnosis: diagnoseBoard(currentState) };
@@ -170,7 +188,7 @@ export class BoardService {
         id,
         name: record.meta.name,
         revision,
-        items: result.items,
+        items,
         updatedAt: timestamp,
       };
       const entry: HistoryEntry = {
@@ -187,7 +205,7 @@ export class BoardService {
         name: record.meta.name,
         updatedAt: timestamp,
         revision,
-        itemCount: Object.keys(result.items).length,
+        itemCount: Object.keys(items).length,
       };
       await this.repo.saveSnapshot(id, nextState, record.meta);
       record.history.push(entry);
@@ -197,13 +215,13 @@ export class BoardService {
       } catch {
         // Event log is an audit trail; the snapshot is authoritative.
       }
-      record.items = result.items;
+      record.items = items;
       record.revision = revision;
       record.updatedAt = timestamp;
 
       return {
         state: this.toState(id, record),
-        touched: result.touched,
+        touched,
         diagnosis: diagnoseBoard(this.toState(id, record)),
       };
     });
@@ -237,16 +255,17 @@ export class BoardService {
 
     const timestamp = Date.now();
     const result = applyCommandsToItems({ ...record.items }, commands, timestamp);
+    const rerouted = this.withReroute(result.items, commands);
     const previewState: BoardState = {
       id,
       name: record.meta.name,
       revision: record.revision,
-      items: result.items,
+      items: rerouted.items,
       updatedAt: timestamp,
     };
     return {
       state: previewState,
-      touched: result.touched,
+      touched: [...result.touched, ...rerouted.touched],
       diagnosis: diagnoseBoard(previewState),
       metrics: measureBoard(previewState),
     };

@@ -327,6 +327,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       color: style === "dashed" ? DATA_INK : SOLID_INK,
       style,
       ...(edge.arrow === false ? { arrow: false } : {}),
+      autoRoute: true,
       startItemId: fromId,
       endItemId: toId,
       fromPortId: edge.fromPort ?? fromSide,
