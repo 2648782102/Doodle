@@ -220,7 +220,9 @@ export async function boardHistory(api: DoodleApi, board: string): Promise<ToolO
 
 export const GUIDE = {
   conventions: [
-    "版式覆盖范围（如实）：只有 architecture / tiers / usecase 是分层版式；flow / timeline / compare 只是网格（不画 groups 容器）；没有流程图、时间轴、矩阵、树、类图的专用版式——这些请用 board_edit 手工版式（骨架见 examples.manualLayout）。",
+    "版式覆盖范围（如实）：architecture / tiers / usecase / 带边的 flow 走分层引擎（流程图可直接用 layout=flow）；无边的 flow / timeline / compare 只是网格（不画 groups 容器）；时间轴、矩阵、树、类图没有专用版式——用 tiers+alignColumns 或 board_edit 手工版式（骨架见 examples.manualLayout）。",
+    "alignColumns:true 让 tiers 各层共用同一列网格（矩阵、树、泳道的列能对齐）；equalFrames:true 让容器等宽贯穿。",
+    "lanes 现在是安全的：先全部走主干，再只在不新增交叉的前提下把边分离到独立 lane（重叠减少、交叉不上升）。",
     "手工连线必须带 startItemId/endItemId 才计入 metrics；不带端点的 line 会让 connectors=0、指标全 0 是假象（诊断会报 UNCOUNTED_LINES）。纯装饰线不带端点即可。",
     "文字不支持 \\n（会折叠成空格）；需要多行时加宽/加高图形，或用多个 text 叠加。",
     "class / interface 形状可用，但没有 UML marker（空心三角、菱形）：用线型 + 颜色 + 标签 + 叠加字符表达继承/组合/聚合。",

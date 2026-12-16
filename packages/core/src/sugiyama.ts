@@ -1,7 +1,7 @@
 import type { ConnectorSide, DiagramInput, Point } from "./types.js";
 import type { Rect } from "./geometry.js";
 import { ranks, type Size } from "./layout.js";
-import { segmentHitsRect, simplify } from "./geometry.js";
+import { collinearOverlap, polylinesCross, segmentHitsRect, simplify } from "./geometry.js";
 import { separateOverlaps } from "./deoverlap.js";
 import { computeHops } from "./hops.js";
 
@@ -109,7 +109,15 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   const dummyRank = new Map<string, number>();
   const chains = new Map<string, string[]>();
   const chainEdges: ChainEdge[] = [];
-  for (const edge of edges) {
+  // chains and same-rank edges first, so adjacent edges can be checked against them
+  const isAdjacent = (edge: ChainEdge) => {
+    const rf = rankOf.get(edge.from);
+    const rt = rankOf.get(edge.to);
+    return rf !== undefined && rt !== undefined && Math.abs(rf - rt) === 1;
+  };
+  const ordered = [...edges].sort((a, b) => Number(isAdjacent(a)) - Number(isAdjacent(b)));
+  const adjMeta = new Map<string, { start: Point; end: Point; gap: number }>();
+  for (const edge of ordered) {
     if (!rankOf.has(edge.from) || !rankOf.has(edge.to)) continue; // frame-level flows are routed by the caller
     const rf = rankOf.get(edge.from)!;
     const rt = rankOf.get(edge.to)!;
@@ -290,8 +298,18 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     const rows = rowsByColumn.get(column)!;
     const x0 = columnX.get(column)!;
     const width = columnWidth.get(column)!;
+    const cellW = input.alignColumns && tiers ? Math.max(...[...sizes.values()].map((size) => size.w)) + NODE_GAP : 0;
     for (let r = 0; r <= maxRank; r += 1) {
       const row = rows[r];
+      if (cellW) {
+        row.forEach((id, index) => {
+          const size = sizes.get(id)!;
+          const rect = { x: x0 + index * cellW + (cellW - NODE_GAP - size.w) / 2, y: rowY[r] + (rowThickness[r] - size.h) / 2, w: size.w, h: size.h };
+          if (dummyGroup.has(id)) dummyRect.set(id, rect);
+          else nodes.set(id, rect);
+        });
+        continue;
+      }
       const breadth = row.reduce((sum, id) => sum + sizes.get(id)!.w, 0) + NODE_GAP * Math.max(0, row.length - 1);
       let x = x0 + (width - breadth) / 2;
       for (const id of row) {
@@ -448,7 +466,9 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     const points: Point[] = [start];
     if (chain.length === 1 && Math.abs(rf - rt) === 1) {
       const gap = Math.min(rf, rt);
-      const gy = gapYFor(key, gap);
+      // lanes mode starts every adjacent edge on the trunk; separation happens afterwards
+      const gy = input.lanes ? gapY(gap) : gapYFor(key, gap);
+      adjMeta.set(key, { start, end, gap });
       const cx = dummyRect.get(chain[0])!.x + 12 + gapSlot(key, gap) * 6;
       points.push({ x: start.x, y: gy });
       points.push({ x: cx, y: gy });
@@ -483,6 +503,34 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     }
     points.push(end);
     routes.set(key, simplify(points));
+  }
+
+  // lane separation: move an edge off the trunk only when it adds no crossing and removes overlap
+  if (input.lanes) {
+    for (let pass = 0; pass < 6; pass += 1) {
+      let improved = false;
+      for (const [key, meta] of adjMeta) {
+        const current = routes.get(key)!;
+        const others = [...routes.entries()].filter(([other]) => other !== key).map(([, route]) => route);
+        const cost = (route: Point[]) => ({
+          crossings: others.filter((other) => polylinesCross(route, other)).length,
+          overlaps: others.filter((other) => collinearOverlap(route, other) >= 24).length,
+        });
+        const base = cost(current);
+        const top = rowY[meta.gap] + rowThickness[meta.gap] + 8;
+        for (let k = 0; k < 24; k += 1) {
+          const y = top + k * 10;
+          const candidate = simplify([meta.start, { x: meta.start.x, y }, { x: meta.end.x, y }, meta.end]);
+          const next = cost(candidate);
+          if (next.crossings > base.crossings) continue;
+          if (next.crossings === base.crossings && next.overlaps >= base.overlaps) continue;
+          routes.set(key, candidate);
+          improved = true;
+          break;
+        }
+      }
+      if (!improved) break;
+    }
   }
 
   const finalRoutes = separateOverlaps(routes);

@@ -183,6 +183,8 @@ export interface DiagramInput {
   lanes?: boolean;
   /** true = stretch every group container to the same full width (swimlane bands / matrix rows) */
   equalFrames?: boolean;
+  /** true = tiers rows share one column grid (same cell width), so columns line up across bands */
+  alignColumns?: boolean;
 }
 
 export type BoardCommand =
@@ -355,6 +357,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       legend: z.boolean().optional().describe("false = omit the legend block"),
       lanes: z.boolean().optional().describe("true = one lane per inter-layer edge in each gap: removes shared-trunk overlaps (crossings may appear where spans interleave)"),
       equalFrames: z.boolean().optional().describe("true = all group containers get the same full width (swimlane bands, matrix rows)"),
+      alignColumns: z.boolean().optional().describe("true = tiers rows share one column grid so columns line up across bands (matrices, trees, swimlanes)"),
     }),
   }),
 ]);

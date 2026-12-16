@@ -148,7 +148,8 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     sizes.set(ids[index], { w: box.w, h: box.h });
   });
 
-  const legacy = input.layout === "flow" || input.layout === "timeline" || input.layout === "compare";
+  // grid layouts only when there is nothing to route; a flow with edges gets the layered engine
+  const legacy = (input.layout === "flow" || input.layout === "timeline" || input.layout === "compare") && !(input.edges?.length);
   const rects = new Map<string, Rect>();
   const frames = new Map<string, Rect>();
   let bounds: Rect;
@@ -177,7 +178,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       edges: edges.map((edge) => ({ ...edge, from: resolve(edge.from), to: resolve(edge.to) })),
       // layered overviews default to per-edge lanes (no shared trunks); dense bipartite
       // use case graphs keep trunk routing unless the caller opts in
-      lanes: input.lanes ?? input.layout === "tiers",
+      lanes: input.lanes ?? (input.layout === "tiers" || input.layout === "flow"),
     };
     let effective = layoutInput;
     if (input.layout === "usecase") {
