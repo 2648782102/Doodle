@@ -30,7 +30,7 @@ export function applyCommandToItems(
   switch (command.type) {
     case "item.add": {
       const id = command.item.id ?? createId();
-      next[id] = {
+      const created: BoardItem = {
         ...command.item,
         id,
         z: command.item.z ?? nextZ(next),
@@ -38,6 +38,11 @@ export function applyCommandToItems(
         createdAt: timestamp,
         updatedAt: timestamp,
       };
+      // a connector between two items follows them unless the caller pinned a route
+      if (created.type === "line" && created.startItemId && created.endItemId && created.route === undefined && created.autoRoute === undefined) {
+        created.autoRoute = true;
+      }
+      next[id] = created;
       touched.push(id);
       break;
     }
@@ -54,6 +59,13 @@ export function applyCommandToItems(
         // a new route invalidates old hop marks and the old label anchor
         if (command.patch.hops === undefined) updated.hops = undefined;
         if (command.patch.labelAt === undefined) updated.labelAt = labelAnchor(command.patch.route);
+        // keep the bounding box in sync with the route
+        const xs = command.patch.route.map((point) => point.x);
+        const ys = command.patch.route.map((point) => point.y);
+        if (command.patch.x === undefined) updated.x = Math.min(...xs);
+        if (command.patch.y === undefined) updated.y = Math.min(...ys);
+        if (command.patch.w === undefined) updated.w = Math.max(...xs) - Math.min(...xs);
+        if (command.patch.h === undefined) updated.h = Math.max(...ys) - Math.min(...ys);
       }
       if (JSON.stringify(updated) === JSON.stringify(current)) break;
       next[command.id] = updated;

@@ -208,6 +208,9 @@ export interface RepairError {
   received?: string;
   /** additional validation problems (up to 5) so one round trip can fix them all */
   issues?: Array<{ path: string; expected: string; code?: string; fix?: string; received?: string }>;
+  /** true when more problems exist than the issues list shows */
+  truncated?: boolean;
+  totalIssues?: number;
 }
 
 export type ExpectedRevisionResult =
@@ -256,7 +259,7 @@ export interface HistoryEntry {
 // Bounds that keep the renderer safe: absurd coordinates used to crash PNG export.
 const COORD_LIMIT = 1_000_000;
 const SIZE_LIMIT = 100_000;
-const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 const coordSchema = () => z.number().finite().min(-COORD_LIMIT).max(COORD_LIMIT);
 const sizeSchema = () => z.number().finite().min(0).max(SIZE_LIMIT);
 const safeText = <T extends z.ZodType<string>>(schema: T) =>
@@ -435,9 +438,27 @@ export function parseCommands(
       }
       cursor = (cursor as Record<string, unknown>)[String(key)];
     }
-    if (cursor !== undefined) received = JSON.stringify(cursor)?.slice(0, 120);
+    if (cursor !== undefined) received = JSON.stringify(cursor)?.slice(0, 400);
   } catch {
     received = undefined;
+  }
+  const issues = result.error.issues.slice(0, 5).map((entry) => ({
+    path: `commands.${entry.path?.map(String).join(".") ?? ""}`,
+    expected: entry.message,
+  }));
+  // best effort: surface semantic problems too, so one round trip can fix both kinds
+  let total = result.error.issues.length;
+  try {
+    const lenient = z.array(z.any()).safeParse(value);
+    if (lenient.success) {
+      const semantic = validateCommandSemantics(lenient.data as BoardCommand[]);
+      if (semantic?.issues) {
+        total += semantic.issues.length;
+        for (const issue of semantic.issues.slice(0, Math.max(0, 5 - issues.length))) issues.push(issue);
+      }
+    }
+  } catch {
+    // malformed payloads simply skip the semantic pass
   }
   return {
     success: false,
@@ -447,10 +468,8 @@ export function parseCommands(
       expected: issue?.message ?? "a valid command batch",
       fix: "fix the field at path and resend the batch",
       ...(received ? { received } : {}),
-      issues: result.error.issues.slice(0, 5).map((entry) => ({
-        path: `commands.${entry.path?.map(String).join(".") ?? ""}`,
-        expected: entry.message,
-      })),
+      issues,
+      ...(total > issues.length ? { truncated: true, totalIssues: total } : {}),
     },
   };
 }
@@ -618,5 +637,6 @@ function validateCommandSemantics(commands: BoardCommand[]): RepairError | null 
       fix: problem.fix,
       ...(problem.received ? { received: problem.received } : {}),
     })),
+    ...(problems.length > 5 ? { truncated: true, totalIssues: problems.length } : {}),
   };
 }

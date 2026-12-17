@@ -26,13 +26,14 @@ function isNode(item: BoardItem): boolean {
 export function rerouteMoved(
   items: BoardItems,
   movedIds: Set<string>,
-  options: { includeRouteless?: boolean; pinned?: Set<string> } = {},
+  options: { includeRouteless?: boolean; pinned?: Set<string>; skip?: Set<string> } = {},
 ): Array<{ id: string; patch: { x: number; y: number; w: number; h: number; route: Point[] } }> {
   const patches: Array<{ id: string; patch: { x: number; y: number; w: number; h: number; route: Point[] } }> = [];
   const nodes = Object.values(items).filter(isNode);
   for (const item of Object.values(items)) {
     if (item.type !== "line") continue;
     if (options.pinned?.has(item.id)) continue;
+    if (options.skip?.has(item.id)) continue;
     const routeless = options.includeRouteless === true && !item.route?.length;
     if (!item.autoRoute && !routeless) continue;
     const fromId = item.startItemId;

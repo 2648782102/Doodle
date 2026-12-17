@@ -36,6 +36,7 @@ function parseBoardName(body: unknown): string | undefined | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (trimmed.length < 1 || trimmed.length > 60) return null;
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value)) return null;
   return trimmed;
 }
 

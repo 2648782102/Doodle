@@ -36,7 +36,7 @@ function nodeRect(item: BoardItem): Rect {
 /** Map connector ids back to their diagram endpoints so callers can locate them. */
 function edgeRefsOf(items: BoardItem[], ids: string[]): Array<{ id: string; from?: string; to?: string }> {
   const byId = new Map(items.map((item) => [item.id, item]));
-  return [...new Set(ids)].slice(0, 8).map((id) => {
+  return [...new Set(ids)].slice(0, 12).map((id) => {
     const item = byId.get(id);
     return { id, from: item?.startItemId, to: item?.endItemId };
   });
@@ -108,7 +108,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       const a = lines[i];
       const b = lines[j];
       if (!a.startItemId || !b.startItemId) continue; // legend samples etc.
-      const points = crossingPoints(routeOf(a), routeOf(b));
+      const points = crossingPoints(routeOf(a), routeOf(b), 10);
       if (!points.length) continue;
       crossings += points.length;
       crossingIds.push(a.id, b.id);
@@ -127,7 +127,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       code: "LINE_CROSSING",
       message: `${crossings} 处连线交叉（明细仅列前 ${Math.min(8, crossingPairs.length)} 对）`,
       fix: "优先 item.update 移动交叉对端点节点的位置后重新 diagram（布局级消交叉）；或用 board_edit 只改这两条边的 route（无需移动节点）",
-      itemIds: [...new Set(crossingIds)].slice(0, 8),
+      itemIds: [...new Set(crossingIds)].slice(0, 12),
       edgeRefs: edgeRefsOf(items, crossingIds),
       ...(crossingPairs.length ? { crossings: crossingPairs } : {}),
     });
@@ -236,7 +236,8 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
   const overflowing = shapes.filter((item) => {
     if (!item.text) return false;
     const fontSize = item.fontSize ?? 16;
-    const lines = wrapLabel(item.text, item.w * 0.8, fontSize, 8);
+    // same measurement as the renderers
+    const lines = wrapLabel(item.text, item.w - 24, fontSize, 6);
     const titleBar = item.type === "class" || item.type === "interface" ? 36 : 0;
     return lines.length * fontSize * 1.3 > item.h - titleBar + 4;
   });
@@ -249,11 +250,18 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
-  const hiddenLabels = lines.filter((line) => line.labelHidden && line.text);
+  const labelWidth = (text: string) => [...text].reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 14 : 8), 0);
+  const longestSegment = (line: BoardItem) => {
+    const route = routeOf(line);
+    return route.reduce((best, point, index) => (index === 0 ? 0 : Math.max(best, Math.hypot(point.x - route[index - 1].x, point.y - route[index - 1].y))), 0);
+  };
+  const hiddenLabels = lines.filter(
+    (line) => line.text && (line.labelHidden || longestSegment(line) < labelWidth(line.text) + 24),
+  );
   if (hiddenLabels.length) {
     warnings.push({
       code: "LABEL_HIDDEN",
-      message: `${hiddenLabels.length} 条连线的标签被自动隐藏（标签比边长）`,
+      message: `${hiddenLabels.length} 条连线的标签比边长（已隐藏或应当隐藏）`,
       fix: "用 board_edit 设 labelHidden:false 并给 labelAt，或加长该边 / 缩短标签",
       itemIds: hiddenLabels.slice(0, 8).map((line) => line.id),
       edgeRefs: edgeRefsOf(items, hiddenLabels.map((line) => line.id)),

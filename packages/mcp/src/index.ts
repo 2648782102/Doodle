@@ -20,6 +20,7 @@ import {
   compareLayouts,
   createClient,
   argumentIssues,
+  droppedKeys,
   errorPayload,
   submitCommands,
   type ToolOutput,
@@ -147,6 +148,7 @@ server.registerTool(
     const parsed = diagramArgs.safeParse(args);
     if (!parsed.success) return toResult({ payload: { ERROR_JSON: argumentIssues(parsed.error, args) } });
     const { diagram, expected_revision, replace, dry_run, include_image, try_layouts, board } = parsed.data;
+    const ignoredFields = droppedKeys(args, parsed.data, "arguments");
     return safe(() =>
       try_layouts?.length
         ? compareLayouts(api, board ?? BOARD_ID, diagram as unknown as Record<string, unknown>, try_layouts)
@@ -156,6 +158,7 @@ server.registerTool(
             replace,
             dry_run,
             include_image,
+            ignoredFields,
           }),
     );
   },
@@ -171,12 +174,14 @@ server.registerTool(
     const parsed = editArgs.safeParse(args);
     if (!parsed.success) return toResult({ payload: { ERROR_JSON: argumentIssues(parsed.error, args) } });
     const { commands, expected_revision, dry_run, include_image, board } = parsed.data;
+    const ignoredFields = droppedKeys(args, parsed.data, "arguments");
     return safe(() =>
       submitCommands(api, board ?? BOARD_ID, {
         commands: commands as BoardCommand[],
         expected_revision,
         dry_run,
         include_image,
+        ignoredFields,
       }),
     );
   },
@@ -193,6 +198,7 @@ server.registerTool(
     const parsed = applyArgs.safeParse(args);
     if (!parsed.success) return toResult({ payload: { ERROR_JSON: argumentIssues(parsed.error, args) } });
     const { commands, expected_revision, replace, dry_run, include_image, board } = parsed.data;
+    const ignoredFields = droppedKeys(args, parsed.data, "arguments");
     return safe(() =>
       submitCommands(api, board ?? BOARD_ID, {
         commands: commands as BoardCommand[],
@@ -200,6 +206,7 @@ server.registerTool(
         replace,
         dry_run,
         include_image,
+        ignoredFields,
       }),
     );
   },
@@ -217,7 +224,12 @@ server.registerTool(
 server.registerTool(
   "board_show",
   { description: "给出人查看和编辑画板的本地地址", inputSchema: z.object({ board: boardParam }) },
-  async ({ board }) => toResult({ payload: { panelUrl: `${BASE_URL}/?board=${board ?? BOARD_ID}` } }),
+  async ({ board }) =>
+    safe(async () => {
+      const id = board ?? BOARD_ID;
+      await api.get(`/api/boards/${id}`);
+      return { payload: { panelUrl: `${BASE_URL}/?board=${id}` } };
+    }),
 );
 
 server.registerTool(

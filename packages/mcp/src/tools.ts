@@ -71,7 +71,32 @@ export interface ToolOutput {
 export function errorPayload(error: unknown): DoodleApiErrorPayload {
   if (!(error instanceof DoodleApiError)) return { code: "UNKNOWN_ERROR", expected: String(error) };
   const payload = error.payload as { ERROR_JSON?: DoodleApiErrorPayload } | undefined;
-  return payload?.ERROR_JSON ?? { code: "UNKNOWN_ERROR", expected: JSON.stringify(error.payload) };
+  if (payload?.ERROR_JSON) return payload.ERROR_JSON;
+  const raw = error.payload as { statusCode?: number } | undefined;
+  return {
+    code: "BACKEND_ERROR",
+    path: "server",
+    expected: "a successful response from the Doodle server",
+    fix: "retry; if it persists, check the server log",
+    ...(raw?.statusCode ? { received: `HTTP ${raw.statusCode}` } : {}),
+  };
+}
+
+/** Keys the argument schema dropped, so typos inside commands are visible instead of silent. */
+export function droppedKeys(raw: unknown, parsed: unknown, path: string, out: string[] = []): string[] {
+  if (Array.isArray(raw) && Array.isArray(parsed)) {
+    raw.forEach((entry, index) => droppedKeys(entry, parsed[index], `${path}[${index}]`, out));
+    return out;
+  }
+  if (raw && parsed && typeof raw === "object" && typeof parsed === "object") {
+    const rawObject = raw as Record<string, unknown>;
+    const parsedObject = parsed as Record<string, unknown>;
+    for (const key of Object.keys(rawObject)) {
+      if (!(key in parsedObject)) out.push(`${path}.${key}`);
+      else droppedKeys(rawObject[key], parsedObject[key], `${path}.${key}`, out);
+    }
+  }
+  return out;
 }
 
 /** Turn a zod failure into the same repairable ERROR_JSON the server uses. */
@@ -168,6 +193,7 @@ interface SubmitParams {
   dry_run?: boolean;
   replace?: boolean;
   include_image?: boolean;
+  ignoredFields?: string[];
 }
 
 interface CommandsResponse {
@@ -202,7 +228,9 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
           metrics: response.metrics ?? null,
           diagnosis: response.diagnosis ?? [],
           touched: response.touched ?? [],
-          ...(response.ignoredFields?.length ? { ignoredFields: response.ignoredFields } : {}),
+          ...(response.ignoredFields?.length || params.ignoredFields?.length
+            ? { ignoredFields: [...(response.ignoredFields ?? []), ...(params.ignoredFields ?? [])] }
+            : {}),
         },
       },
       ...(response.image ? { image: response.image } : {}),
@@ -219,7 +247,9 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
         revision: response.revision,
         applied: commands.length,
         touched: response.touched ?? [],
-        ...(response.ignoredFields?.length ? { ignoredFields: response.ignoredFields } : {}),
+        ...(response.ignoredFields?.length || params.ignoredFields?.length
+          ? { ignoredFields: [...(response.ignoredFields ?? []), ...(params.ignoredFields ?? [])] }
+          : {}),
       },
       DIAGNOSIS_JSON: response.diagnosis ?? [],
       METRICS_JSON: response.metrics ?? null,
@@ -287,7 +317,12 @@ export const GUIDE = {
     "UML 关系用 edge.marker：generalization（空心三角，继承）、composition（实心菱形，组合）、aggregation（空心菱形，聚合）、none（无箭头）；marker 优先级高于 arrow。",
     "class / interface 框高度按行数自适应（最多 12 行）；TEXT_OVERFLOW 会把标题栏算进去。",
     "同一批 stdin 里的多个 tools/call 是并发执行的——有先后依赖（先写后读）时必须分开发送。",
-    "容器 frame 会跟随其成员节点移动（成员按移动前的位置判定）；改 frame 自身则不会被动到。",
+    "容器 frame 会跟随成员节点移动且**只增不减**（等宽泳道带不会被收缩）；成员按移动前位置判定；改 frame 自身不会被被动到。",
+    "连线跟随规则：带 autoRoute 的引擎连线会跟随节点移动；显式给了 route 或 autoRoute:false 的线不跟随。item.add 的 line 只要带两端且没给 route，默认就是引擎连线。",
+    "参数形状：nodeOrder 是扁平 node id 字符串数组；labelAt 是绝对坐标 {x,y}；edge.label:\"\" 只在 diagram 里隐藏标签，board_edit 用 labelHidden:true。",
+    "class 框高度自适应只对 diagram 路径成立；board_edit 的 w/h 是必填值，不会自动长高。",
+    "lanes 只在安全时生效（不新增交叉、不穿节点），密集图上可能几乎不改动，tiers 也可能残留重叠；detours 阈值约 240px。",
+    "board_revert 用事件快照回滚，能精确恢复显式 route 与 item id；issues 超过 5 条时会带 truncated 与 totalIssues。",
     "board_revert 支持可选 expected_revision 做并发保护。",
     "命令类工具（board_diagram / board_edit / board_apply）的参数错误返回 JSON ERROR_JSON（含 issues 与 received），不再是纯文本。",
     "拼错的顶层参数（如 dryRun）会被直接拒绝（unrecognized_keys / UNKNOWN_BODY_FIELD），不会静默当成正式写入；命令内部的未知字段会在响应里以 ignoredFields 列出。",
@@ -332,7 +367,7 @@ export const GUIDE = {
     "item.add.item": "type(note|rect|ellipse|line|stroke|text|frame|class|interface|actor|usecase|component|package|decision) · x · y · w · h · text · color · 可选 kind/role/style/arrow/marker/labelHidden/z/fontSize/locked/points/route/relation/startItemId/endItemId",
     "item.update.patch": "x · y · w · h · text · color · kind · relation · points · route · z · fontSize · locked · style · role · labelAt · arrow · marker · labelHidden · hops · autoRoute",
     "item.remove.ids": "要删除的 item id 数组（≥1）",
-    note: "移动节点不会自动重路由连线：改节点 x/y 后，用同批 item.update 更新相关 line 的 route（绝对坐标点数组）。",
+    note: "引擎连线（autoRoute）会跟随节点；显式 route 或 autoRoute:false 的线需要自己更新 route（绝对坐标点数组）。",
   },
   layouts: {
     architecture: "子系统竖列 + 全局分层布线（Sugiyama dummy 链），组件级细节",

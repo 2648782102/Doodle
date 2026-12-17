@@ -1,4 +1,4 @@
-import { applyCommandsToItems, diagnoseBoard, measureBoard, rerouteMoved, type BoardMetrics } from "@doodle/core";
+import { applyCommandsToItems, diagnoseBoard, labelAnchor, measureBoard, rerouteMoved, type BoardMetrics } from "@doodle/core";
 import type { BoardCommand, BoardItems, BoardMeta, BoardState, BoardWarning, HistoryEntry, RepairError } from "@doodle/contracts";
 import { BoardRepository } from "../repos/board-repo.js";
 
@@ -57,6 +57,7 @@ export class BoardService {
   private withReroute(items: BoardItems, commands: BoardCommand[], before: BoardItems): { items: BoardItems; touched: string[] } {
     const moved = new Set<string>();
     const pinned = new Set<string>();
+    const added = new Set<string>();
     for (const command of commands) {
       if (command.type === "item.update") {
         const patch = command.patch;
@@ -64,12 +65,15 @@ export class BoardService {
         // an explicit route (or autoRoute:false) in the same batch must win over auto re-routing
         if (patch.route !== undefined || patch.autoRoute === false) pinned.add(command.id);
       }
-      if (command.type === "item.remove") for (const id of command.ids) moved.add(id);
+      // lines laid out by a diagram in this batch must keep the layout's own routing
+      if (command.type === "item.add" && command.item.id) added.add(command.item.id);
     }
-    const patches = rerouteMoved(items, moved, { includeRouteless: true, pinned });
+    const patches = rerouteMoved(items, moved, { includeRouteless: true, pinned, skip: added });
     const next = { ...items };
     const touched = new Set(patches.map((entry) => entry.id));
-    for (const { id, patch } of patches) next[id] = { ...next[id], ...patch };
+    for (const { id, patch } of patches) {
+      next[id] = { ...next[id], ...patch, labelAt: labelAnchor(patch.route) };
+    }
 
     // containers follow the nodes that were inside them before the move
     for (const frame of Object.values(before).filter((item) => item.type === "frame")) {
@@ -83,12 +87,13 @@ export class BoardService {
       const movedMembers = members.filter((item) => moved.has(item.id));
       if (!movedMembers.length) continue;
       const rects = members.map((item) => next[item.id] ?? item);
-      const x = Math.min(...rects.map((rect) => rect.x)) - 26;
-      const y = Math.min(...rects.map((rect) => rect.y)) - 26 - 40;
-      const right = Math.max(...rects.map((rect) => rect.x + rect.w)) + 26;
-      const bottom = Math.max(...rects.map((rect) => rect.y + rect.h)) + 26;
       const current = next[frame.id];
       if (!current) continue;
+      // frames only grow: equal-width bands and hand-sized containers are never shrunk
+      const x = Math.min(current.x, Math.min(...rects.map((rect) => rect.x)) - 26);
+      const y = Math.min(current.y, Math.min(...rects.map((rect) => rect.y)) - 66);
+      const right = Math.max(current.x + current.w, Math.max(...rects.map((rect) => rect.x + rect.w)) + 26);
+      const bottom = Math.max(current.y + current.h, Math.max(...rects.map((rect) => rect.y + rect.h)) + 26);
       const updated = { ...current, x, y, w: right - x, h: bottom - y };
       if (updated.x === current.x && updated.y === current.y && updated.w === current.w && updated.h === current.h) continue;
       next[frame.id] = updated;
@@ -201,7 +206,8 @@ export class BoardService {
 
   async getHistory(id: string): Promise<HistoryEntry[]> {
     const record = await this.get(id);
-    return record.history;
+    // snapshots stay on disk only; the API returns the command trail
+    return record.history.map(({ items: _items, ...rest }) => rest);
   }
 
   async exists(id: string): Promise<boolean> {
@@ -282,6 +288,8 @@ export class BoardService {
         timestamp,
         commands,
         count: commands.length,
+        // snapshot so a later revert reproduces explicit routes exactly
+        items,
       };
 
       record.meta = {

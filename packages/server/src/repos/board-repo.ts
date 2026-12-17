@@ -113,7 +113,19 @@ export class BoardRepository {
     const temp = `${target}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     const file: StoredSnapshotFile = { schemaVersion: SNAPSHOT_VERSION, state: snapshot, meta };
     await fs.writeFile(temp, JSON.stringify(file, null, 2), "utf8");
-    await fs.rename(temp, target);
+    // Windows can refuse a rename while another handle is open: retry, then clean up
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        await fs.rename(temp, target);
+        return;
+      } catch (error) {
+        lastError = error;
+        await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+      }
+    }
+    await fs.rm(temp, { force: true }).catch(() => undefined);
+    throw new Error(`could not save board ${id} (${(lastError as NodeJS.ErrnoException)?.code ?? "unknown"})`);
   }
 
   async appendEvent(id: string, entry: HistoryEntry): Promise<void> {

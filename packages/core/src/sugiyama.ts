@@ -1,7 +1,7 @@
 import type { ConnectorSide, DiagramInput, Point } from "./types.js";
 import type { Rect } from "./geometry.js";
 import { ranks, type Size } from "./layout.js";
-import { collinearOverlap, polylinesCross, segmentHitsRect, simplify } from "./geometry.js";
+import { collinearOverlap, polylinesCross, polylineHitsRect, segmentHitsRect, simplify } from "./geometry.js";
 import { separateOverlaps } from "./deoverlap.js";
 import { computeHops } from "./hops.js";
 
@@ -524,6 +524,7 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
         for (let k = 0; k < 24; k += 1) {
           const y = top + k * 10;
           const candidate = simplify([meta.start, { x: meta.start.x, y }, { x: meta.end.x, y }, meta.end]);
+          if ([...nodes.values()].some((rect) => polylineHitsRect(candidate, rect))) continue;
           const next = cost(candidate);
           if (next.crossings > base.crossings) continue;
           if (next.crossings === base.crossings && next.overlaps >= base.overlaps) continue;
