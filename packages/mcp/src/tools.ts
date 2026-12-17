@@ -1,4 +1,5 @@
 import type { BoardCommand, BoardMeta, BoardState, HistoryEntry } from "@doodle/contracts";
+import { CONTRACT_VERSION, schemaBundle } from "@doodle/contracts";
 import type { z } from "zod";
 import { buildHandoff } from "./handoff.js";
 
@@ -202,6 +203,7 @@ interface CommandsResponse {
   touched?: string[];
   diagnosis?: unknown[];
   metrics?: unknown;
+  quality?: unknown;
   ignoredFields?: string[];
   image?: { base64: string; mimeType: string };
 }
@@ -232,6 +234,7 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
             ? { ignoredFields: [...(response.ignoredFields ?? []), ...(params.ignoredFields ?? [])] }
             : {}),
         },
+        QUALITY_JSON: response.quality ?? null,
       },
       ...(response.image ? { image: response.image } : {}),
     };
@@ -253,6 +256,7 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
       },
       DIAGNOSIS_JSON: response.diagnosis ?? [],
       METRICS_JSON: response.metrics ?? null,
+      QUALITY_JSON: response.quality ?? null,
     },
     ...(image ? { image } : {}),
   };
@@ -293,6 +297,11 @@ export async function boardList(api: DoodleApi): Promise<ToolOutput> {
   return { payload: { boards: await api.get<BoardMeta[]>("/api/boards") } };
 }
 
+/** The contract itself: vocabularies, limits and JSON Schema generated from the same zod source. */
+export function boardSchema(): ToolOutput {
+  return { payload: { SCHEMA_JSON: schemaBundle() } };
+}
+
 export async function boardCreate(api: DoodleApi, baseUrl: string, name?: string): Promise<ToolOutput> {
   const created = await api.post<{ id: string; name: string }>("/api/boards", name === undefined ? {} : { name });
   return { payload: { id: created.id, name: created.name, panelUrl: `${baseUrl}/?board=${created.id}` } };
@@ -307,8 +316,7 @@ export async function boardHistory(api: DoodleApi, board: string): Promise<ToolO
   return { payload: { history: await api.get<HistoryEntry[]>(`/api/boards/${board}/history`) } };
 }
 
-export const GUIDE = {
-  conventions: [
+const RULES: string[] = [
     "版式覆盖范围（如实）：architecture / tiers / usecase / 带边的 flow 走分层引擎（流程图可直接用 layout=flow）；无边的 flow / timeline / compare 只是网格（不画 groups 容器）；时间轴、矩阵、树、类图没有专用版式——用 tiers+alignColumns 或 board_edit 手工版式（骨架见 examples.manualLayout）。",
     "alignColumns:true 让 tiers 各层共用同一列网格（矩阵、树、泳道的列能对齐）；equalFrames:true 让容器等宽贯穿。",
     "lanes 现在是安全的：先全部走主干，再只在不新增交叉的前提下把边分离到独立 lane（重叠减少、交叉不上升）。",
@@ -355,7 +363,7 @@ export const GUIDE = {
     "actor 图形（小人+名字）实际约占 170px 高，摆放时给 h≥150 并留出间距，否则会与相邻参与者重叠。",
     "try_layouts 现在每个候选都带预览图；CHANGE_JSON.touched 返回本次新增/修改的 item id（没显式给 id 的 item 也能从这里拿到）。",
     "层间多条边默认共用走线（交叉 0 但可能 overlaps）；若 overlaps 非 0，用 nodeOrder 调整节点顺序、把目标拆到相邻层，或对少量边用 board_edit 改 route。",
-    "lanes：tiers 版式默认开启（每条层间边独立 lane：重叠 0、交叉为真实值）；usecase/architecture 默认关，可在 diagram 里显式传 true/false。",
+    "lanes：tiers 版式默认开启（安全分离：只在不新增交叉、不穿节点时把边从主干移开）；usecase/architecture 默认关，可在 diagram 里显式传 true/false。",
     "诊断 LINE_CROSSING 的 crossings 给出交叉配对与坐标（a × b @ x,y），可直接定位；edgeRefs 只给涉及的边。",
     "标签比边长时自动隐藏（不会压在相邻节点上）；label:\"\" 也会隐藏标签，但图例仍按 relation 展示。",
     "交叉点自动画“跳线”（被跨过的线留缺口，接近垂直的交叉才跳，每条线最多 4 处），密集交叉也能分辨；密集二分图（多参与者×多用例）建议按参与者拆分用例或分多张图。",
@@ -363,7 +371,37 @@ export const GUIDE = {
     "board_edit 里关联线要无标签用 labelHidden:true；线色请显式给深色（如 #64748b），默认 #fde68a 在米色底上几乎看不见。",
     "不确定版式时用 board_diagram 的 try_layouts 一次比较多个 layout 的 metrics（不落盘）。",
     "单批 commands 上限 50 条；需要更多时分多次 board_edit（每次带最新 expected_revision）。",
+];
+
+function appliesTo(rule: string): "diagram" | "board_edit" | "tooling" | "all" {
+  if (/board_edit|item\.add|item\.update|item\.remove|手工版式|手工连线/.test(rule)) return "board_edit";
+  if (/diagram|layout|edge\.|node\.|groups|nodeOrder|lanes|alignColumns|equalFrames|marker|metrics|诊断/.test(rule)) return "diagram";
+  if (/tools\/call|参数|ERROR_JSON|board_get|board_revert|board_create|dry_run|提交|返回|issues|ignoredFields|try_layouts|include_image/.test(rule)) return "tooling";
+  return "all";
+}
+
+export const GUIDE = {
+  version: CONTRACT_VERSION,
+  schemaTool: "board_schema",
+  features: [
+    "lanes",
+    "alignColumns",
+    "equalFrames",
+    "markers",
+    "hops",
+    "hardLineBreaks",
+    "frameFollow",
+    "revertSnapshots",
+    "qualityVerdict",
+    "ignoredFields",
+    "multiIssueErrors",
   ],
+  /** id + appliesTo make the rules filterable; board_schema carries the machine-readable contract */
+  conventions: RULES.map((rule, index) => ({
+    id: `R${String(index + 1).padStart(2, "0")}`,
+    appliesTo: appliesTo(rule),
+    rule,
+  })),
   itemFields: {
     "item.add.item": "type(note|rect|ellipse|line|stroke|text|frame|class|interface|actor|usecase|component|package|decision) · x · y · w · h · text · color · 可选 kind/role/style/arrow/marker/labelHidden/z/fontSize/locked/points/route/relation/startItemId/endItemId",
     "item.update.patch": "x · y · w · h · text · color · kind · relation · points · route · z · fontSize · locked · style · role · labelAt · arrow · marker · labelHidden · hops · autoRoute",

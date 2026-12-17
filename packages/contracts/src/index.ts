@@ -398,6 +398,61 @@ export const diagramCommandSchema = commandSchema.options[3]!;
 /** The diagram payload itself (input of the dedicated diagram tool). */
 export const diagramInputSchema = commandSchema.options[3]!.shape.diagram;
 
+export const CONTRACT_VERSION = "3.2.0";
+
+/** Hard limits enforced by the schemas; surfaced so callers never have to guess. */
+export const DIAGRAM_LIMITS = {
+  nodes: 30,
+  edges: 60,
+  groups: 12,
+  commandsPerBatch: 50,
+  labelMaxLength: 40,
+  groupTitleMaxLength: 40,
+  titleMaxLength: 80,
+  descriptionMaxLength: 200,
+  boardNameMaxLength: 60,
+  coordLimit: 1_000_000,
+  sizeLimit: 100_000,
+} as const;
+
+/** Machine-readable contract: vocabularies, limits and JSON Schema generated from the same zod source. */
+export function schemaBundle(): {
+  version: string;
+  limits: typeof DIAGRAM_LIMITS;
+  vocabularies: Record<string, readonly string[]>;
+  schemas: Record<string, unknown>;
+} {
+  const toJson = (schema: z.ZodType): unknown => {
+    try {
+      return z.toJSONSchema(schema, { io: "input" });
+    } catch (error) {
+      return { note: "schema could not be serialized", detail: String(error).slice(0, 200) };
+    }
+  };
+  return {
+    version: CONTRACT_VERSION,
+    limits: DIAGRAM_LIMITS,
+    vocabularies: {
+      actors: ACTORS,
+      itemTypes: ITEM_TYPES,
+      nodeShapes: NODE_SHAPE_TYPES,
+      nodeKinds: NODE_KINDS,
+      relations: RELATION_KINDS,
+      edgeStyles: EDGE_STYLES,
+      edgeMarkers: EDGE_MARKERS,
+      layouts: DIAGRAM_LAYOUTS,
+      directions: DIAGRAM_DIRECTIONS,
+      connectorSides: CONNECTOR_SIDES,
+      viewLevels: VIEW_LEVELS,
+    },
+    schemas: {
+      diagram: toJson(diagramInputSchema),
+      itemCommands: toJson(itemCommandsSchema),
+      commands: toJson(commandsSchema),
+    },
+  };
+}
+
 /** Keys the schema silently dropped, so callers can warn instead of hiding typos. */
 function droppedKeys(raw: unknown, parsed: unknown, path: string, out: string[]): void {
   if (Array.isArray(raw) && Array.isArray(parsed)) {

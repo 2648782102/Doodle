@@ -17,6 +17,7 @@ import {
   boardList,
   boardRename,
   boardRevert,
+  boardSchema,
   compareLayouts,
   createClient,
   argumentIssues,
@@ -116,10 +117,19 @@ const server = new McpServer({ name: "doodle", version: "3.0.0" });
 server.registerTool(
   "board_guide",
   {
-    description: "制图规范与最小示例。首次画图或不确定参数时先读它：版式选择、线型语义、角色词表、限制值、两个可直接套用的示例。",
+    description: "制图规范与最小示例（带 id / appliesTo，可按场景筛）。首次画图先读它；需要精确字段、枚举与上限时用 board_schema。",
     inputSchema: z.object({}),
   },
   async () => toResult(boardGuide()),
+);
+
+server.registerTool(
+  "board_schema",
+  {
+    description: "机器可读契约：枚举词表、限制值与 JSON Schema（由同一份 zod 生成，不会与实现漂移）。不确定字段/枚举/上限时查它。",
+    inputSchema: z.object({}),
+  },
+  async () => toResult(boardSchema()),
 );
 
 server.registerTool(

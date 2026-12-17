@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { parseCommands, parseExpectedRevision } from "@doodle/contracts";
 import type { Actor, BoardCommand, RepairError } from "@doodle/contracts";
-import { measureBoard } from "@doodle/core";
+import { judgeQuality, measureBoard } from "@doodle/core";
 import { BoardService, historyIncompleteError, invalidRevisionError } from "../services/board-service.js";
 import { HistoryIncompleteError } from "../repos/board-repo.js";
 import { boardToSvg, renderBoardPng } from "../render.js";
@@ -169,6 +169,7 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
         touched: preview.touched,
         diagnosis: preview.diagnosis,
         metrics: preview.metrics,
+        quality: judgeQuality(preview.metrics, preview.diagnosis),
         ...(parsed.ignoredFields.length ? { ignoredFields: parsed.ignoredFields } : {}),
         image: { mimeType: "image/png", base64: renderBoardPng(preview.state).toString("base64") },
       };
@@ -195,11 +196,13 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
       touched: result.touched,
       actor: commands[0]?.actor,
     });
+    const metrics = measureBoard(result.state);
     return {
       ...result.state,
       diagnosis: result.diagnosis,
       touched: result.touched,
-      metrics: measureBoard(result.state),
+      metrics,
+      quality: judgeQuality(metrics, result.diagnosis),
       ...(parsed.ignoredFields.length ? { ignoredFields: parsed.ignoredFields } : {}),
     };
   });
