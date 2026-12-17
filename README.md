@@ -59,10 +59,11 @@ pnpm mcp
 | `board_rename` | 重命名画板 |
 
 所有工具都接受可选 `board` 参数（默认 `DOODLE_BOARD`），`board_create` 之后直接传 `board=<id>` 即可操作新画板。
-`expected_revision` 省略时自动取当前 revision；`dry_run: true` 返回 `PREVIEW_JSON {metrics, diagnosis, touched}` + 预览图且不落盘；
-提交成功返回 `CHANGE_JSON` / `DIAGNOSIS_JSON` / `METRICS_JSON`（宽高、对象数、交叉数、穿节点数）。
-失败统一返回可修复的 `ERROR_JSON {code, path, expected, fix}`，校验错误附带 `issues`（最多 5 条，一次往返可全修）。
-错误里带 `received`（服务端实际收到的值），可一眼区分"值写错"与"编码坏了"（例如中文变成 `??`）。
+`expected_revision` 省略时自动取当前 revision；`dry_run: true` 返回 `PREVIEW_JSON {mode, metrics, diagnosis, touched}` + 预览图且不落盘（对不存在的画板返回 `BOARD_NOT_FOUND`，绝不创建）；
+提交成功返回 `CHANGE_JSON`（含 `touched` id）/ `DIAGNOSIS_JSON` / `METRICS_JSON`（宽高、对象数、交叉点数、重叠对数、穿节点数、绕远数）。
+`board_diagram` 还支持 `try_layouts`（一次比较多个版式，每个候选带预览图）与 `include_image`。
+失败统一返回可修复的 `ERROR_JSON {code, path, expected, fix, received}`，校验错误附带 `issues`（最多 5 条，超出时带 `truncated` / `totalIssues`）。
+顶层参数拼错（如 `dryRun`）会被直接拒绝；命令内部的未知字段在响应 `ignoredFields` 中列出。
 
 ### diagram 制图规范（引擎 v2）
 
@@ -84,8 +85,16 @@ pnpm mcp
 - **校验**：未知边端点、节点 id 重复、自环、未声明的 `group` 都会在提交前拒绝并给出修复建议。
 - **UML 关联线**：`arrow: false` 无箭头，`label: ""` 不显示标签（`labelHidden`）；图例按本图实际线型/标签生成。
 - **可控性**：`groupOrder` 定列/层序，`nodeOrder` 定组内左右顺序（布局不再重排）；diagram 不接受节点坐标，
-  移动节点用 `board_edit` 并同步更新连线 `route`（绝对坐标）。
-- **指标盲区已补**：`metrics` 含 `overlaps`（连线共线重叠）与 `detours`（绕远），诊断对应 `EDGE_OVERLAP` / `EDGE_DETOUR`。
+  移动节点用 `board_edit`：带 `autoRoute` 的引擎连线会自动跟随（同步 `labelAt` 与包围盒），显式 `route` 或 `autoRoute:false` 的线不跟随；
+  容器 frame 会跟随成员节点移动且只增不减。
+- **版式覆盖**：`architecture` / `tiers` / `usecase` / **带边的 `flow`** 走分层引擎（流程图可直接用）；无边的 `flow/timeline/compare` 只是网格。
+  矩阵、树、泳道用 `tiers` + `alignColumns`（跨层同列）/ `equalFrames`（等宽容器）；`lanes` 只在不新增交叉、不穿节点时把边从主干分离。
+- **表达力**：文本支持 `\n` / `\r\n` / U+2028 硬换行（`class` 首行为类名，其余为属性/方法）；`edge.marker` 提供
+  `generalization`（空心三角）/ `composition`（实心菱形）/ `aggregation`（空心菱形）/ `none`；交叉点自动画跳线（`hops`）。
+- **诊断清单**：`LINE_CROSSING`（带配对与坐标）、`EDGE_OVERLAP`、`EDGE_THROUGH_NODE`、`EDGE_DETOUR`（阈值 240px）、
+  `LABEL_HIDDEN`、`UNCOUNTED_LINES`（无端点连线不计入指标）、`ITEM_OVERLAP`、`TEXT_OVERFLOW`、`ROLE_OVERFLOW`、
+  `COMPLEX_SCRIPT_UNSHAPED`（服务端 PNG 不做复杂文字连字整形）。
+- **回滚**：`board_revert` 基于事件快照，能精确恢复显式 `route` 与 item id，支持可选 `expected_revision` 并发保护。
 
 ## CLI
 
