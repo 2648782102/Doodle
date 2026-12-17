@@ -386,7 +386,10 @@ export function Canvas({ board }: { board: BoardController }) {
       <svg
         ref={board.svgRef}
         className="canvas"
-        style={{ cursor }}
+        style={{
+          cursor,
+          fontFamily: "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif",
+        }}
         onPointerDown={board.onBackgroundDown}
         onPointerMove={handlePointerMove}
         onPointerUp={board.onUp}

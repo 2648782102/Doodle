@@ -260,5 +260,18 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
+  const wideBadges = shapes.filter((item) => {
+    const badge = item.role || (item.kind ? item.kind : "");
+    return badge.length > 0 && badge.length * 11 + 18 > item.w;
+  });
+  if (wideBadges.length) {
+    warnings.push({
+      code: "ROLE_OVERFLOW",
+      message: `${wideBadges.length} 个图形的角色徽章比图形还宽`,
+      fix: "加宽该图形，或换一个更短的 role / kind",
+      itemIds: wideBadges.slice(0, 8).map((item) => item.id),
+    });
+  }
+
   return warnings.slice(0, 10);
 }

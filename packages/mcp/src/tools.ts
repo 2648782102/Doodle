@@ -1,4 +1,5 @@
 import type { BoardCommand, BoardMeta, BoardState, HistoryEntry } from "@doodle/contracts";
+import type { z } from "zod";
 import { buildHandoff } from "./handoff.js";
 
 export interface DoodleApiErrorPayload {
@@ -71,6 +72,41 @@ export function errorPayload(error: unknown): DoodleApiErrorPayload {
   if (!(error instanceof DoodleApiError)) return { code: "UNKNOWN_ERROR", expected: String(error) };
   const payload = error.payload as { ERROR_JSON?: DoodleApiErrorPayload } | undefined;
   return payload?.ERROR_JSON ?? { code: "UNKNOWN_ERROR", expected: JSON.stringify(error.payload) };
+}
+
+/** Turn a zod failure into the same repairable ERROR_JSON the server uses. */
+export function argumentIssues(error: z.ZodError, raw: unknown, prefix = "arguments"): DoodleApiErrorPayload {
+  const issues = error.issues.slice(0, 5).map((issue) => {
+    let received: string | undefined;
+    try {
+      let cursor: unknown = raw;
+      for (const key of issue.path) {
+        if (cursor === null || typeof cursor !== "object") {
+          cursor = undefined;
+          break;
+        }
+        cursor = (cursor as Record<string, unknown>)[String(key)];
+      }
+      if (cursor !== undefined) received = JSON.stringify(cursor)?.slice(0, 120);
+    } catch {
+      received = undefined;
+    }
+    return {
+      path: [prefix, ...issue.path.map(String)].join("."),
+      expected: issue.message,
+      code: String(issue.code),
+      ...(received ? { received } : {}),
+    };
+  });
+  const first = issues[0];
+  return {
+    code: first?.code ?? "INVALID_ARGUMENTS",
+    path: first?.path ?? prefix,
+    expected: first?.expected ?? "valid arguments",
+    fix: "fix the fields at the listed paths and resend",
+    ...(first?.received ? { received: first.received } : {}),
+    issues,
+  };
 }
 
 function projectState(state: BoardState, view: "summary" | "structure" | "full") {
@@ -186,8 +222,11 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
 }
 
 
-export async function boardRevert(api: DoodleApi, board: string, revision: number): Promise<ToolOutput> {
-  const response = await api.post<BoardState & { metrics?: unknown }>(`/api/boards/${board}/revert`, { revision });
+export async function boardRevert(api: DoodleApi, board: string, revision: number, expectedRevision?: number): Promise<ToolOutput> {
+  const response = await api.post<BoardState & { metrics?: unknown }>(`/api/boards/${board}/revert`, {
+    revision,
+    ...(expectedRevision === undefined ? {} : { expected_revision: expectedRevision }),
+  });
   return { payload: { CHANGE_JSON: { revision: response.revision }, METRICS_JSON: response.metrics ?? null } };
 }
 
@@ -241,6 +280,10 @@ export const GUIDE = {
     "UML 关系用 edge.marker：generalization（空心三角，继承）、composition（实心菱形，组合）、aggregation（空心菱形，聚合）、none（无箭头）；marker 优先级高于 arrow。",
     "class / interface 框高度按行数自适应（最多 12 行）；TEXT_OVERFLOW 会把标题栏算进去。",
     "同一批 stdin 里的多个 tools/call 是并发执行的——有先后依赖（先写后读）时必须分开发送。",
+    "容器 frame 会跟随其成员节点移动（成员按移动前的位置判定）；改 frame 自身则不会被动到。",
+    "board_revert 支持可选 expected_revision 做并发保护。",
+    "命令类工具（board_diagram / board_edit / board_apply）的参数错误返回 JSON ERROR_JSON（含 issues 与 received），不再是纯文本。",
+    "文字换行支持 \\n、\\r\\n、U+2028、U+2029；渲染字体带 emoji 回退；role 徽章比图形宽会报 ROLE_OVERFLOW。",
     "item.update 改节点 x/y/w/h 会让引擎连线自动跟随；同一批里显式给了该线的 route（或 autoRoute:false）则尊重你的 route。容器 frame 不会跟随节点，需要单独 item.update。",
     "对齐与方向：alignColumns 只保证跨层同列（不是父节点居中）；direction 对 tiers 无效。",
     "标签比边长时会被自动隐藏，并报 LABEL_HIDDEN 诊断（带 edgeRefs）——需要标签就用 board_edit 设 labelHidden:false + labelAt。",

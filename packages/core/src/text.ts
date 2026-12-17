@@ -43,7 +43,8 @@ function tokenize(text: string, fontSize: number): Token[] {
  * CJK wraps per character. Returns at most maxLines lines, last one ellipsized.
  */
 export function wrapLabel(text: string, maxWidth: number, fontSize: number, maxLines = 4): string[] {
-  const paragraphs = text.split(/\r?\n/);
+  // \n, \r\n and the unicode line/paragraph separators all break a line
+  const paragraphs = text.split(/\r?\n|\u2028|\u2029/);
   if (paragraphs.length > 1) {
     // explicit line breaks are honoured; each paragraph still wraps by width
     const out: string[] = [];

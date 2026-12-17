@@ -193,9 +193,12 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
     }
     if (!(await service.exists(id))) return reply.code(404).send({ ERROR_JSON: boardNotFoundError() });
 
+    const rawExpected = body && typeof body === "object" && "expected_revision" in body ? (body as { expected_revision?: unknown }).expected_revision : undefined;
+    const expected = parseExpectedRevision(rawExpected);
+    if (!expected.success) return reply.code(400).send({ ERROR_JSON: expected.error });
     let result: Awaited<ReturnType<BoardService["revert"]>>;
     try {
-      result = await service.revert(id, revision);
+      result = await service.revert(id, revision, expected.revision);
     } catch (error) {
       if (error instanceof HistoryIncompleteError || (error as { code?: unknown })?.code === "HISTORY_INCOMPLETE") {
         return reply.code(409).send({ ERROR_JSON: historyIncompleteError() });

@@ -54,7 +54,7 @@ export class BoardService {
   private readonly writeTails = new Map<string, Promise<void>>();
 
   /** Engine-generated connectors follow moved endpoints; manual connectors stay untouched. */
-  private withReroute(items: BoardItems, commands: BoardCommand[]): { items: BoardItems; touched: string[] } {
+  private withReroute(items: BoardItems, commands: BoardCommand[], before: BoardItems): { items: BoardItems; touched: string[] } {
     const moved = new Set<string>();
     const pinned = new Set<string>();
     for (const command of commands) {
@@ -67,10 +67,36 @@ export class BoardService {
       if (command.type === "item.remove") for (const id of command.ids) moved.add(id);
     }
     const patches = rerouteMoved(items, moved, { includeRouteless: true, pinned });
-    if (!patches.length) return { items, touched: [] };
     const next = { ...items };
+    const touched = new Set(patches.map((entry) => entry.id));
     for (const { id, patch } of patches) next[id] = { ...next[id], ...patch };
-    return { items: next, touched: patches.map((entry) => entry.id) };
+
+    // containers follow the nodes that were inside them before the move
+    for (const frame of Object.values(before).filter((item) => item.type === "frame")) {
+      if (pinned.has(frame.id)) continue;
+      const members = Object.values(before).filter((item) => {
+        if (item.type === "frame" || item.type === "line" || item.type === "stroke" || item.type === "text") return false;
+        const cx = item.x + item.w / 2;
+        const cy = item.y + item.h / 2;
+        return cx >= frame.x && cx <= frame.x + frame.w && cy >= frame.y && cy <= frame.y + frame.h;
+      });
+      const movedMembers = members.filter((item) => moved.has(item.id));
+      if (!movedMembers.length) continue;
+      const rects = members.map((item) => next[item.id] ?? item);
+      const x = Math.min(...rects.map((rect) => rect.x)) - 26;
+      const y = Math.min(...rects.map((rect) => rect.y)) - 26 - 40;
+      const right = Math.max(...rects.map((rect) => rect.x + rect.w)) + 26;
+      const bottom = Math.max(...rects.map((rect) => rect.y + rect.h)) + 26;
+      const current = next[frame.id];
+      if (!current) continue;
+      const updated = { ...current, x, y, w: right - x, h: bottom - y };
+      if (updated.x === current.x && updated.y === current.y && updated.w === current.w && updated.h === current.h) continue;
+      next[frame.id] = updated;
+      touched.add(frame.id);
+    }
+
+    if (!touched.size) return { items, touched: [] };
+    return { items: next, touched: [...touched] };
   }
 
   /** Batch pre-check: no silent overwrite on item.add, no fake success on update/remove of missing ids. */
@@ -233,7 +259,7 @@ export class BoardService {
       }
       const timestamp = Date.now();
       const result = applyCommandsToItems(record.items, commands, timestamp);
-      const rerouted = this.withReroute(result.items, commands);
+      const rerouted = this.withReroute(result.items, commands, record.items);
       const items = rerouted.items;
       const touched = [...new Set([...result.touched, ...rerouted.touched])];
 
@@ -313,7 +339,7 @@ export class BoardService {
 
     const timestamp = Date.now();
     const result = applyCommandsToItems({ ...record.items }, commands, timestamp);
-    const rerouted = this.withReroute(result.items, commands);
+    const rerouted = this.withReroute(result.items, commands, record.items);
     const previewState: BoardState = {
       id,
       name: record.meta.name,
@@ -333,9 +359,21 @@ export class BoardService {
    * Roll the board back to the items of an earlier revision by replaying the event log.
    * Throws HistoryIncompleteError (code HISTORY_INCOMPLETE) when the log cannot rebuild it.
    */
-  async revert(id: string, revision: number): Promise<RevertResult> {
+  async revert(id: string, revision: number, expectedRevision?: number): Promise<RevertResult> {
     return this.withWriteLock(id, async () => {
       const record = await this.get(id);
+      if (expectedRevision !== undefined && expectedRevision !== record.revision) {
+        return {
+          ok: false,
+          error: {
+            code: "REVISION_CONFLICT",
+            path: "expected_revision",
+            expected: `revision ${record.revision}`,
+            fix: "call board_get again and resend with the current revision",
+            received: String(expectedRevision),
+          },
+        };
+      }
       if (!Number.isInteger(revision) || revision < 0 || revision >= record.revision) {
         return { ok: false, error: invalidRevisionError() };
       }
