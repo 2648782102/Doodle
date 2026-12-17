@@ -115,6 +115,24 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
     const parsed = parseCommands(rawCommands);
     if (!parsed.success) return reply.code(400).send({ ERROR_JSON: parsed.error });
 
+    // unknown top-level fields are rejected: a typo like "dryRun" must never write for real
+    if (body && typeof body === "object" && "commands" in body) {
+      const unknown = Object.keys(body as Record<string, unknown>).filter(
+        (key) => !["commands", "expected_revision", "dry_run"].includes(key),
+      );
+      if (unknown.length) {
+        return reply.code(400).send({
+          ERROR_JSON: {
+            code: "UNKNOWN_BODY_FIELD",
+            path: unknown.join(", "),
+            expected: "only commands, expected_revision and dry_run",
+            fix: "remove or rename the field (note: dry_run is snake_case)",
+            received: unknown.join(", "),
+          },
+        });
+      }
+    }
+
     const expected = parseExpectedRevision(
       body && typeof body === "object" && "expected_revision" in body
         ? (body as { expected_revision?: unknown }).expected_revision
@@ -150,6 +168,7 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
         touched: preview.touched,
         diagnosis: preview.diagnosis,
         metrics: preview.metrics,
+        ...(parsed.ignoredFields.length ? { ignoredFields: parsed.ignoredFields } : {}),
         image: { mimeType: "image/png", base64: renderBoardPng(preview.state).toString("base64") },
       };
     }
@@ -180,6 +199,7 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
       diagnosis: result.diagnosis,
       touched: result.touched,
       metrics: measureBoard(result.state),
+      ...(parsed.ignoredFields.length ? { ignoredFields: parsed.ignoredFields } : {}),
     };
   });
 

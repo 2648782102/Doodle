@@ -395,13 +395,33 @@ export const diagramCommandSchema = commandSchema.options[3]!;
 /** The diagram payload itself (input of the dedicated diagram tool). */
 export const diagramInputSchema = commandSchema.options[3]!.shape.diagram;
 
-export function parseCommands(value: unknown): { success: true; commands: BoardCommand[] } | { success: false; error: RepairError } {
+/** Keys the schema silently dropped, so callers can warn instead of hiding typos. */
+function droppedKeys(raw: unknown, parsed: unknown, path: string, out: string[]): void {
+  if (Array.isArray(raw) && Array.isArray(parsed)) {
+    raw.forEach((entry, index) => droppedKeys(entry, parsed[index], `${path}[${index}]`, out));
+    return;
+  }
+  if (raw && parsed && typeof raw === "object" && typeof parsed === "object") {
+    const rawObject = raw as Record<string, unknown>;
+    const parsedObject = parsed as Record<string, unknown>;
+    for (const key of Object.keys(rawObject)) {
+      if (!(key in parsedObject)) out.push(`${path}.${key}`);
+      else droppedKeys(rawObject[key], parsedObject[key], `${path}.${key}`, out);
+    }
+  }
+}
+
+export function parseCommands(
+  value: unknown,
+): { success: true; commands: BoardCommand[]; ignoredFields: string[] } | { success: false; error: RepairError } {
   const result = commandsSchema.safeParse(value);
   if (result.success) {
     const commands = result.data as BoardCommand[];
     const error = validateCommandSemantics(commands);
     if (error) return { success: false, error };
-    return { success: true, commands };
+    const ignoredFields: string[] = [];
+    droppedKeys(value, result.data, "commands", ignoredFields);
+    return { success: true, commands, ignoredFields };
   }
   const issue = result.error.issues[0];
   const path = issue?.path?.map(String).join(".") ?? "commands";

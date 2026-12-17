@@ -176,6 +176,7 @@ interface CommandsResponse {
   touched?: string[];
   diagnosis?: unknown[];
   metrics?: unknown;
+  ignoredFields?: string[];
   image?: { base64: string; mimeType: string };
 }
 
@@ -201,6 +202,7 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
           metrics: response.metrics ?? null,
           diagnosis: response.diagnosis ?? [],
           touched: response.touched ?? [],
+          ...(response.ignoredFields?.length ? { ignoredFields: response.ignoredFields } : {}),
         },
       },
       ...(response.image ? { image: response.image } : {}),
@@ -213,7 +215,12 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
   }
   return {
     payload: {
-      CHANGE_JSON: { revision: response.revision, applied: commands.length, touched: response.touched ?? [] },
+      CHANGE_JSON: {
+        revision: response.revision,
+        applied: commands.length,
+        touched: response.touched ?? [],
+        ...(response.ignoredFields?.length ? { ignoredFields: response.ignoredFields } : {}),
+      },
       DIAGNOSIS_JSON: response.diagnosis ?? [],
       METRICS_JSON: response.metrics ?? null,
     },
@@ -283,6 +290,7 @@ export const GUIDE = {
     "容器 frame 会跟随其成员节点移动（成员按移动前的位置判定）；改 frame 自身则不会被动到。",
     "board_revert 支持可选 expected_revision 做并发保护。",
     "命令类工具（board_diagram / board_edit / board_apply）的参数错误返回 JSON ERROR_JSON（含 issues 与 received），不再是纯文本。",
+    "拼错的顶层参数（如 dryRun）会被直接拒绝（unrecognized_keys / UNKNOWN_BODY_FIELD），不会静默当成正式写入；命令内部的未知字段会在响应里以 ignoredFields 列出。",
     "文字换行支持 \\n、\\r\\n、U+2028、U+2029；渲染字体带 emoji 回退；role 徽章比图形宽会报 ROLE_OVERFLOW。",
     "item.update 改节点 x/y/w/h 会让引擎连线自动跟随；同一批里显式给了该线的 route（或 autoRoute:false）则尊重你的 route。容器 frame 不会跟随节点，需要单独 item.update。",
     "对齐与方向：alignColumns 只保证跨层同列（不是父节点居中）；direction 对 tiers 无效。",

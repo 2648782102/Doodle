@@ -70,7 +70,7 @@ const diagramArgs = z.object({
   include_image: z.boolean().default(false),
   try_layouts: z.array(z.enum(DIAGRAM_LAYOUTS)).max(4).optional(),
   board: z.string().optional(),
-});
+}).strict();
 
 const looseEditArgs = z
   .object({
@@ -88,7 +88,7 @@ const editArgs = z.object({
   dry_run: z.boolean().default(false),
   include_image: z.boolean().default(false),
   board: z.string().optional(),
-});
+}).strict();
 
 const looseApplyArgs = z
   .object({
@@ -108,7 +108,7 @@ const applyArgs = z.object({
   dry_run: z.boolean().default(false),
   include_image: z.boolean().default(false),
   board: z.string().optional(),
-});
+}).strict();
 
 const server = new McpServer({ name: "doodle", version: "3.0.0" });
 
