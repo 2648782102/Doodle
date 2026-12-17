@@ -327,6 +327,7 @@ export const GUIDE = {
     "命令类工具（board_diagram / board_edit / board_apply）的参数错误返回 JSON ERROR_JSON（含 issues 与 received），不再是纯文本。",
     "拼错的顶层参数（如 dryRun）会被直接拒绝（unrecognized_keys / UNKNOWN_BODY_FIELD），不会静默当成正式写入；命令内部的未知字段会在响应里以 ignoredFields 列出。",
     "文字换行支持 \\n、\\r\\n、U+2028、U+2029；渲染字体带 emoji 回退；role 徽章比图形宽会报 ROLE_OVERFLOW。",
+    "服务端 PNG 导出不做复杂文字连字整形（天城文/泰文等），会报 COMPLEX_SCRIPT_UNSHAPED；画板客户端显示正常。actor 的名字画在声明框下方，ITEM_OVERLAP 已按视觉范围计算。",
     "item.update 改节点 x/y/w/h 会让引擎连线自动跟随；同一批里显式给了该线的 route（或 autoRoute:false）则尊重你的 route。容器 frame 不会跟随节点，需要单独 item.update。",
     "对齐与方向：alignColumns 只保证跨层同列（不是父节点居中）；direction 对 tiers 无效。",
     "标签比边长时会被自动隐藏，并报 LABEL_HIDDEN 诊断（带 edgeRefs）——需要标签就用 board_edit 设 labelHidden:false + labelAt。",

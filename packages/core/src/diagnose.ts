@@ -177,7 +177,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
   if (detoured.length) {
     warnings.push({
       code: "EDGE_DETOUR",
-      message: `${detoured.length} 条连线绕远（路径远长于直线距离）`,
+      message: `${detoured.length} 条连线绕远（路径比两端直线距离长 240px 以上）`,
       fix: "调整分层或节点顺序让端点相邻；跨多层的边可考虑在中间层补一个节点",
       itemIds: detoured.slice(0, 8).map((line) => line.id),
       edgeRefs: edgeRefsOf(items, detoured.map((line) => line.id)),
@@ -219,8 +219,10 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     for (let j = i + 1; j < shapes.length; j += 1) {
       const a = shapes[i];
       const b = shapes[j];
+      // actors draw their name below the declared box
+      const bottom = (item: BoardItem) => item.y + item.h + (item.type === "actor" ? 26 : 0);
       const dx = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-      const dy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      const dy = Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y);
       if (dx > 8 && dy > 8) stacked.push(a.id, b.id);
     }
   }
@@ -278,6 +280,18 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       message: `${wideBadges.length} 个图形的角色徽章比图形还宽`,
       fix: "加宽该图形，或换一个更短的 role / kind",
       itemIds: wideBadges.slice(0, 8).map((item) => item.id),
+    });
+  }
+
+  // the server PNG renderer does not shape complex scripts (conjuncts); the client does
+  const complexScript = /[\u0900-\u0DFF\u0E00-\u0E7F]/;
+  const unshaped = shapes.filter((item) => item.text && complexScript.test(item.text));
+  if (unshaped.length) {
+    warnings.push({
+      code: "COMPLEX_SCRIPT_UNSHAPED",
+      message: `${unshaped.length} 个图形含复杂文字（天城文/泰文等），服务端 PNG 导出不做连字整形`,
+      fix: "需要正确连字时请在画板客户端查看，或改用拉丁/中文标签",
+      itemIds: unshaped.slice(0, 8).map((item) => item.id),
     });
   }
 
