@@ -219,6 +219,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     for (let j = i + 1; j < shapes.length; j += 1) {
       const a = shapes[i];
       const b = shapes[j];
+      if (a.groupId && a.groupId === b.groupId) continue; // members of one container may touch
       // actors draw their name below the declared box
       const bottom = (item: BoardItem) => item.y + item.h + (item.type === "actor" ? 26 : 0);
       const dx = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);

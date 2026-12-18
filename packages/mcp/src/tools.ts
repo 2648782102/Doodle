@@ -204,6 +204,7 @@ interface CommandsResponse {
   diagnosis?: unknown[];
   metrics?: unknown;
   quality?: unknown;
+  view?: { aggregated?: boolean };
   ignoredFields?: string[];
   image?: { base64: string; mimeType: string };
 }
@@ -235,6 +236,7 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
             : {}),
         },
         QUALITY_JSON: response.quality ?? null,
+        ...(response.view ? { view: response.view } : {}),
       },
       ...(response.image ? { image: response.image } : {}),
     };
@@ -257,6 +259,7 @@ export async function submitCommands(api: DoodleApi, board: string, params: Subm
       DIAGNOSIS_JSON: response.diagnosis ?? [],
       METRICS_JSON: response.metrics ?? null,
       QUALITY_JSON: response.quality ?? null,
+      ...(response.view ? { view: response.view } : {}),
     },
     ...(image ? { image } : {}),
   };
@@ -326,6 +329,7 @@ const RULES: string[] = [
     "class / interface 框高度按行数自适应（最多 12 行）；TEXT_OVERFLOW 会把标题栏算进去。",
     "同一批 stdin 里的多个 tools/call 是并发执行的——有先后依赖（先写后读）时必须分开发送。",
     "容器 frame 会跟随成员节点移动且**只增不减**（等宽泳道带不会被收缩）；成员按移动前位置判定；改 frame 自身不会被被动到。",
+    "容器成员是显式的：diagram 生成的节点与 frame 都带 groupId，同 groupId 即为成员（frame 跟随靠它，不再靠几何猜测）；手工画板没有 groupId 时才按移动前的位置推断。",
     "连线跟随规则：带 autoRoute 的引擎连线会跟随节点移动；显式给了 route 或 autoRoute:false 的线不跟随。item.add 的 line 只要带两端且没给 route，默认就是引擎连线。",
     "参数形状：nodeOrder 是扁平 node id 字符串数组；labelAt 是绝对坐标 {x,y}；edge.label:\"\" 只在 diagram 里隐藏标签，board_edit 用 labelHidden:true。",
     "class 框高度自适应只对 diagram 路径成立；board_edit 的 w/h 是必填值，不会自动长高。",
@@ -351,6 +355,7 @@ const RULES: string[] = [
     "迭代：先 dry_run 看 metrics/diagnosis/预览图，满意再提交；要整图重画用 replace:true。",
     "诊断 DIAGNOSIS_JSON 的 edgeRefs 给出交叉/穿节点连线的 from->to，据此在布局级调整（移动节点后重新 diagram）。",
     "overview 聚合：每组对一条边，端点落在组内首个节点，标签为「关系名 ×N」，组内边会被丢弃——只适合表达层间关系，不要用它讲业务故事；要精确到组件用 detail=full。",
+    "用了 detail=overview 时，响应会带 view.aggregated=true，QUALITY 也会给出 AGGREGATED_VIEW 原因——聚合流的端点不代表具体组件。",
     "full 模式下组内边：两端相邻走直线，否则走层间公共走线（可能绕远，metrics.detours 会提示）。",
     "metrics.overlaps = 多条连线共线重叠（比交叉更糟）；detours = 绕远；两者都会出现在 diagnosis（EDGE_OVERLAP / EDGE_DETOUR）。",
     "metrics.width > 2000 时不适合汇报：改用 tiers、减少每层节点，或接受横版。",

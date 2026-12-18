@@ -220,7 +220,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
 
   for (const [gid, rect] of frames) {
     const title = (input.groups ?? []).find((group) => group.id === gid)?.title ?? gid;
-    items.push({ id: createId("frame"), type: "frame", ...rect, text: title, color: MUTED, z: 1, ...base });
+    items.push({ id: createId("frame"), type: "frame", ...rect, text: title, color: MUTED, z: 1, groupId: gid, ...base });
   }
 
   const nodeObstacles = [...rects.values()];
@@ -355,6 +355,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       color: node.kind ? NODE_COLORS[node.kind] : "#bfdbfe",
       ...(node.kind ? { kind: node.kind } : {}),
       ...(node.role ? { role: node.role } : {}),
+      ...(node.group ? { groupId: node.group } : {}),
       z: 3,
       ...base,
     });

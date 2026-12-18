@@ -80,6 +80,8 @@ export class BoardService {
       if (pinned.has(frame.id)) continue;
       const members = Object.values(before).filter((item) => {
         if (item.type === "frame" || item.type === "line" || item.type === "stroke" || item.type === "text") return false;
+        // explicit containment wins; boards without groupId fall back to geometry
+        if (frame.groupId) return item.groupId === frame.groupId;
         const cx = item.x + item.w / 2;
         const cy = item.y + item.h / 2;
         return cx >= frame.x && cx <= frame.x + frame.w && cy >= frame.y && cy <= frame.y + frame.h;

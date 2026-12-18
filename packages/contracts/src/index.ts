@@ -107,6 +107,8 @@ export interface BoardItem {
   hops?: Point[];
   /** line-end marker (generalization = hollow triangle at the end, composition/aggregation = diamond at the start) */
   marker?: EdgeMarkerKind;
+  /** container membership: frames carrying the same groupId contain this item */
+  groupId?: string;
   /** engine-generated connector: re-routed automatically when an endpoint node moves */
   autoRoute?: boolean;
   /** Paint order; higher paints later. Assigned by the reducer when omitted. */
@@ -195,7 +197,7 @@ export interface DiagramInput {
 
 export type BoardCommand =
   | { type: "item.add"; actor: Actor; item: Omit<BoardItem, "id" | "createdAt" | "updatedAt" | "author"> & { id?: string } }
-  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked" | "style" | "role" | "labelAt" | "arrow" | "labelHidden" | "hops" | "autoRoute" | "marker">> }
+  | { type: "item.update"; actor: Actor; id: string; patch: Partial<Pick<BoardItem, "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points" | "route" | "z" | "fontSize" | "locked" | "style" | "role" | "labelAt" | "arrow" | "labelHidden" | "hops" | "autoRoute" | "marker" | "groupId">> }
   | { type: "item.remove"; actor: Actor; ids: string[] }
   | { type: "diagram"; actor: Actor; diagram: DiagramInput };
 
@@ -305,6 +307,7 @@ const itemInputSchema = z.object({
   labelHidden: z.boolean().optional(),
   hops: z.array(pointSchema).optional(),
   marker: z.enum(EDGE_MARKERS).optional(),
+  groupId: z.string().max(64).optional().describe("container id; a frame with the same groupId contains this item"),
   autoRoute: z.boolean().optional(),
 });
 
@@ -335,6 +338,7 @@ const patchSchema = z
         labelHidden: z.boolean(),
         hops: z.array(pointSchema),
         marker: z.enum(EDGE_MARKERS),
+        groupId: z.string().max(64),
         autoRoute: z.boolean(),
   })
   .partial();

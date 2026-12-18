@@ -29,6 +29,27 @@ function boardNotFoundError(): RepairError {
   };
 }
 
+/** overview diagrams aggregate flows onto the first node of each group: say so out loud. */
+function aggregatedView(commands: BoardCommand[]): boolean {
+ return commands.some((command) => command.type === "diagram" && command.diagram.detail === "overview");
+}
+
+function withView<T extends { verdict: string; reasons: unknown[] }>(quality: T, aggregated: boolean): T {
+  if (!aggregated) return quality;
+  return {
+    ...quality,
+    verdict: quality.verdict === "ok" ? "improve" : quality.verdict,
+    reasons: [
+      ...quality.reasons,
+      {
+        code: "AGGREGATED_VIEW",
+        severity: "improve",
+        detail: "overview 聚合视图：组间流被合并，端点落在组内首个节点，不代表具体组件",
+      },
+    ],
+  } as T;
+}
+
 /** Returns the trimmed name, undefined when absent, or null when invalid. */
 function parseBoardName(body: unknown): string | undefined | null {
   if (!body || typeof body !== "object" || !("name" in body)) return undefined;
@@ -169,7 +190,8 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
         touched: preview.touched,
         diagnosis: preview.diagnosis,
         metrics: preview.metrics,
-        quality: judgeQuality(preview.metrics, preview.diagnosis),
+        quality: withView(judgeQuality(preview.metrics, preview.diagnosis), aggregatedView(parsed.commands as BoardCommand[])),
+        ...(aggregatedView(parsed.commands as BoardCommand[]) ? { view: { aggregated: true } } : {}),
         ...(parsed.ignoredFields.length ? { ignoredFields: parsed.ignoredFields } : {}),
         image: { mimeType: "image/png", base64: renderBoardPng(preview.state).toString("base64") },
       };
@@ -202,7 +224,8 @@ export function registerBoardRoutes(app: FastifyInstance, service: BoardService,
       diagnosis: result.diagnosis,
       touched: result.touched,
       metrics,
-      quality: judgeQuality(metrics, result.diagnosis),
+      quality: withView(judgeQuality(metrics, result.diagnosis), aggregatedView(commands)),
+      ...(aggregatedView(commands) ? { view: { aggregated: true } } : {}),
       ...(parsed.ignoredFields.length ? { ignoredFields: parsed.ignoredFields } : {}),
     };
   });

@@ -117,6 +117,14 @@ describe("server invariants", () => {
         const after = moved.state.items[frame.id];
         expect(after.w).toBeGreaterThanOrEqual(frame.w - 0.001);
         expect(after.h).toBeGreaterThanOrEqual(frame.h - 0.001);
+        if (!frame.groupId) continue;
+        for (const member of Object.values(moved.state.items)) {
+          if (member.groupId !== frame.groupId || member.type === "frame") continue;
+          expect(member.x).toBeGreaterThanOrEqual(after.x - 0.001);
+          expect(member.y).toBeGreaterThanOrEqual(after.y - 0.001);
+          expect(member.x + member.w).toBeLessThanOrEqual(after.x + after.w + 0.001);
+          expect(member.y + member.h).toBeLessThanOrEqual(after.y + after.h + 0.001);
+        }
       }
     }
   });
