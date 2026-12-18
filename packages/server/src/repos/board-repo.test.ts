@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BoardRepository } from "./board-repo.js";
-import type { BoardCommand, BoardState } from "@doodle/contracts";
+import type { BoardItems, BoardState } from "@doodle/contracts";
 
 const state = (revision = 1): BoardState => ({
   id: "b",
@@ -33,13 +33,15 @@ describe("BoardRepository", () => {
     expect(snapshot?.revision).toBe(3);
   });
 
-  it("loads a legacy snapshot without schemaVersion", async () => {
+  it("quarantines snapshots written by an unsupported version", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-repo-"));
     await fs.writeFile(path.join(dir, "b.json"), JSON.stringify(state(2)), "utf8");
     const repo = new BoardRepository(dir);
 
     const { snapshot } = await repo.load("b");
-    expect(snapshot?.revision).toBe(2);
+    expect(snapshot).toBeNull();
+    const files = await fs.readdir(dir);
+    expect(files.some((file) => file.startsWith("b.json.corrupt-"))).toBe(true);
   });
 
   it("persists meta and keeps createdAt stable across saves", async () => {
@@ -62,17 +64,13 @@ describe("BoardRepository", () => {
     expect(raw.meta.name).toBe("我的画板");
   });
 
-  it("derives meta for legacy files without a meta block", async () => {
+  it("quarantines versioned snapshots without a meta block", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-repo-"));
     await fs.writeFile(path.join(dir, "b.json"), JSON.stringify({ schemaVersion: 1, state: state(2) }), "utf8");
     const repo = new BoardRepository(dir);
 
-    const { snapshot, meta } = await repo.load("b");
-    expect(snapshot?.revision).toBe(2);
-    expect(meta?.id).toBe("b");
-    expect(meta?.name).toBe("b");
-    expect(meta?.revision).toBe(2);
-    expect(meta?.createdAt).toBeGreaterThan(0);
+    const { snapshot } = await repo.load("b");
+    expect(snapshot).toBeNull();
   });
 
   it("lists boards from disk, skipping corrupt, tmp and event files", async () => {
@@ -119,23 +117,21 @@ describe("BoardRepository", () => {
     expect(history[499].revision).toBe(600);
   });
 
-  it("replay rebuilds the items of an earlier revision from the full event log", async () => {
+  it("replay returns the snapshot recorded for an earlier revision", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-repo-"));
     const repo = new BoardRepository(dir);
-    const add = (id: string): BoardCommand => ({
-      type: "item.add",
-      actor: "ai",
-      item: { id, type: "note", x: 0, y: 0, w: 100, h: 60, text: id, color: "#fff" },
-    });
-    await repo.appendEvent("b", { type: "commands", actor: "ai", revision: 1, timestamp: 1, commands: [add("a")], count: 1 });
-    await repo.appendEvent("b", { type: "commands", actor: "ai", revision: 2, timestamp: 2, commands: [add("b")], count: 1 });
-    await repo.appendEvent("b", { type: "commands", actor: "ai", revision: 3, timestamp: 3, commands: [{ type: "item.remove", actor: "ai", ids: ["a"] }], count: 1 });
+    const snapshotItems = (ids: string[]): BoardItems =>
+      Object.fromEntries(
+        ids.map((id) => [id, { id, type: "note" as const, x: 0, y: 0, w: 100, h: 60, text: id, color: "#fff", author: "ai" as const, createdAt: 1, updatedAt: 1, z: 1 }]),
+      );
+    await repo.appendEvent("b", { type: "commands", actor: "ai", revision: 1, timestamp: 1, commands: [], count: 0, items: snapshotItems(["a"]) });
+    await repo.appendEvent("b", { type: "commands", actor: "ai", revision: 2, timestamp: 2, commands: [], count: 0, items: snapshotItems(["a", "b"]) });
+    await repo.appendEvent("b", { type: "commands", actor: "ai", revision: 3, timestamp: 3, commands: [], count: 0, items: snapshotItems(["b"]) });
 
     expect(Object.keys((await repo.replay("b", 0)).items)).toHaveLength(0);
     expect(Object.keys((await repo.replay("b", 1)).items)).toEqual(["a"]);
     expect(Object.keys((await repo.replay("b", 2)).items).sort()).toEqual(["a", "b"]);
     expect(Object.keys((await repo.replay("b", 3)).items)).toEqual(["b"]);
-    expect((await repo.replay("b", 2)).revision).toBe(2);
   });
 
   it("replay throws HISTORY_INCOMPLETE when the log is missing, truncated or too short", async () => {
@@ -164,6 +160,7 @@ describe("BoardRepository", () => {
     // complete log, but the target revision is beyond the last entry
     await fs.writeFile(path.join(dir, "b.events.jsonl"), `${entry(1)}\n${entry(2)}\n`, "utf8");
     expect(await codeOf(repo.replay("b", 3))).toBe("HISTORY_INCOMPLETE");
-    expect(Object.keys((await repo.replay("b", 2)).items).sort()).toEqual(["i1", "i2"]);
+    // command-only entries carry no snapshot, so they sit outside the retained window
+    expect(await codeOf(repo.replay("b", 2))).toBe("HISTORY_INCOMPLETE");
   });
 });

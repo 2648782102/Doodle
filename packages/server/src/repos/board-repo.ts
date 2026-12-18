@@ -57,31 +57,33 @@ export class BoardRepository {
 
   async load(id: string): Promise<{ snapshot: BoardState | null; history: HistoryEntry[]; meta: BoardMeta | null }> {
     let snapshot: BoardState | null = null;
-    let history: HistoryEntry[] = [];
     let meta: BoardMeta | null = null;
-    let corrupt = false;
+    let unusable = false;
 
     try {
       const target = this.snapshotPath(id);
       const raw = JSON.parse(await fs.readFile(target, "utf8")) as unknown;
-      const parsed = this.parseSnapshot(raw);
-      snapshot = parsed.snapshot;
-      history = parsed.history;
-      if (snapshot) {
-        const storedMeta = this.normalizeMeta((raw as Record<string, unknown>)?.meta, id);
-        meta = await this.deriveMeta(id, snapshot, storedMeta, target);
+      const record = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+      // only the current on-disk format is supported; anything else is quarantined
+      const parsed = record.schemaVersion === SNAPSHOT_VERSION ? this.normalizeState(record.state) : null;
+      const storedMeta = this.normalizeMeta(record.meta, id);
+      if (parsed && storedMeta) {
+        snapshot = parsed;
+        meta = { ...storedMeta, id, name: parsed.name ?? storedMeta.name, updatedAt: parsed.updatedAt, revision: parsed.revision, itemCount: Object.keys(parsed.items).length };
+      } else {
+        unusable = true;
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        corrupt = true;
-        await this.quarantine(this.snapshotPath(id));
-        console.error(`Doodle snapshot ${id} is corrupt and was quarantined`);
-      }
-      snapshot = null;
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") unusable = true;
     }
 
-    if (corrupt) return { snapshot: null, history: [], meta: null };
+    if (unusable) {
+      await this.quarantine(this.snapshotPath(id));
+      console.error(`Doodle snapshot ${id} is unreadable or written by an unsupported version; it was quarantined`);
+      return { snapshot: null, history: [], meta: null };
+    }
 
+    let history: HistoryEntry[] = [];
     try {
       const text = await fs.readFile(this.eventsPath(id), "utf8");
       history = text
@@ -220,20 +222,18 @@ export class BoardRepository {
     if (targetRevision === 0) return { items: {}, revision: 0 };
 
     // Start from the newest snapshot at or before the target; entries after it are replayed.
-    // Logs written before snapshots existed have none at all and are replayed from empty.
-    const anySnapshot = entries.some(({ entry }) => Boolean(entry.items));
     let start = -1;
     for (let index = 0; index < entries.length; index += 1) {
       const { entry } = entries[index];
       if (entry.revision > targetRevision) break;
       if (entry.items && typeof entry.items === "object") start = index;
     }
-    if (start === -1 && anySnapshot) {
+    if (start === -1) {
       throw new HistoryIncompleteError(`revision ${targetRevision} of board ${id} is outside the retained snapshot window`);
     }
 
-    let items: BoardItems = start >= 0 ? (entries[start].entry.items as BoardItems) : {};
-    for (let index = start >= 0 ? start + 1 : 0; index < entries.length; index += 1) {
+    let items: BoardItems = entries[start].entry.items as BoardItems;
+    for (let index = start + 1; index < entries.length; index += 1) {
       const { entry } = entries[index];
       if (entry.revision > targetRevision) break;
       // snapshots (including revert entries) replace the state outright
@@ -271,10 +271,19 @@ export class BoardRepository {
       try {
         const target = path.join(this.dataDir, file);
         const raw = JSON.parse(await fs.readFile(target, "utf8")) as unknown;
-        const { snapshot } = this.parseSnapshot(raw);
-        if (!snapshot) continue;
-        const storedMeta = this.normalizeMeta((raw as Record<string, unknown>)?.meta, id);
-        metas.push(await this.deriveMeta(id, snapshot, storedMeta, target));
+        const record = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+        if (record.schemaVersion !== SNAPSHOT_VERSION) continue;
+        const snapshot = this.normalizeState(record.state);
+        const storedMeta = this.normalizeMeta(record.meta, id);
+        if (!snapshot || !storedMeta) continue;
+        metas.push({
+          ...storedMeta,
+          id,
+          name: snapshot.name ?? storedMeta.name,
+          updatedAt: snapshot.updatedAt,
+          revision: snapshot.revision,
+          itemCount: Object.keys(snapshot.items).length,
+        });
       } catch {
         // Skip unreadable or corrupt snapshots.
       }
@@ -323,27 +332,6 @@ export class BoardRepository {
     }
   }
 
-  private async deriveMeta(id: string, snapshot: BoardState, stored: BoardMeta | null, target: string): Promise<BoardMeta> {
-    if (stored) {
-      return {
-        ...stored,
-        id,
-        name: snapshot.name ?? stored.name,
-        updatedAt: snapshot.updatedAt,
-        revision: snapshot.revision,
-        itemCount: Object.keys(snapshot.items).length,
-      };
-    }
-    return {
-      id,
-      name: snapshot.name ?? id,
-      createdAt: (await this.fileCreatedAt(target)) ?? Date.now(),
-      updatedAt: snapshot.updatedAt,
-      revision: snapshot.revision,
-      itemCount: Object.keys(snapshot.items).length,
-    };
-  }
-
   private normalizeMeta(value: unknown, id: string): BoardMeta | null {
     if (!value || typeof value !== "object") return null;
     const meta = value as Record<string, unknown>;
@@ -355,17 +343,6 @@ export class BoardRepository {
       updatedAt: typeof meta.updatedAt === "number" ? meta.updatedAt : 0,
       revision: typeof meta.revision === "number" ? meta.revision : 0,
       itemCount: typeof meta.itemCount === "number" ? meta.itemCount : 0,
-    };
-  }
-
-  private parseSnapshot(raw: unknown): { snapshot: BoardState | null; history: HistoryEntry[] } {
-    if (!raw || typeof raw !== "object") return { snapshot: null, history: [] };
-    const record = raw as Record<string, unknown>;
-    const wrapped = "state" in record ? record.state : raw;
-    const history = Array.isArray(record.history) ? record.history as HistoryEntry[] : [];
-    return {
-      snapshot: this.normalizeState(wrapped),
-      history,
     };
   }
 
