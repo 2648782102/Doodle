@@ -148,8 +148,8 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       padY: node.kind || node.role ? 36 : 22,
       maxLines: isClass ? 12 : 4,
     });
-    // class boxes carry a title bar above the body lines
-    sizes.set(ids[index], { w: box.w, h: box.h + (isClass ? 36 : 0) });
+    // class boxes carry a title bar above the body lines (taller when a badge sits in it)
+    sizes.set(ids[index], { w: box.w, h: box.h + (isClass ? (node.kind || node.role ? 48 : 36) : 0) });
   });
 
   const profile = profileFor(input);

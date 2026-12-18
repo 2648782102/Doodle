@@ -241,7 +241,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     const fontSize = item.fontSize ?? 16;
     // same measurement as the renderers
     const lines = wrapLabel(item.text, item.w - 24, fontSize, 6);
-    const titleBar = item.type === "class" || item.type === "interface" ? 36 : 0;
+    const titleBar = item.type === "class" || item.type === "interface" ? (item.role || item.kind ? 48 : 36) : 0;
     return lines.length * fontSize * 1.3 > item.h - titleBar + 4;
   });
   if (overflowing.length) {

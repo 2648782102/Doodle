@@ -47,6 +47,7 @@ pnpm mcp
 | 工具 | 说明 |
 | --- | --- |
 | `board_guide` | **先读它**：制图规范、版式选择、线型语义、角色词表、限制值、两个可直接套用的最小示例 |
+| `board_schema` | 机器可读契约：枚举词表、限制值与 JSON Schema（由同一份 zod 生成，不会与实现漂移） |
 | `board_diagram` | 用结构化 `diagram` 生成整张图（推荐入口）；`replace` 整图重画、`dry_run` 只预览 |
 | `board_edit` | 精修：`item.add/update/remove` 批量命令 |
 | `board_apply` | 通用批量提交（diagram + item 混合） |
@@ -60,7 +61,8 @@ pnpm mcp
 
 所有工具都接受可选 `board` 参数（默认 `DOODLE_BOARD`），`board_create` 之后直接传 `board=<id>` 即可操作新画板。
 `expected_revision` 省略时自动取当前 revision；`dry_run: true` 返回 `PREVIEW_JSON {mode, metrics, diagnosis, touched}` + 预览图且不落盘（对不存在的画板返回 `BOARD_NOT_FOUND`，绝不创建）；
-提交成功返回 `CHANGE_JSON`（含 `touched` id）/ `DIAGNOSIS_JSON` / `METRICS_JSON`（宽高、对象数、交叉点数、重叠对数、穿节点数、绕远数）。
+提交成功返回 `CHANGE_JSON`（含 `touched` id）/ `DIAGNOSIS_JSON` / `METRICS_JSON`（宽高、对象数、交叉点数、重叠对数、穿节点数、绕远数）/
+`QUALITY_JSON`（`ok | improve | fix` + 原因，阈值收在服务端）；`detail=overview` 时额外返回 `view.aggregated`。
 `board_diagram` 还支持 `try_layouts`（一次比较多个版式，每个候选带预览图）与 `include_image`。
 失败统一返回可修复的 `ERROR_JSON {code, path, expected, fix, received}`，校验错误附带 `issues`（最多 5 条，超出时带 `truncated` / `totalIssues`）。
 顶层参数拼错（如 `dryRun`）会被直接拒绝；命令内部的未知字段在响应 `ignoredFields` 中列出。
@@ -95,6 +97,10 @@ pnpm mcp
   `LABEL_HIDDEN`、`UNCOUNTED_LINES`（无端点连线不计入指标）、`ITEM_OVERLAP`、`TEXT_OVERFLOW`、`ROLE_OVERFLOW`、
   `COMPLEX_SCRIPT_UNSHAPED`（服务端 PNG 不做复杂文字连字整形）。
 - **回滚**：`board_revert` 基于事件快照，能精确恢复显式 `route` 与 item id，支持可选 `expected_revision` 并发保护。
+- **容器成员是显式的**：diagram 生成的节点与 frame 都带 `groupId`，同 `groupId` 即为成员（frame 跟随、压盖判断都基于它）；
+  手工画板没有 `groupId` 时才回退到几何推断。
+- **不变量有属性测试兜底**：`packages/{core,contracts,server}/src/*invariants*.test.ts` 与 `fuzz.test.ts` 断言
+  lanes 分离绝不劣化、可复现、revert 精确复现、dry_run 无副作用、容器只增不减、300 组模糊输入永不抛异常。
 
 ## CLI
 

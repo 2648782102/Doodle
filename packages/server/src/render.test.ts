@@ -71,7 +71,9 @@ describe("render", () => {
       state([item({ id: "e", type: "line", w: 100, h: 0, color: "#64748b", relation: "依赖" })]),
     );
     expect(svg).toContain("<polyline");
-    expect(svg).toContain("marker-end=\"url(#png-arrow)\"");
+    // arrowheads are explicit polygons (tip on the route end), never SVG <marker>
+    expect(svg).toContain('<polygon points="100,0 ');
+    expect(svg).not.toContain("marker-end");
     expect(svg).toContain("依赖");
   });
 
@@ -133,7 +135,7 @@ describe("render", () => {
         route: [{ x: 0, y: 0 }, { x: 300, y: 0 }],
       })]),
     );
-    expect(plain).not.toContain('marker-end="url(#png-arrow)"');
+    expect(plain).not.toContain("<polygon");
     expect(plain).not.toContain("关联");
 
     const arrowed = boardToSvg(
@@ -142,7 +144,27 @@ describe("render", () => {
         route: [{ x: 0, y: 0 }, { x: 300, y: 0 }],
       })]),
     );
-    expect(arrowed).toContain('marker-end="url(#png-arrow)"');
+    expect(arrowed).toContain('<polygon points="300,0 ');
+  });
+
+  it("draws UML markers as polygons at the right end", () => {
+    const generalization = boardToSvg(
+      state([item({
+        id: "g", type: "line", x: 0, y: 0, w: 200, h: 0, color: "#64748b", relation: "属于",
+        route: [{ x: 0, y: 0 }, { x: 200, y: 0 }], marker: "generalization",
+      })]),
+    );
+    // hollow triangle at the end
+    expect(generalization).toMatch(/<polygon points="200,0 [^>]*fill="#fffdf6"/);
+
+    const composition = boardToSvg(
+      state([item({
+        id: "c", type: "line", x: 0, y: 0, w: 200, h: 0, color: "#64748b", relation: "属于",
+        route: [{ x: 0, y: 0 }, { x: 200, y: 0 }], marker: "composition",
+      })]),
+    );
+    // filled diamond at the start
+    expect(composition).toMatch(/<polygon points="0,0 [^>]*fill="#64748b"/);
   });
 
   it("renders a line hop as a gap in the polyline", () => {

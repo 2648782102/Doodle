@@ -1,13 +1,19 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { BoardItem, Point } from "@doodle/contracts";
-import { labelAnchor, markerShape, splitAtHops, wrapLabel } from "@doodle/core";
+import { buildScene, scenePaintOrder, SCENE_FONT_FAMILY, SCENE_INK } from "@doodle/core";
+import type { SceneOp, SceneStyle, SceneText, SceneTextLines } from "@doodle/core";
 import { isNodeLike, HANDLE_CURSORS, HANDLE_IDS, handlePoints } from "../board-geometry.js";
-import { boundsOf, NODE_KINDS, selectionPortPoint } from "../board-model.js";
+import { boundsOf, selectionPortPoint } from "../board-model.js";
 import type { BoardController } from "../hooks/use-board.js";
+
+const INK = SCENE_INK;
+const NO_OPS: SceneOp[] = [];
 
 type ShapeProps = {
   item: BoardItem;
+  /** Decoration for this item, straight from the shared scene. */
+  ops: SceneOp[];
   selected: boolean;
   singleSelected: boolean;
   scale: number;
@@ -21,72 +27,76 @@ type ShapeProps = {
   onContextMenu: (event: ReactMouseEvent, item: BoardItem) => void;
 };
 
-const INK = "#26323d";
-
 function linePoints(item: BoardItem): Point[] {
   if (item.route?.length) return item.route;
   return [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
 }
 
-function arrowHead(points: Point[]): string {
-  const tip = points[points.length - 1];
-  const previous = points[points.length - 2] ?? { x: tip.x - 1, y: tip.y };
-  const angle = Math.atan2(tip.y - previous.y, tip.x - previous.x);
-  const length = 12;
-  const halfWidth = 6;
-  const backX = tip.x - Math.cos(angle) * length;
-  const backY = tip.y - Math.sin(angle) * length;
-  const left = { x: backX + Math.cos(angle + Math.PI / 2) * halfWidth, y: backY + Math.sin(angle + Math.PI / 2) * halfWidth };
-  const right = { x: backX - Math.cos(angle + Math.PI / 2) * halfWidth, y: backY - Math.sin(angle + Math.PI / 2) * halfWidth };
-  return `${tip.x},${tip.y} ${left.x},${left.y} ${right.x},${right.y}`;
+function pointsAttr(points: Point[]): string {
+  return points.map((point) => `${point.x},${point.y}`).join(" ");
 }
 
-function textLines(item: BoardItem, padX = 24): { lines: string[]; fontSize: number } {
-  const fontSize = item.fontSize ?? 16;
-  return { lines: wrapLabel(item.text, item.w - padX, fontSize, 6), fontSize };
+function styleProps(style: SceneStyle) {
+  return {
+    fill: style.fill,
+    stroke: style.stroke,
+    strokeWidth: style.strokeWidth,
+    strokeDasharray: style.dash,
+    strokeLinecap: style.lineCap,
+    strokeLinejoin: style.lineJoin,
+    opacity: style.opacity,
+  };
 }
 
-function BlockText({ item, y, anchor = "start" }: { item: BoardItem; y: number; anchor?: "start" | "middle" }) {
-  const { lines, fontSize } = textLines(item);
-  const x = item.x + (anchor === "middle" ? item.w / 2 : 12);
+function SceneTextView({ op }: { op: SceneText | SceneTextLines }) {
+  const { style } = op;
   return (
-    <text x={x} y={y} fontSize={fontSize} fill={INK} textAnchor={anchor} pointerEvents="none">
-      {lines.map((line, index) => (
-        <tspan key={index} x={x} dy={index === 0 ? 0 : fontSize * 1.3}>{line}</tspan>
-      ))}
+    <text
+      x={op.x}
+      y={op.y}
+      fontFamily={SCENE_FONT_FAMILY}
+      fontSize={style.fontSize}
+      fontWeight={style.fontWeight}
+      fontStyle={style.italic ? "italic" : undefined}
+      fill={style.fill}
+      textAnchor={style.anchor}
+      opacity={style.opacity}
+    >
+      {op.kind === "text"
+        ? op.text
+        : op.lines.map((line, index) => (
+            <tspan key={index} x={op.x} y={op.y + index * op.lineHeight}>{line}</tspan>
+          ))}
     </text>
   );
 }
 
-function CenterText({ item }: { item: BoardItem }) {
-  const { lines, fontSize } = textLines(item, 40);
-  const lineHeight = fontSize * 1.3;
-  const startY = item.y + item.h / 2 - ((lines.length - 1) * lineHeight) / 2 + fontSize * 0.35;
-  const cx = item.x + item.w / 2;
-  return (
-    <text x={cx} y={startY} fontSize={fontSize} fill={INK} textAnchor="middle" pointerEvents="none">
-      {lines.map((line, index) => (
-        <tspan key={index} x={cx} dy={index === 0 ? 0 : lineHeight}>{line}</tspan>
-      ))}
-    </text>
-  );
+/** One scene primitive → one React SVG element. Mirrors `sceneOpToSvg` on the server. */
+export function SceneOpView({ op }: { op: SceneOp }) {
+  switch (op.kind) {
+    case "rect":
+      return <rect x={op.x} y={op.y} width={op.w} height={op.h} rx={op.rx} {...styleProps(op.style)} />;
+    case "ellipse":
+      return <ellipse cx={op.cx} cy={op.cy} rx={op.rx} ry={op.ry} {...styleProps(op.style)} />;
+    case "polygon":
+      return <polygon points={pointsAttr(op.points)} {...styleProps(op.style)} />;
+    case "polyline":
+      return <polyline points={pointsAttr(op.points)} {...styleProps(op.style)} />;
+    case "line":
+      return <line x1={op.x1} y1={op.y1} x2={op.x2} y2={op.y2} {...styleProps(op.style)} />;
+    default:
+      return <SceneTextView op={op} />;
+  }
 }
 
-/** class / interface: first line is the name in the title bar, the rest is the body. */
-function ClassText({ item }: { item: BoardItem }) {
-  const fontSize = item.fontSize ?? 16;
-  const raw = item.text.split(/\r?\n/);
-  const title = raw[0] ?? "";
-  const body = raw.slice(1).flatMap((line) => wrapLabel(line, item.w - 24, fontSize * 0.9, 2));
+/** Decoration layer: the shared scene ops, drawn in scene order. */
+export function SceneLayer({ ops }: { ops: SceneOp[] }) {
   return (
-    <g pointerEvents="none">
-      <text x={item.x + 12} y={item.y + 26} fontSize={fontSize} fontWeight={700} fill={INK}>{title}</text>
-      <text x={item.x + 12} y={item.y + 36 + fontSize} fontSize={fontSize * 0.9} fill={INK}>
-        {body.map((line, index) => (
-          <tspan key={index} x={item.x + 12} dy={index === 0 ? 0 : fontSize * 1.2}>{line}</tspan>
-        ))}
-      </text>
-    </g>
+    <>
+      {ops.map((op, index) => (
+        <SceneOpView key={index} op={op} />
+      ))}
+    </>
   );
 }
 
@@ -98,7 +108,7 @@ const SELECTION_PORTS = [
 ] as const;
 
 const BoardShape = memo(function BoardShape({
-  item, selected, singleSelected, scale, cursor, pulse, editing,
+  item, ops, selected, singleSelected, scale, cursor, pulse, editing,
   onItemDown, onResizeDown, onPortDown, onDoubleClick, onContextMenu,
 }: ShapeProps) {
   const box = boundsOf(item);
@@ -108,171 +118,27 @@ const BoardShape = memo(function BoardShape({
     onContextMenu: (event: ReactMouseEvent) => { event.stopPropagation(); onContextMenu(event, item); },
     style: { cursor },
   };
-  const badge = item.role || (item.kind ? NODE_KINDS[item.kind]?.label : null);
-  const fontSize = item.fontSize ?? 16;
+  // while editing a connector the chip would sit under the textarea
+  const visibleOps = editing ? ops.filter((op) => op.tag !== "chip") : ops;
 
-  let shape;
-  if (item.type === "line") {
-    const points = linePoints(item);
-    const labelPoint = item.labelAt ?? labelAnchor(points);
-    const label = item.labelHidden ? "" : item.text || item.relation || "";
-    const labelWidth = Math.max(36, label.length * 13 + 14);
-    const marker = item.marker ?? (item.arrow === false ? "none" : "arrow");
-    shape = (
-      <g {...common}>
-        {splitAtHops(points, item.hops).map((run, index) => (
-          <polyline
-            key={index}
-            points={run.map((point) => `${point.x},${point.y}`).join(" ")}
-            fill="none" stroke={item.color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
-            strokeDasharray={item.style === "dashed" ? "8 6" : undefined}
-          />
-        ))}
-        <polyline
-          points={points.map((point) => `${point.x},${point.y}`).join(" ")}
-          fill="none" stroke="transparent" strokeWidth={14}
-        />
-        {marker === "arrow" ? (
-          <polygon points={arrowHead(points)} fill={item.color} stroke="none" pointerEvents="none" />
-        ) : null}
-        {marker === "generalization" || marker === "composition" || marker === "aggregation" ? (
-          <polygon
-            points={markerShape(points, marker).map((point) => `${point.x},${point.y}`).join(" ")}
-            fill={marker === "composition" ? item.color : "#fffdf6"}
-            stroke={item.color}
-            strokeWidth={2}
-            pointerEvents="none"
-          />
-        ) : null}
-        {label && !editing ? (
-          <g pointerEvents="none">
-            <rect x={labelPoint.x - labelWidth / 2} y={labelPoint.y - 24} width={labelWidth} height={20} rx={9} fill="#fffdf6" stroke="#d8d2c4" />
-            <text x={labelPoint.x} y={labelPoint.y - 10} fontSize={12} fontWeight={700} fill="#475569" textAnchor="middle">{label}</text>
-          </g>
-        ) : null}
-      </g>
+  const hitArea =
+    item.type === "line" ? (
+      <polyline points={pointsAttr(linePoints(item))} fill="none" stroke="transparent" strokeWidth={14} {...common} />
+    ) : item.type === "stroke" ? (
+      <polyline points={pointsAttr(item.points ?? [])} fill="none" stroke="transparent" strokeWidth={10} {...common} />
+    ) : (
+      <rect x={box.x} y={box.y} width={box.w} height={box.h} fill="transparent" {...common} />
     );
-  } else if (item.type === "stroke") {
-    shape = (
-      <polyline
-        points={(item.points ?? []).map((point) => `${point.x},${point.y}`).join(" ")}
-        fill="none" stroke={item.color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" {...common}
-      />
-    );
-  } else if (item.type === "text") {
-    const { lines } = textLines(item, 8);
-    shape = (
-      <g {...common}>
-        <rect x={item.x} y={item.y} width={item.w} height={item.h} fill="transparent" />
-        <text x={item.x + 4} y={item.y + fontSize} fontSize={fontSize} fill={item.color} pointerEvents="none">
-          {lines.map((line, index) => (
-            <tspan key={index} x={item.x + 4} dy={index === 0 ? 0 : fontSize * 1.3}>{line}</tspan>
-          ))}
-        </text>
-      </g>
-    );
-  } else if (item.type === "actor") {
-    const cx = item.x + item.w / 2;
-    const top = item.y;
-    const unit = item.h / 130;
-    shape = (
-      <g {...common}>
-        <circle cx={cx} cy={top + 22 * unit} r={13 * unit} fill={item.color} stroke={INK} strokeWidth={2.5} />
-        <line x1={cx} y1={top + 35 * unit} x2={cx} y2={top + 78 * unit} stroke={INK} strokeWidth={2.5} />
-        <line x1={cx - 24 * unit} y1={top + 50 * unit} x2={cx + 24 * unit} y2={top + 50 * unit} stroke={INK} strokeWidth={2.5} />
-        <line x1={cx} y1={top + 78 * unit} x2={cx - 20 * unit} y2={top + 108 * unit} stroke={INK} strokeWidth={2.5} />
-        <line x1={cx} y1={top + 78 * unit} x2={cx + 20 * unit} y2={top + 108 * unit} stroke={INK} strokeWidth={2.5} />
-        <text x={cx} y={top + 126 * unit} fontSize={14} fill={INK} textAnchor="middle" pointerEvents="none">{item.text}</text>
-      </g>
-    );
-  } else if (item.type === "usecase" || item.type === "ellipse") {
-    shape = (
-      <g {...common}>
-        <ellipse cx={item.x + item.w / 2} cy={item.y + item.h / 2} rx={item.w / 2} ry={item.h / 2} fill={item.color} stroke={INK} strokeWidth={2} />
-        <CenterText item={item} />
-      </g>
-    );
-  } else if (item.type === "decision") {
-    const cx = item.x + item.w / 2;
-    const cy = item.y + item.h / 2;
-    shape = (
-      <g {...common}>
-        <polygon
-          points={`${cx},${item.y} ${item.x + item.w},${cy} ${cx},${item.y + item.h} ${item.x},${cy}`}
-          fill={item.color} stroke={INK} strokeWidth={2} strokeLinejoin="round"
-        />
-        <CenterText item={item} />
-      </g>
-    );
-  } else if (item.type === "component") {
-    shape = (
-      <g {...common}>
-        <rect x={item.x} y={item.y} width={item.w} height={item.h} rx={8} fill={item.color} stroke={INK} strokeWidth={2} />
-        <rect x={item.x - 9} y={item.y + item.h * 0.2} width={16} height={16} fill={item.color} stroke={INK} strokeWidth={2} />
-        <rect x={item.x - 9} y={item.y + item.h * 0.55} width={16} height={16} fill={item.color} stroke={INK} strokeWidth={2} />
-        <BlockText item={item} y={item.y + 32} />
-      </g>
-    );
-  } else if (item.type === "package") {
-    shape = (
-      <g {...common}>
-        <path
-          d={`M${item.x},${item.y} h${item.w * 0.35} l12,16 h${item.w * 0.65 - 12} v${item.h - 16} h-${item.w} z`}
-          fill={item.color} stroke={INK} strokeWidth={2} strokeLinejoin="round"
-        />
-        <BlockText item={item} y={item.y + 48} />
-      </g>
-    );
-  } else if (item.type === "note") {
-    const fold = 18;
-    shape = (
-      <g {...common}>
-        <path
-          d={`M${item.x},${item.y} h${item.w} v${item.h - fold} l-${fold},${fold} h-${item.w - fold} z`}
-          fill={item.color} stroke={INK} strokeWidth={2} strokeLinejoin="round"
-        />
-        <path d={`M${item.x + item.w - fold},${item.y + item.h - fold} h${fold} l-${fold},${fold} z`} fill="rgba(38,50,61,0.14)" />
-        {badge ? <text x={item.x + 12} y={item.y + 22} fontSize={11} fontWeight={700} fill="#6f7c88" pointerEvents="none">{badge}</text> : null}
-        <BlockText item={item} y={item.y + (badge ? 46 : 32)} />
-      </g>
-    );
-  } else if (item.type === "frame") {
-    shape = (
-      <g {...common}>
-        <rect
-          x={item.x} y={item.y} width={item.w} height={item.h} rx={12}
-          fill="rgba(38,50,61,0.035)" stroke={item.color} strokeWidth={1.5} strokeDasharray="7 5"
-        />
-        <text x={item.x + 14} y={item.y + 26} fontSize={14} fontWeight={700} fill="#475569" pointerEvents="none">{item.text}</text>
-      </g>
-    );
-  } else {
-    shape = (
-      <g {...common}>
-        <rect x={item.x} y={item.y} width={item.w} height={item.h} rx={10} fill={item.color} stroke={INK} strokeWidth={2} />
-        {item.type === "class" || item.type === "interface" ? (
-          <line x1={item.x} y1={item.y + 36} x2={item.x + item.w} y2={item.y + 36} stroke={INK} strokeWidth={1.5} />
-        ) : null}
-        {item.type === "interface" ? (
-          <text x={item.x + 12} y={item.y + 24} fontSize={12} fontStyle="italic" fill="#6f7c88" pointerEvents="none">«interface»</text>
-        ) : badge ? (
-          <text x={item.x + 12} y={item.y + 24} fontSize={11} fontWeight={700} fill="#6f7c88" pointerEvents="none">{badge}</text>
-        ) : null}
-        {item.type === "class" || item.type === "interface" ? (
-          <ClassText item={item} />
-        ) : (
-          <BlockText item={item} y={item.y + (badge ? 60 : 32)} />
-        )}
-      </g>
-    );
-  }
 
   const showHandles = selected && singleSelected && !item.locked && item.type !== "line";
   const handles = handlePoints(box);
 
   return (
     <g>
-      {shape}
+      <g pointerEvents="none">
+        <SceneLayer ops={visibleOps} />
+      </g>
+      {hitArea}
       {pulse ? (
         <rect
           className={`pulse-ring pulse-${pulse}`}
@@ -348,6 +214,22 @@ export function Canvas({ board }: { board: BoardController }) {
     : board.tool === "hand" ? "grab"
     : "crosshair";
 
+  // one scene description drives both renderers: same ops, same paint order
+  const scene = useMemo(
+    () => buildScene({ id: "client", revision: 0, updatedAt: 0, items: board.display }),
+    [board.display],
+  );
+  const ordered = useMemo(() => scenePaintOrder(Object.values(board.display)), [board.display]);
+  const opsByItem = useMemo(() => {
+    const map = new Map<string, SceneOp[]>();
+    for (const op of scene) {
+      const bucket = map.get(op.itemId);
+      if (bucket) bucket.push(op);
+      else map.set(op.itemId, [op]);
+    }
+    return map;
+  }, [scene]);
+
   const handleItemDown = useCallback((event: ReactPointerEvent, item: BoardItem) => onItemDownRef.current(event, item), []);
   const handleResizeDown = useCallback((event: ReactPointerEvent, item: BoardItem, handle: import("../board-model.js").HandleId) => onResizeDownRef.current(event, item, handle), []);
   const handlePortDown = useCallback((event: ReactPointerEvent, item: BoardItem, portId: string) => onPortDownRef.current(event, item, portId), []);
@@ -388,7 +270,7 @@ export function Canvas({ board }: { board: BoardController }) {
         className="canvas"
         style={{
           cursor,
-          fontFamily: "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif",
+          fontFamily: SCENE_FONT_FAMILY,
         }}
         onPointerDown={board.onBackgroundDown}
         onPointerMove={handlePointerMove}
@@ -410,10 +292,11 @@ export function Canvas({ board }: { board: BoardController }) {
         </defs>
         <rect width="100%" height="100%" fill="url(#doodle-grid)" pointerEvents="none" />
         <g transform={`translate(${viewport.x} ${viewport.y}) scale(${viewport.scale})`}>
-          {board.ordered.map((item) => (
+          {ordered.map((item) => (
             <BoardShape
               key={item.id}
               item={item}
+              ops={opsByItem.get(item.id) ?? NO_OPS}
               selected={selectedSet.has(item.id)}
               singleSelected={board.selected.length === 1}
               scale={viewport.scale}
