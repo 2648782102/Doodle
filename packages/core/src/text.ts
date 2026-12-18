@@ -21,6 +21,13 @@ export function measureText(text: string, fontSize: number): number {
   return width;
 }
 
+/** Rough rendered width of a label chip (CJK ≈ 14px, latin ≈ 8px at the default size). */
+export function estimateLabelWidth(text: string): number {
+  let width = 0;
+  for (const char of text) width += char.charCodeAt(0) > 255 ? 14 : 8;
+  return width;
+}
+
 interface Token {
   text: string;
   width: number;

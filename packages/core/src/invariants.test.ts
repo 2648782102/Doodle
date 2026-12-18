@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { diagramToItems } from "./diagram.js";
 import { measureBoard } from "./metrics.js";
 import { applyCommandsToItems } from "./reduce.js";
-import { createBoard } from "./reduce.js";
 import type { BoardItem, BoardState, DiagramInput } from "./types.js";
 
 /** Deterministic PRNG so a failing property is reproducible from its seed. */
@@ -108,7 +107,7 @@ describe("engine invariants", () => {
   it("keeps item bookkeeping consistent under random command sequences", () => {
     for (let seed = 1; seed <= 25; seed += 1) {
       const rand = rng(seed);
-      let state = createBoard("t");
+      let state: { items: Record<string, BoardItem> } = { items: {} };
       const live = new Set<string>();
       for (let step = 0; step < 8; step += 1) {
         const roll = rand();

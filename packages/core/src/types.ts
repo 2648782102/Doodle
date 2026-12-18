@@ -12,7 +12,6 @@ export type {
   DiagramInput,
   DiagramLayout,
   DiagramNodeInput,
-  EdgeRouteMode,
   EdgeStyle,
   DiagramDirection,
   HistoryEntry,

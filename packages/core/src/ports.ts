@@ -1,4 +1,4 @@
-import type { BoardItem, BoardItems, ConnectorSide, EdgeRouteMode, NodePort, Point } from "./types.js";
+import type { BoardItem, BoardItems, ConnectorSide, NodePort, Point } from "./types.js";
 
 const SIDE_PORTS: NodePort[] = [
   { id: "top", side: "top", offset: 0.5 },
@@ -90,9 +90,7 @@ export function findNearestPort(
 export function routeEdge(
   start: Point,
   end: Point,
-  mode: EdgeRouteMode = "orthogonal",
 ): Point[] {
-  if (mode === "straight") return [start, end];
   const dx = Math.abs(end.x - start.x);
   const dy = Math.abs(end.y - start.y);
   if (dx >= dy) {

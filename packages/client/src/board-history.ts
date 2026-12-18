@@ -5,7 +5,7 @@ type ItemPatch = Partial<
   Pick<
     BoardItem,
     | "x" | "y" | "w" | "h" | "text" | "color" | "kind" | "relation" | "points"
-    | "route" | "routeMode" | "startSide" | "endSide" | "fromPortId" | "toPortId"
+    | "route" | "startSide" | "endSide" | "fromPortId" | "toPortId"
     | "z" | "fontSize" | "locked"
   >
 >;
@@ -22,7 +22,6 @@ function patchFrom(item: BoardItem): ItemPatch {
     ...(item.relation ? { relation: item.relation } : {}),
     ...(item.points ? { points: item.points } : {}),
     ...(item.route ? { route: item.route } : {}),
-    ...(item.routeMode ? { routeMode: item.routeMode } : {}),
     ...(item.startSide ? { startSide: item.startSide } : {}),
     ...(item.endSide ? { endSide: item.endSide } : {}),
     ...(item.fromPortId ? { fromPortId: item.fromPortId } : {}),
@@ -52,7 +51,6 @@ function itemInputFrom(item: BoardItem): Omit<BoardItem, "id" | "createdAt" | "u
     ...(item.fromPortId ? { fromPortId: item.fromPortId } : {}),
     ...(item.toPortId ? { toPortId: item.toPortId } : {}),
     ...(item.route ? { route: item.route } : {}),
-    ...(item.routeMode ? { routeMode: item.routeMode } : {}),
     ...(item.points ? { points: item.points } : {}),
     ...(item.z !== undefined ? { z: item.z } : {}),
     ...(item.fontSize !== undefined ? { fontSize: item.fontSize } : {}),

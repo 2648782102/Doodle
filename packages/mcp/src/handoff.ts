@@ -1,29 +1,13 @@
 import type { HistoryEntry } from "@doodle/contracts";
 
 function touchedFromEntry(entry: HistoryEntry): string[] {
-  if (Array.isArray((entry as { commands?: unknown }).commands)) {
-    const touched = new Set<string>();
-    for (const command of (entry as { commands: Array<Record<string, unknown>> }).commands) {
-      if (command.type === "item.add" && typeof command.item === "object" && command.item && "id" in command.item) {
-        const id = (command.item as { id?: unknown }).id;
-        if (typeof id === "string") touched.add(id);
-      }
-      if (command.type === "item.update" && typeof command.id === "string") touched.add(command.id);
-      if (command.type === "item.remove" && Array.isArray(command.ids)) {
-        for (const id of command.ids) if (typeof id === "string") touched.add(id);
-      }
-    }
-    return [...touched];
+  const touched = new Set<string>();
+  for (const command of entry.commands ?? []) {
+    if (command.type === "item.add" && command.item.id) touched.add(command.item.id);
+    if (command.type === "item.update") touched.add(command.id);
+    if (command.type === "item.remove") for (const id of command.ids) touched.add(id);
   }
-
-  const legacy = entry as unknown as { id?: unknown; ids?: unknown; item?: { id?: unknown } };
-  const touched: string[] = [];
-  if (typeof legacy.id === "string") touched.push(legacy.id);
-  if (Array.isArray(legacy.ids)) {
-    for (const id of legacy.ids) if (typeof id === "string") touched.push(id);
-  }
-  if (typeof legacy.item?.id === "string") touched.push(legacy.item.id);
-  return touched;
+  return [...touched];
 }
 
 export function buildHandoff(history: HistoryEntry[], sinceRevision: number) {

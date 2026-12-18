@@ -1,5 +1,6 @@
-import type { BoardItem, BoardState } from "./types.js";
-import { collinearOverlap, crossingPoints, detourLength, polylineHitsRect, type Rect } from "./geometry.js";
+import type { BoardState } from "./types.js";
+import { detourLength } from "./geometry.js";
+import { analyzeLines, isNodeItem, itemBounds, routeOf } from "./lines.js";
 
 export interface BoardMetrics {
   width: number;
@@ -14,68 +15,23 @@ export interface BoardMetrics {
   detours: number;
 }
 
-function routeOf(item: BoardItem) {
-  return item.route?.length ? item.route : [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
-}
-
-function boundsOf(item: BoardItem): Rect {
-  if (item.type === "stroke" && item.points?.length) {
-    const xs = item.points.map((point) => point.x);
-    const ys = item.points.map((point) => point.y);
-    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
-  }
-  if (item.type === "line") {
-    const points = routeOf(item);
-    const xs = points.map((point) => point.x);
-    const ys = points.map((point) => point.y);
-    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
-  }
-  return { x: item.x, y: item.y, w: item.w, h: item.h };
-}
-
 /** Compact layout health summary so callers can decide whether to re-layout. */
 export function measureBoard(state: BoardState): BoardMetrics {
   const items = Object.values(state.items);
-  const boxes = items.map(boundsOf);
+  const boxes = items.map(itemBounds);
   const width = boxes.length ? Math.round(Math.max(...boxes.map((b) => b.x + b.w)) - Math.min(...boxes.map((b) => b.x))) : 0;
   const height = boxes.length ? Math.round(Math.max(...boxes.map((b) => b.y + b.h)) - Math.min(...boxes.map((b) => b.y))) : 0;
-  const lines = items.filter((item) => item.type === "line" && item.startItemId);
-  const nodes = items.filter((item) => item.type !== "line" && item.type !== "stroke" && item.type !== "frame" && item.type !== "text");
-  let crossings = 0;
-  for (let i = 0; i < lines.length; i += 1) {
-    for (let j = i + 1; j < lines.length; j += 1) {
-      const a = lines[i];
-      const b = lines[j];
-      crossings += crossingPoints(routeOf(a), routeOf(b)).length;
-    }
-  }
-  let throughNodes = 0;
-  for (const line of lines) {
-    const route = routeOf(line);
-    if (nodes.some((node) => node.id !== line.startItemId && node.id !== line.endItemId && polylineHitsRect(route, { x: node.x, y: node.y, w: node.w, h: node.h }))) {
-      throughNodes += 1;
-    }
-  }
+  const analysis = analyzeLines(items);
   return {
     width,
     height,
     items: items.length,
-    nodes: nodes.length,
-    connectors: lines.length,
+    nodes: items.filter(isNodeItem).length,
+    connectors: analysis.lines.length,
     frames: items.filter((item) => item.type === "frame").length,
-    crossings,
-    throughNodes,
-    overlaps: countOverlaps(lines),
-    detours: lines.filter((line) => detourLength(routeOf(line)) > 240).length,
+    crossings: analysis.crossings.reduce((sum, pair) => sum + pair.points.length, 0),
+    throughNodes: new Set(analysis.through.map((hit) => hit.line.id)).size,
+    overlaps: analysis.overlaps.length,
+    detours: analysis.lines.filter((line) => detourLength(routeOf(line)) > 240).length,
   };
-}
-
-function countOverlaps(lines: BoardItem[]): number {
-  let overlaps = 0;
-  for (let i = 0; i < lines.length; i += 1) {
-    for (let j = i + 1; j < lines.length; j += 1) {
-      if (collinearOverlap(routeOf(lines[i]), routeOf(lines[j])) >= 24) overlaps += 1;
-    }
-  }
-  return overlaps;
 }

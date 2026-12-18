@@ -30,7 +30,6 @@ export const NODE_SHAPE_TYPES = [
   "package",
   "decision",
 ] as const;
-export const EDGE_ROUTES = ["straight", "orthogonal"] as const;
 export const EDGE_STYLES = ["solid", "dashed"] as const;
 export const EDGE_MARKERS = ["none", "arrow", "generalization", "composition", "aggregation"] as const;
 export type EdgeMarkerKind = (typeof EDGE_MARKERS)[number];
@@ -64,7 +63,6 @@ export const DIAGRAM_LIMITS = {
 export type Actor = (typeof ACTORS)[number];
 export type ItemType = (typeof ITEM_TYPES)[number];
 export type ConnectorSide = (typeof CONNECTOR_SIDES)[number];
-export type EdgeRouteMode = (typeof EDGE_ROUTES)[number];
 export type EdgeStyle = (typeof EDGE_STYLES)[number];
 export type DiagramDirection = (typeof DIAGRAM_DIRECTIONS)[number];
 export type PortKind = (typeof PORT_KINDS)[number];
@@ -111,7 +109,6 @@ export interface BoardItem {
   fromPortId?: string;
   toPortId?: string;
   route?: Point[];
-  routeMode?: EdgeRouteMode;
   /** solid = call/dependency, dashed = data flow. */
   style?: EdgeStyle;
   /** false = plain line without arrowhead (UML association) */
@@ -315,7 +312,6 @@ const itemInputSchema = z.object({
   fromPortId: z.string().optional(),
   toPortId: z.string().optional(),
   route: z.array(pointSchema).optional(),
-  routeMode: z.enum(EDGE_ROUTES).optional(),
   z: z.number().optional(),
   fontSize: z.number().min(8).max(120).optional(),
   locked: z.boolean().optional(),
@@ -345,7 +341,6 @@ const patchSchema = z
         fromPortId: z.string(),
         toPortId: z.string(),
         route: z.array(pointSchema),
-        routeMode: z.enum(EDGE_ROUTES),
         points: z.array(pointSchema),
         z: z.number(),
         fontSize: z.number().min(8).max(120),

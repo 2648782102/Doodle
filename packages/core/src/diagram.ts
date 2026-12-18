@@ -1,10 +1,10 @@
 import { createId } from "./ids.js";
-import { labelBox } from "./text.js";
+import { estimateLabelWidth, labelBox } from "./text.js";
 import { layoutDiagram, type Size } from "./layout.js";
 import { layoutSugiyama } from "./sugiyama.js";
 import { profileFor } from "./profiles.js";
 import { routeOrthogonal } from "./router.js";
-import { labelAnchor, type Rect } from "./geometry.js";
+import { labelAnchor, longestSegment, type Rect } from "./geometry.js";
 import type {
   BoardItem,
   ConnectorSide,
@@ -310,11 +310,8 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     const style = edge.style ?? "solid";
     usedStyles.add(style);
     const labelText = edge.label !== undefined ? edge.label : edge.relation;
-    const longest = route.reduce(
-      (best, point, index) => (index === 0 ? 0 : Math.max(best, Math.hypot(point.x - route[index - 1].x, point.y - route[index - 1].y))),
-      0,
-    );
-    const labelWidth = [...labelText].reduce((sum, ch) => sum + (ch.charCodeAt(0) > 255 ? 14 : 8), 0);
+    const longest = longestSegment(route);
+    const labelWidth = estimateLabelWidth(labelText);
     // a label wider than the edge would be covered by the neighbouring node
     const labelFits = longest >= labelWidth + 24;
     items.push({
@@ -337,7 +334,6 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       fromPortId: edge.fromPort ?? fromSide,
       toPortId: edge.toPort ?? toSide,
       route,
-      routeMode: "orthogonal",
       labelAt: labelAnchor(route),
       ...(sugHops.get(`${fromId}->${toId}`)?.length ? { hops: sugHops.get(`${fromId}->${toId}`) } : {}),
       z: 2,

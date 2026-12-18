@@ -13,6 +13,7 @@
 
 import { labelAnchor, markerShape } from "./geometry.js";
 import { splitAtHops } from "./hops.js";
+import { routeOf } from "./lines.js";
 import { wrapLabel } from "./text.js";
 import type { BoardItem, BoardState, NodeKind, Point } from "./types.js";
 
@@ -145,11 +146,6 @@ export function scenePaintOrder(items: BoardItem[]): BoardItem[] {
   });
 }
 
-function linePoints(item: BoardItem): Point[] {
-  if (item.route?.length) return item.route;
-  return [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
-}
-
 function linesOp(
   itemId: string,
   tag: SceneTag,
@@ -229,7 +225,7 @@ function badgeOps(item: BoardItem): SceneOp[] {
 }
 
 function connectorOps(item: BoardItem): SceneOp[] {
-  const points = linePoints(item);
+  const points = routeOf(item);
   const ops: SceneOp[] = [];
   const dashed = item.style === "dashed" ? "8 6" : undefined;
   // every hop leaves a gap, so one crossing line becomes several runs

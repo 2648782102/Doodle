@@ -159,6 +159,15 @@ export function detourLength(points: Point[]): number {
   return polylineLength(points) - Math.hypot(last.x - first.x, last.y - first.y);
 }
 
+/** Length of the longest straight run in a polyline. */
+export function longestSegment(points: Point[]): number {
+  let best = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    best = Math.max(best, Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y));
+  }
+  return best;
+}
+
 /** Midpoint of the longest segment — a stable, readable label anchor. */
 export function labelAnchor(points: Point[]): Point {
   let best = points[0];

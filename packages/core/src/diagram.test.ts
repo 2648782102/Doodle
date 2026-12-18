@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createBoard, reduce } from "./reduce.js";
+import { applyCommandsToItems } from "./reduce.js";
 import { diagramToItems } from "./diagram.js";
 import { polylineHitsRect, polylinesCross } from "./geometry.js";
 import { measureBoard } from "./metrics.js";
 
 describe("diagram command", () => {
   it("creates semantic nodes and relations from a high-level diagram", () => {
-    const state = reduce(createBoard("test"), {
+    const { items: stateItems } = applyCommandsToItems({}, [{
       type: "diagram",
       actor: "ai",
       diagram: {
@@ -17,15 +17,14 @@ describe("diagram command", () => {
         edges: [{ from: "a", to: "b", relation: "调用" }],
         layout: "flow",
       },
-    });
+    }]);
 
-    const items = Object.values(state.items);
+    const items = Object.values(stateItems);
     expect(items.filter((item) => item.type === "rect" && (item.id === "a" || item.id === "b"))).toHaveLength(2);
     const edge = items.find((item) => item.type === "line");
     expect(edge?.relation).toBe("调用");
     expect(edge?.startItemId).toBe("a");
     expect(edge?.endItemId).toBe("b");
-    expect(state.revision).toBe(1);
   });
 
   it("emits frames, title, legend, styles and obstacle-free routes", () => {

@@ -27,7 +27,7 @@ describe("ports and routing", () => {
   });
 
   it("routes edges orthogonally", () => {
-    expect(routeEdge({ x: 0, y: 0 }, { x: 100, y: 40 }, "orthogonal")).toEqual([
+    expect(routeEdge({ x: 0, y: 0 }, { x: 100, y: 40 })).toEqual([
       { x: 0, y: 0 },
       { x: 50, y: 0 },
       { x: 50, y: 40 },

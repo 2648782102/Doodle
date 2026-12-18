@@ -1,29 +1,10 @@
 import { Resvg } from "@resvg/resvg-js";
-import { buildScene, sceneToSvg } from "@doodle/core";
-import type { BoardItem, BoardState } from "@doodle/core";
+import { buildScene, itemBounds, sceneToSvg } from "@doodle/core";
+import type { BoardState } from "@doodle/core";
 
 const PAPER = "#fffdf6";
 const EMPTY_FONT =
   "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif";
-
-function boundsOf(item: BoardItem) {
-  if (item.type === "stroke" && item.points?.length) {
-    const xs = item.points.map((point) => point.x);
-    const ys = item.points.map((point) => point.y);
-    return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) };
-  }
-  if (item.type === "line") {
-    const xs = item.route?.length ? item.route.map((point) => point.x) : [item.x, item.x + item.w];
-    const ys = item.route?.length ? item.route.map((point) => point.y) : [item.y, item.y + item.h];
-    return {
-      x1: Math.min(...xs),
-      y1: Math.min(...ys),
-      x2: Math.max(...xs),
-      y2: Math.max(...ys),
-    };
-  }
-  return { x1: item.x, y1: item.y, x2: item.x + item.w, y2: item.y + item.h };
-}
 
 export function boardToSvg(state: BoardState): string {
   const items = Object.values(state.items);
@@ -31,11 +12,11 @@ export function boardToSvg(state: BoardState): string {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="800" height="400" fill="${PAPER}"/><text x="40" y="60" font-family="${EMPTY_FONT}" font-size="24" fill="#6b7280">空画板</text></svg>`;
   }
 
-  const bounds = items.map(boundsOf);
-  const minX = Math.min(...bounds.map((b) => b.x1)) - 40;
-  const minY = Math.min(...bounds.map((b) => b.y1)) - 40;
-  const maxX = Math.max(...bounds.map((b) => b.x2)) + 40;
-  const maxY = Math.max(...bounds.map((b) => b.y2)) + 40;
+  const bounds = items.map(itemBounds);
+  const minX = Math.min(...bounds.map((b) => b.x)) - 40;
+  const minY = Math.min(...bounds.map((b) => b.y)) - 40;
+  const maxX = Math.max(...bounds.map((b) => b.x + b.w)) + 40;
+  const maxY = Math.max(...bounds.map((b) => b.y + b.h)) + 40;
   const width = maxX - minX;
   const height = maxY - minY;
   // keep the raster canvas bounded: extreme coordinates must not crash the renderer

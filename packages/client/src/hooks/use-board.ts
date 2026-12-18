@@ -912,7 +912,7 @@ export function useBoard() {
     if (connect) {
       setConnectDraft(null);
       if (connect.hit && connect.hit.itemId !== connect.fromId) {
-        const route = routeEdge(connect.start, connect.hit.point, "orthogonal");
+        const route = routeEdge(connect.start, connect.hit.point);
         await commit([{
           type: "item.add",
           actor: "human",
@@ -930,7 +930,6 @@ export function useBoard() {
             fromPortId: connect.fromPortId,
             toPortId: connect.hit.portId,
             route,
-            routeMode: "orthogonal",
           },
         }], "连接对象");
       }

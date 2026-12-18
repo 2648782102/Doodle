@@ -1,6 +1,7 @@
 import type { BoardItem, BoardState, BoardWarning } from "./types.js";
-import { collinearOverlap, crossingPoints, detourLength, polylineHitsRect, type Rect } from "./geometry.js";
-import { wrapLabel } from "./text.js";
+import { detourLength, longestSegment } from "./geometry.js";
+import { analyzeLines, routeOf } from "./lines.js";
+import { estimateLabelWidth, wrapLabel } from "./text.js";
 
 function boxOf(item: BoardItem) {
   if (item.type === "line") {
@@ -23,14 +24,6 @@ function overlaps(a: BoardItem, b: BoardItem): boolean {
   const area = width * height;
   const minArea = Math.min(boxA.w * boxA.h, boxB.w * boxB.h);
   return minArea > 0 && area / minArea > 0.15;
-}
-
-function routeOf(item: BoardItem) {
-  return item.route?.length ? item.route : [{ x: item.x, y: item.y }, { x: item.x + item.w, y: item.y + item.h }];
-}
-
-function nodeRect(item: BoardItem): Rect {
-  return { x: item.x, y: item.y, w: item.w, h: item.h };
 }
 
 /** Map connector ids back to their diagram endpoints so callers can locate them. */
@@ -100,28 +93,16 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
   }
 
   const lines = items.filter((item) => item.type === "line");
-  let crossings = 0;
-  const crossingIds: string[] = [];
-  const crossingPairs: NonNullable<BoardWarning["crossings"]> = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    for (let j = i + 1; j < lines.length; j += 1) {
-      const a = lines[i];
-      const b = lines[j];
-      if (!a.startItemId || !b.startItemId) continue; // legend samples etc.
-      const points = crossingPoints(routeOf(a), routeOf(b));
-      if (!points.length) continue;
-      crossings += points.length;
-      crossingIds.push(a.id, b.id);
-      if (crossingPairs.length < 8) {
-        crossingPairs.push({
-          a: { id: a.id, from: a.startItemId, to: a.endItemId },
-          b: { id: b.id, from: b.startItemId, to: b.endItemId },
-          x: Math.round(points[0].x),
-          y: Math.round(points[0].y),
-        });
-      }
-    }
-  }
+  // one geometric pass, shared with the metrics so the two can never disagree
+  const analysis = analyzeLines(items);
+  const crossings = analysis.crossings.reduce((sum, pair) => sum + pair.points.length, 0);
+  const crossingIds = analysis.crossings.flatMap((pair) => [pair.a.id, pair.b.id]);
+  const crossingPairs: NonNullable<BoardWarning["crossings"]> = analysis.crossings.slice(0, 8).map((pair) => ({
+    a: { id: pair.a.id, from: pair.a.startItemId, to: pair.a.endItemId },
+    b: { id: pair.b.id, from: pair.b.startItemId, to: pair.b.endItemId },
+    x: Math.round(pair.points[0].x),
+    y: Math.round(pair.points[0].y),
+  }));
   if (crossings > 0) {
     warnings.push({
       code: "LINE_CROSSING",
@@ -133,16 +114,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
-  const nodes = items.filter((item) => item.type !== "line" && item.type !== "stroke" && item.type !== "frame" && item.type !== "text");
-  const through: string[] = [];
-  for (const line of lines) {
-    if (!line.startItemId) continue; // legend samples
-    const route = routeOf(line);
-    for (const node of nodes) {
-      if (node.id === line.startItemId || node.id === line.endItemId) continue;
-      if (polylineHitsRect(route, nodeRect(node))) through.push(line.id);
-    }
-  }
+  const through = analysis.through.map((hit) => hit.line.id);
   if (through.length) {
     const throughLines = new Set(through).size;
     warnings.push({
@@ -154,15 +126,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
-  const overlappingPairs: string[] = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    for (let j = i + 1; j < lines.length; j += 1) {
-      const a = lines[i];
-      const b = lines[j];
-      if (!a.startItemId || !b.startItemId) continue;
-      if (collinearOverlap(routeOf(a), routeOf(b)) >= 24) overlappingPairs.push(a.id, b.id);
-    }
-  }
+  const overlappingPairs = analysis.overlaps.flatMap((pair) => [pair.a.id, pair.b.id]);
   if (overlappingPairs.length) {
     warnings.push({
       code: "EDGE_OVERLAP",
@@ -253,13 +217,8 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
     });
   }
 
-  const labelWidth = (text: string) => [...text].reduce((sum, char) => sum + (char.charCodeAt(0) > 255 ? 14 : 8), 0);
-  const longestSegment = (line: BoardItem) => {
-    const route = routeOf(line);
-    return route.reduce((best, point, index) => (index === 0 ? 0 : Math.max(best, Math.hypot(point.x - route[index - 1].x, point.y - route[index - 1].y))), 0);
-  };
   const hiddenLabels = lines.filter(
-    (line) => line.text && (line.labelHidden || longestSegment(line) < labelWidth(line.text) + 24),
+    (line) => line.text && (line.labelHidden || longestSegment(routeOf(line)) < estimateLabelWidth(line.text) + 24),
   );
   if (hiddenLabels.length) {
     warnings.push({

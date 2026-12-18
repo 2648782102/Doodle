@@ -99,7 +99,6 @@ export async function importAsNewBoard(name: string, items: BoardItem[]): Promis
         ...(item.fromPortId ? { fromPortId: item.fromPortId } : {}),
         ...(item.toPortId ? { toPortId: item.toPortId } : {}),
         ...(item.route ? { route: item.route } : {}),
-        ...(item.routeMode ? { routeMode: item.routeMode } : {}),
         ...(item.z !== undefined ? { z: item.z } : {}),
         ...(item.fontSize !== undefined ? { fontSize: item.fontSize } : {}),
         ...(item.locked ? { locked: true } : {}),

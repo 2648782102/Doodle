@@ -1,11 +1,7 @@
 import { createId } from "./ids.js";
 import { diagramToItems } from "./diagram.js";
 import { labelAnchor } from "./geometry.js";
-import type { BoardCommand, BoardItem, BoardItems, BoardState } from "./types.js";
-
-export function createBoard(id = "default"): BoardState {
-  return { id, revision: 0, items: {}, updatedAt: Date.now() };
-}
+import type { BoardCommand, BoardItem, BoardItems } from "./types.js";
 
 export interface ApplyResult {
   items: BoardItems;
@@ -109,10 +105,4 @@ export function applyCommandsToItems(
     touched.push(...result.touched);
   }
   return { items: current, touched };
-}
-
-/** Backward-compatible state-level reducer for pure tests and in-memory use. */
-export function reduce(state: BoardState, command: BoardCommand): BoardState {
-  const result = applyCommandToItems(state.items, command);
-  return { ...state, items: result.items, revision: state.revision + 1, updatedAt: Date.now() };
 }
