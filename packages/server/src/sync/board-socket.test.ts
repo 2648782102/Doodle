@@ -18,6 +18,7 @@ describe("board socket", () => {
   it("sends the current snapshot on connect", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-socket-"));
     const service = new BoardService(new BoardRepository(dir));
+    await service.ensure("b");
     const app = Fastify();
     const broadcaster = setupBoardSocket(app.server, service);
     await app.listen({ port: 0, host: "127.0.0.1" });

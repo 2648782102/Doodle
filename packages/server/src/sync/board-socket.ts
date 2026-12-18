@@ -28,6 +28,12 @@ export function setupBoardSocket(server: http.Server, service: BoardService): Bo
       return;
     }
     socketBoards.set(socket, id);
+    // a stale tab must not resurrect a board that no longer exists on disk
+    if (!(await service.exists(id))) {
+      socket.send(JSON.stringify({ ERROR_JSON: { code: "BOARD_NOT_FOUND", path: "board", expected: "an existing board id", fix: "call board_list and reconnect with a valid board" } }));
+      socket.close();
+      return;
+    }
     const state = await service.getState(id);
     socket.send(JSON.stringify({ revision: state.revision, state }));
   });

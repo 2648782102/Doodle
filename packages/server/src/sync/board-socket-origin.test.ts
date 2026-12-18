@@ -16,6 +16,7 @@ afterEach(async () => {
 async function start() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "doodle-origin-"));
   const service = new BoardService(new BoardRepository(dir));
+  await service.ensure("b");
   const app = Fastify();
   const broadcaster = setupBoardSocket(app.server, service);
   await app.listen({ port: 0, host: "127.0.0.1" });
@@ -50,5 +51,16 @@ describe("socket origin policy", () => {
     });
     socket.close();
     expect(failed).toBe(true);
+  });
+
+  it("refuses boards that do not exist instead of resurrecting them", async () => {
+    const port = await start();
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?board=ghost`);
+    const message = await new Promise<string>((resolve, reject) => {
+      socket.once("message", (data) => resolve(String(data)));
+      socket.once("error", reject);
+    });
+    socket.close();
+    expect(JSON.parse(message).ERROR_JSON.code).toBe("BOARD_NOT_FOUND");
   });
 });
