@@ -3,6 +3,7 @@ import type { Rect } from "./geometry.js";
 import { ranks, type Size } from "./layout.js";
 import { collinearOverlap, crossingPoints, polylineHitsRect, segmentHitsRect, simplify } from "./geometry.js";
 import { separateOverlaps } from "./deoverlap.js";
+import { profileFor } from "./profiles.js";
 import { computeHops } from "./hops.js";
 
 const NODE_GAP = 44;
@@ -86,7 +87,8 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
 
   // tiers mode: groups become horizontal bands ordered by dependency; nodes
   // align across bands by barycenter so cross-band edges stay short verticals.
-  const tiers = input.layout === "tiers";
+  const profile = profileFor(input);
+  const tiers = profile.columns === "single";
   // lane offsets and port spreading help layered views; component layouts keep plain routing
   // Lane offsets and port spreading were measured to regress crossings (usecase 0 -> 54)
   // without removing channel overlaps, so they stay off until corridor channel assignment exists.

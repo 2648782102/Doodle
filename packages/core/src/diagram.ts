@@ -2,6 +2,7 @@ import { createId } from "./ids.js";
 import { labelBox } from "./text.js";
 import { layoutDiagram, type Size } from "./layout.js";
 import { layoutSugiyama } from "./sugiyama.js";
+import { profileFor } from "./profiles.js";
 import { routeOrthogonal } from "./router.js";
 import { labelAnchor, type Rect } from "./geometry.js";
 import type {
@@ -151,8 +152,9 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
     sizes.set(ids[index], { w: box.w, h: box.h + (isClass ? 36 : 0) });
   });
 
+  const profile = profileFor(input);
   // grid layouts only when there is nothing to route; a flow with edges gets the layered engine
-  const legacy = (input.layout === "flow" || input.layout === "timeline" || input.layout === "compare") && !(input.edges?.length);
+  const legacy = profile.engine === "grid";
   const rects = new Map<string, Rect>();
   const frames = new Map<string, Rect>();
   let bounds: Rect;
@@ -166,7 +168,7 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       w: Math.max(...[...sizes.values()].map((size) => size.w)),
       h: Math.max(...[...sizes.values()].map((size) => size.h)),
     };
-    const positions = gridPositions(input.nodes.length, input.layout!, origin, cell);
+    const positions = gridPositions(input.nodes.length, profile.id, origin, cell);
     ids.forEach((id, index) => rects.set(id, { x: positions[index].x, y: positions[index].y, ...sizes.get(id)! }));
     bounds = {
       x: origin.x,
@@ -181,10 +183,10 @@ export function diagramToItems(input: DiagramInput, author: "human" | "ai", time
       edges: edges.map((edge) => ({ ...edge, from: resolve(edge.from), to: resolve(edge.to) })),
       // layered overviews default to per-edge lanes (no shared trunks); dense bipartite
       // use case graphs keep trunk routing unless the caller opts in
-      lanes: input.lanes ?? (input.layout === "tiers" || input.layout === "flow"),
+      lanes: input.lanes ?? profile.lanesByDefault,
     };
     let effective = layoutInput;
-    if (input.layout === "usecase") {
+    if (profile.actorFirst) {
       // actor groups first (left), then system boundary groups in declaration order
       const actorGroups = new Set(layoutInput.nodes.filter((node) => node.shape === "actor").map((node) => node.group ?? "__solo__"));
       const all = (input.groups ?? []).map((group) => group.id);
