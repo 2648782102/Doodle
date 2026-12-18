@@ -90,9 +90,6 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   const profile = profileFor(input);
   const tiers = profile.columns === "single";
   // lane offsets and port spreading help layered views; component layouts keep plain routing
-  // Lane offsets and port spreading were measured to regress crossings (usecase 0 -> 54)
-  // without removing channel overlaps, so they stay off until corridor channel assignment exists.
-  const fancy = false;
   const rankGap = tiers ? 110 : RANK_GAP;
   let rankOf = ranks(ids, edges);
   if (tiers) {
@@ -366,19 +363,11 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     portIndex.set(key, index + 1);
     // spreading only adjacent edges keeps chain geometry identical to the trunk variant,
     // so lane separation can never introduce crossings the trunk did not have
-    const offset = spread && (fancy || lanesOn) ? (index - (total - 1) / 2) * 14 : 0;
+    const offset = spread && lanesOn ? (index - (total - 1) / 2) * 14 : 0;
     if (side === "top") return { x: rect.x + rect.w / 2 + offset, y: rect.y };
     if (side === "bottom") return { x: rect.x + rect.w / 2 + offset, y: rect.y + rect.h };
     if (side === "left") return { x: rect.x, y: rect.y + rect.h / 2 + offset };
     return { x: rect.x + rect.w, y: rect.y + rect.h / 2 + offset };
-  };
-  // lane offsets inside each row gap so horizontals do not stack on one line
-  const gapLane = new Map<number, number>();
-  const laneY = (r: number) => {
-    if (!fancy) return gapY(r);
-    const used = gapLane.get(r) ?? 0;
-    gapLane.set(r, used + 1);
-    return gapY(r) + Math.min(used * 10, Math.max(0, rankGap / 2 - 10));
   };
   const routes = new Map<string, Point[]>();
   // optional per-edge lanes: every edge that traverses a gap gets its own y in it
@@ -412,27 +401,11 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
       sorted.forEach((entry, index) => laneOf.set(entry.key, { y: top + index * spacing, slot: index }));
     }
   }
-  const gapYFor = (key: string, gap: number) => (lanesOn ? laneOf.get(`${key}@${gap}`)?.y ?? gapY(gap) : laneY(gap));
+  const gapYFor = (key: string, gap: number) => (lanesOn ? laneOf.get(`${key}@${gap}`)?.y ?? gapY(gap) : gapY(gap));
   const gapSlot = (key: string, gap: number) => (lanesOn ? laneOf.get(`${key}@${gap}`)?.slot ?? 0 : 0);
   // in lanes mode chains stay on the trunk; only adjacent edges are separated (never adding crossings)
   const chainGapY = (key: string, gap: number) => (lanesOn ? gapY(gap) : gapYFor(key, gap));
   const chainSlot = (key: string, gap: number) => (lanesOn ? 0 : gapSlot(key, gap));
-  const intraLane = new Map<string, number>();
-  {
-    const buckets = new Map<number, string[]>();
-    for (const edge of edges) {
-      if (!rankOf.has(edge.from) || !rankOf.has(edge.to)) continue;
-      const rf = rankOf.get(edge.from)!;
-      if (rf !== rankOf.get(edge.to)!) continue;
-      if (groupOf.get(edge.from) !== groupOf.get(edge.to)) continue;
-      buckets.set(rf, [...(buckets.get(rf) ?? []), `${edge.from}->${edge.to}`]);
-    }
-    for (const list of buckets.values()) {
-      [...list]
-        .sort((a, b) => Math.abs(centerOf(b.split("->")[0]).x - centerOf(b.split("->")[1]).x) - Math.abs(centerOf(a.split("->")[0]).x - centerOf(a.split("->")[1]).x))
-        .forEach((key, index) => intraLane.set(key, index));
-    }
-  }
   for (const edge of routeOrder) {
     const rf = rankOf.get(edge.from);
     const rt = rankOf.get(edge.to);
@@ -450,9 +423,6 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
         if (!blocked) {
           routes.set(key, [start, end]);
         } else {
-          // detour through a lane above the row so sibling nodes are never crossed
-          const lane = intraLane.get(key) ?? 0;
-          void lane;
           // shared bus above the row: horizontals merge, verticals are drops
           const gy = rowY[rf] - 80;
           const s = { x: from.x + from.w / 2, y: from.y };
