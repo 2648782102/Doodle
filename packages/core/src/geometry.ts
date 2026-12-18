@@ -57,7 +57,7 @@ export function segmentCrossing(a: Point, b: Point, c: Point, d: Point): Point |
  * All proper crossing points of two polylines, ignoring crossings that happen
  * right at a shared endpoint (chained edges meeting at a node port).
  */
-export function crossingPoints(p: Point[], q: Point[], tolerance = 6): Point[] {
+export function crossingPoints(p: Point[], q: Point[], tolerance = 10): Point[] {
   const found: Point[] = [];
   const endpoints = [p[0], p[p.length - 1], q[0], q[q.length - 1]];
   for (let i = 0; i < p.length - 1; i += 1) {

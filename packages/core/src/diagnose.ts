@@ -108,7 +108,7 @@ export function diagnoseBoard(state: BoardState): BoardWarning[] {
       const a = lines[i];
       const b = lines[j];
       if (!a.startItemId || !b.startItemId) continue; // legend samples etc.
-      const points = crossingPoints(routeOf(a), routeOf(b), 10);
+      const points = crossingPoints(routeOf(a), routeOf(b));
       if (!points.length) continue;
       crossings += points.length;
       crossingIds.push(a.id, b.id);

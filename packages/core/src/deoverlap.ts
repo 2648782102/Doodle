@@ -1,5 +1,5 @@
 import type { Point } from "./types.js";
-import { polylinesCross } from "./geometry.js";
+import { polylinesCross, polylineHitsRect, type Rect } from "./geometry.js";
 
 const STEP = 6;
 const MIN_OVERLAP = 24;
@@ -55,7 +55,7 @@ function shift(points: Point[], index: number, delta: number, horizontal: boolea
  * Nudge collinear overlapping segments apart, but only when the move adds no
  * crossing and reduces the overlap — crossings never increase.
  */
-export function separateOverlaps(routes: Map<string, Point[]>, maxPasses = 40): Map<string, Point[]> {
+export function separateOverlaps(routes: Map<string, Point[]>, obstacles: Rect[] = [], maxPasses = 40): Map<string, Point[]> {
   const entries = [...routes.entries()].map(([key, points]) => ({ key, points: points.map((point) => ({ ...point })) }));
   for (let pass = 0; pass < maxPasses; pass += 1) {
     let changed = false;
@@ -71,6 +71,8 @@ export function separateOverlaps(routes: Map<string, Point[]>, maxPasses = 40): 
           for (const segment of overlappingSegments(target.points, other.points)) {
             for (const delta of [STEP, -STEP]) {
               const candidate = shift(target.points, segment.index, delta, segment.horizontal);
+              // never push a segment into a node
+              if (obstacles.some((rect) => polylineHitsRect(candidate, rect))) continue;
               if (overlapLength(candidate, other.points) >= before) continue;
               if (polylinesCross(candidate, other.points)) continue;
               if (others.some((route) => polylinesCross(candidate, route))) continue;

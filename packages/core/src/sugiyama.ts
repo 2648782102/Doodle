@@ -1,7 +1,7 @@
 import type { ConnectorSide, DiagramInput, Point } from "./types.js";
 import type { Rect } from "./geometry.js";
 import { ranks, type Size } from "./layout.js";
-import { collinearOverlap, polylinesCross, polylineHitsRect, segmentHitsRect, simplify } from "./geometry.js";
+import { collinearOverlap, crossingPoints, polylineHitsRect, segmentHitsRect, simplify } from "./geometry.js";
 import { separateOverlaps } from "./deoverlap.js";
 import { computeHops } from "./hops.js";
 
@@ -116,7 +116,6 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     return rf !== undefined && rt !== undefined && Math.abs(rf - rt) === 1;
   };
   const ordered = [...edges].sort((a, b) => Number(isAdjacent(a)) - Number(isAdjacent(b)));
-  const adjMeta = new Map<string, { start: Point; end: Point; gap: number }>();
   for (const edge of ordered) {
     if (!rankOf.has(edge.from) || !rankOf.has(edge.to)) continue; // frame-level flows are routed by the caller
     const rf = rankOf.get(edge.from)!;
@@ -337,6 +336,9 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     const rect = nodes.get(id) ?? dummyRect.get(id)!;
     return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
   };
+  const buildRoutes = (lanesOn: boolean): Map<string, Point[]> => {
+  const adjMeta = new Map<string, { start: Point; end: Point; gap: number }>();
+  const routeOrder = [...edges].sort((a, b) => Number(isAdjacent(a)) - Number(isAdjacent(b)));
   // port spreading: fan-outs from one node no longer share a single point
   const sideFor = (edge: ChainEdge): [ConnectorSide, ConnectorSide] => {
     const rf = rankOf.get(edge.from) ?? 0;
@@ -354,13 +356,15 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     }
   }
   const portIndex = new Map<string, number>();
-  const portPoint = (id: string, side: ConnectorSide): Point => {
+  const portPoint = (id: string, side: ConnectorSide, spread = true): Point => {
     const rect = nodes.get(id)!;
     const key = `${id}:${side}`;
     const total = portUse.get(key) ?? 1;
     const index = portIndex.get(key) ?? 0;
     portIndex.set(key, index + 1);
-    const offset = fancy || input.lanes ? (index - (total - 1) / 2) * 14 : 0;
+    // spreading only adjacent edges keeps chain geometry identical to the trunk variant,
+    // so lane separation can never introduce crossings the trunk did not have
+    const offset = spread && (fancy || lanesOn) ? (index - (total - 1) / 2) * 14 : 0;
     if (side === "top") return { x: rect.x + rect.w / 2 + offset, y: rect.y };
     if (side === "bottom") return { x: rect.x + rect.w / 2 + offset, y: rect.y + rect.h };
     if (side === "left") return { x: rect.x, y: rect.y + rect.h / 2 + offset };
@@ -377,7 +381,7 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   const routes = new Map<string, Point[]>();
   // optional per-edge lanes: every edge that traverses a gap gets its own y in it
   const laneOf = new Map<string, { y: number; slot: number }>();
-  if (input.lanes) {
+  if (lanesOn) {
     const byGap = new Map<number, Array<{ key: string; x: number; tx: number }>>();
     for (const edge of edges) {
       const rf = rankOf.get(edge.from);
@@ -406,11 +410,11 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
       sorted.forEach((entry, index) => laneOf.set(entry.key, { y: top + index * spacing, slot: index }));
     }
   }
-  const gapYFor = (key: string, gap: number) => (input.lanes ? laneOf.get(`${key}@${gap}`)?.y ?? gapY(gap) : laneY(gap));
-  const gapSlot = (key: string, gap: number) => (input.lanes ? laneOf.get(`${key}@${gap}`)?.slot ?? 0 : 0);
+  const gapYFor = (key: string, gap: number) => (lanesOn ? laneOf.get(`${key}@${gap}`)?.y ?? gapY(gap) : laneY(gap));
+  const gapSlot = (key: string, gap: number) => (lanesOn ? laneOf.get(`${key}@${gap}`)?.slot ?? 0 : 0);
   // in lanes mode chains stay on the trunk; only adjacent edges are separated (never adding crossings)
-  const chainGapY = (key: string, gap: number) => (input.lanes ? gapY(gap) : gapYFor(key, gap));
-  const chainSlot = (key: string, gap: number) => (input.lanes ? 0 : gapSlot(key, gap));
+  const chainGapY = (key: string, gap: number) => (lanesOn ? gapY(gap) : gapYFor(key, gap));
+  const chainSlot = (key: string, gap: number) => (lanesOn ? 0 : gapSlot(key, gap));
   const intraLane = new Map<string, number>();
   {
     const buckets = new Map<number, string[]>();
@@ -427,7 +431,7 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
         .forEach((key, index) => intraLane.set(key, index));
     }
   }
-  for (const edge of edges) {
+  for (const edge of routeOrder) {
     const rf = rankOf.get(edge.from);
     const rt = rankOf.get(edge.to);
     if (rf === undefined || rt === undefined) continue;
@@ -438,8 +442,8 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
     if (rf === rt) {
       const sameGroup = groupOf.get(edge.from) === groupOf.get(edge.to);
       if (sameGroup) {
-        const start = portPoint(edge.from, fromSide);
-        const end = portPoint(edge.to, toSide);
+        const start = portPoint(edge.from, fromSide, false);
+        const end = portPoint(edge.to, toSide, false);
         const blocked = [...nodes.values()].some((rect) => rect !== from && rect !== to && segmentHitsRect(start, end, rect));
         if (!blocked) {
           routes.set(key, [start, end]);
@@ -456,21 +460,22 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
       } else {
         // detour through the row gap above so intermediate containers are never crossed
         const gy = rf === 0 ? rowY[0] - rankGap / 2 : gapYFor(key, rf - 1);
-        const start = portPoint(edge.from, "top");
-        const end = portPoint(edge.to, "top");
+        const start = portPoint(edge.from, "top", false);
+        const end = portPoint(edge.to, "top", false);
         routes.set(key, simplify([start, { x: start.x, y: gy }, { x: end.x, y: gy }, end]));
       }
       continue;
     }
     const down = rt > rf;
-    const start = portPoint(edge.from, fromSide);
-    const end = portPoint(edge.to, toSide);
     const chain = chains.get(key) ?? [];
+    const adjacent = chain.length === 1 && Math.abs(rf - rt) === 1;
+    const start = portPoint(edge.from, fromSide, adjacent);
+    const end = portPoint(edge.to, toSide, adjacent);
     const points: Point[] = [start];
-    if (chain.length === 1 && Math.abs(rf - rt) === 1) {
+    if (adjacent) {
       const gap = Math.min(rf, rt);
       // lanes mode starts every adjacent edge on the trunk; separation happens afterwards
-      const gy = input.lanes ? gapY(gap) : gapYFor(key, gap);
+      const gy = lanesOn ? gapY(gap) : gapYFor(key, gap);
       adjMeta.set(key, { start, end, gap });
       const cx = dummyRect.get(chain[0])!.x + 12 + gapSlot(key, gap) * 6;
       points.push({ x: start.x, y: gy });
@@ -509,14 +514,14 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
   }
 
   // lane separation: move an edge off the trunk only when it adds no crossing and removes overlap
-  if (input.lanes) {
+  if (lanesOn) {
     for (let pass = 0; pass < 6; pass += 1) {
       let improved = false;
       for (const [key, meta] of adjMeta) {
         const current = routes.get(key)!;
         const others = [...routes.entries()].filter(([other]) => other !== key).map(([, route]) => route);
         const cost = (route: Point[]) => ({
-          crossings: others.filter((other) => polylinesCross(route, other)).length,
+          crossings: others.reduce((sum, other) => sum + crossingPoints(route, other).length, 0),
           overlaps: others.filter((other) => collinearOverlap(route, other) >= 24).length,
         });
         const base = cost(current);
@@ -536,7 +541,39 @@ export function layoutSugiyama(input: DiagramInput, sizes: Map<string, Size>): S
       if (!improved) break;
     }
   }
+  return routes;
+  };
 
-  const finalRoutes = separateOverlaps(routes);
+  // lanes are an optimisation: keep them only when they do not make the picture worse
+  const crossingCount = (routes: Map<string, Point[]>): number => {
+    const list = [...routes.entries()].filter(([key]) => {
+      const [from, to] = key.split("->");
+      return rankOf.has(from) && rankOf.has(to);
+    });
+    let total = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) total += crossingPoints(list[i][1], list[j][1]).length;
+    }
+    return total;
+  };
+  const throughCount = (routes: Map<string, Point[]>): number => {
+    let total = 0;
+    for (const [key, route] of routes) {
+      const [from, to] = key.split("->");
+      if (!rankOf.has(from) || !rankOf.has(to)) continue;
+      if ([...nodes.entries()].some(([id, rect]) => id !== from && id !== to && polylineHitsRect(route, rect))) total += 1;
+    }
+    return total;
+  };
+
+  let routes = buildRoutes(false);
+  if (input.lanes) {
+    const lanesRoutes = buildRoutes(true);
+    if (crossingCount(lanesRoutes) <= crossingCount(routes) && throughCount(lanesRoutes) <= throughCount(routes)) {
+      routes = lanesRoutes;
+    }
+  }
+
+  const finalRoutes = separateOverlaps(routes, [...nodes.values()]);
   return { nodes, frames, bounds, order: groupOrder, routes: finalRoutes, hops: computeHops(finalRoutes) };
 }
