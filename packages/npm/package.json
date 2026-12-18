@@ -1,0 +1,25 @@
+{
+  "name": "doodle-ai-board",
+  "version": "2.0.0",
+  "description": "本地优先的人机协作画板：AI 通过 MCP 提交意图命令，人在画布上编辑",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "doodle": "bin/doodle.mjs",
+    "doodle-mcp": "bin/doodle-mcp.mjs",
+    "doodle-cli": "bin/doodle-cli.mjs"
+  },
+  "files": ["bin", "dist", "client", "README.md", "LICENSE"],
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@fastify/static": "^8.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "fastify": "^5.4.0",
+    "ws": "^8.18.3"
+  },
+  "repository": { "type": "git", "url": "https://github.com/2648782102/Doodle.git" },
+  "homepage": "https://github.com/2648782102/Doodle#readme",
+  "keywords": ["mcp", "diagram", "whiteboard", "canvas", "ai", "agent"],
+  "publishConfig": { "access": "public" }
+}

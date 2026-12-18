@@ -10,7 +10,7 @@ import { setupBoardSocket } from "./sync/board-socket.js";
 const HOST = process.env.HOST ?? "127.0.0.1";
 const PORT = Number(process.env.PORT ?? 8787);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const CLIENT_DIST = path.resolve(HERE, "../../client/dist");
+const CLIENT_DIST = process.env.DOODLE_CLIENT_DIST ?? path.resolve(HERE, "../../client/dist");
 const DATA_DIR = process.env.DOODLE_DATA_DIR ?? path.resolve(HERE, "../../data");
 
 export async function startServer() {

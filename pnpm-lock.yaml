@@ -243,6 +243,24 @@ importers:
         specifier: ^4.1.0
         version: 4.6.7
 
+  packages/npm:
+    dependencies:
+      '@fastify/static':
+        specifier: ^8.0.0
+        version: 8.3.0
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.0
+        version: 1.32.2(zod@4.6.7)
+      '@resvg/resvg-js':
+        specifier: ^2.6.2
+        version: 2.6.2
+      fastify:
+        specifier: ^5.4.0
+        version: 5.12.9
+      ws:
+        specifier: ^8.18.3
+        version: 8.23.2
+
   packages/server:
     dependencies:
       '@doodle/contracts':
