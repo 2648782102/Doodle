@@ -42,6 +42,25 @@ export const RELATION_KINDS = ["依赖", "导致", "属于", "对比", "下一�
 export const VIEW_LEVELS = ["summary", "structure", "full"] as const;
 export const SNAPSHOT_VERSION = 1;
 
+export const CONTRACT_VERSION = "3.2.0";
+
+/** Hard limits enforced by the schemas; surfaced so callers never have to guess. */
+export const DIAGRAM_LIMITS = {
+  nodes: 30,
+  edges: 60,
+  groups: 12,
+  commandsPerBatch: 50,
+  labelMaxLength: 40,
+  groupTitleMaxLength: 40,
+  titleMaxLength: 80,
+  descriptionMaxLength: 200,
+  boardNameMaxLength: 60,
+  coordLimit: 1_000_000,
+  sizeLimit: 100_000,
+  itemTextMaxLength: 4000,
+  itemsPerBoard: 5000,
+} as const;
+
 export type Actor = (typeof ACTORS)[number];
 export type ItemType = (typeof ITEM_TYPES)[number];
 export type ConnectorSide = (typeof CONNECTOR_SIDES)[number];
@@ -283,7 +302,7 @@ const itemInputSchema = z.object({
   y: coordSchema(),
   w: sizeSchema(),
   h: sizeSchema(),
-  text: safeText(z.string().default("")),
+  text: safeText(z.string().max(DIAGRAM_LIMITS.itemTextMaxLength)).default(""),
   color: z.string().default("#fde68a"),
   points: z.array(pointSchema).optional(),
   kind: z.enum(NODE_KINDS).optional(),
@@ -317,7 +336,7 @@ const patchSchema = z
     y: coordSchema(),
     w: sizeSchema(),
     h: sizeSchema(),
-    text: safeText(z.string()),
+    text: safeText(z.string().max(DIAGRAM_LIMITS.itemTextMaxLength)),
         color: z.string(),
         kind: z.enum(NODE_KINDS),
         relation: z.string(),
@@ -401,23 +420,6 @@ export const itemCommandsSchema = z.array(itemCommandSchema).min(1).max(50).desc
 export const diagramCommandSchema = commandSchema.options[3]!;
 /** The diagram payload itself (input of the dedicated diagram tool). */
 export const diagramInputSchema = commandSchema.options[3]!.shape.diagram;
-
-export const CONTRACT_VERSION = "3.2.0";
-
-/** Hard limits enforced by the schemas; surfaced so callers never have to guess. */
-export const DIAGRAM_LIMITS = {
-  nodes: 30,
-  edges: 60,
-  groups: 12,
-  commandsPerBatch: 50,
-  labelMaxLength: 40,
-  groupTitleMaxLength: 40,
-  titleMaxLength: 80,
-  descriptionMaxLength: 200,
-  boardNameMaxLength: 60,
-  coordLimit: 1_000_000,
-  sizeLimit: 100_000,
-} as const;
 
 /** Machine-readable contract: vocabularies, limits and JSON Schema generated from the same zod source. */
 export function schemaBundle(): {

@@ -120,4 +120,12 @@ describe("contract fuzzing", () => {
     expect(codes).toContain("DIAGRAM_SELF_LOOP");
     expect(codes).toContain("DIAGRAM_EDGE_UNKNOWN_NODE");
   });
+
+  it("caps item text length", () => {
+    const result = parseCommands([
+      { type: "item.add", actor: "ai", item: { id: "x", type: "note", x: 0, y: 0, w: 100, h: 60, text: "a".repeat(4001), color: "#fff" } },
+    ]);
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.expected).toContain("4000");
+  });
 });

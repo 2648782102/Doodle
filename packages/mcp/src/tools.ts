@@ -1,5 +1,5 @@
 import type { BoardCommand, BoardMeta, BoardState, HistoryEntry } from "@doodle/contracts";
-import { CONTRACT_VERSION, schemaBundle } from "@doodle/contracts";
+import { CONTRACT_VERSION, DIAGRAM_LIMITS, schemaBundle } from "@doodle/contracts";
 import type { z } from "zod";
 import { buildHandoff } from "./handoff.js";
 
@@ -419,7 +419,7 @@ export const GUIDE = {
     usecase: "参与者组自动居左、系统边界居右",
     flow: "简单网格（flow/timeline/compare）",
   },
-  limits: { nodes: 30, edges: 60, groups: 12, commandsPerBatch: 50, nameMaxLength: 60, groupTitleMaxLength: 40, edgeLabelMaxLength: 40, descriptionMaxLength: 200, titleMaxLength: 80 },
+  limits: DIAGRAM_LIMITS,
   examples: {
     manualLayout: {
       note: "自动版式不达标时的手工版式骨架：显式 id + 绝对坐标 + 显式 route，再 dry_run 看 metrics",

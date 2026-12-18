@@ -26,6 +26,8 @@ export class HistoryIncompleteError extends Error {
 }
 
 const HISTORY_LIMIT = 500;
+/** How many revisions keep a full snapshot in the event log (revert works inside this window). */
+const SNAPSHOT_WINDOW = 200;
 
 export interface ReplayResult {
   items: BoardItems;
@@ -34,6 +36,8 @@ export interface ReplayResult {
 
 export class BoardRepository {
   constructor(private readonly dataDir: string) {}
+
+  private readonly appends = new Map<string, number>();
 
   private snapshotPath(id: string): string {
     return path.join(this.dataDir, `${id}.json`);
@@ -131,6 +135,46 @@ export class BoardRepository {
   async appendEvent(id: string, entry: HistoryEntry): Promise<void> {
     await fs.mkdir(this.dataDir, { recursive: true });
     await fs.appendFile(this.eventsPath(id), `${JSON.stringify(entry)}\n`, "utf8");
+    const appends = (this.appends.get(id) ?? 0) + 1;
+    this.appends.set(id, appends);
+    // snapshots are what make revert exact, but they are large: keep a bounded window
+    if (appends % 100 === 0) await this.compactEvents(id);
+  }
+
+  /** Keep full snapshots only for the newest entries; older ones keep their command trail. */
+  async compactEvents(id: string, keep = SNAPSHOT_WINDOW): Promise<void> {
+    let text: string;
+    try {
+      text = await fs.readFile(this.eventsPath(id), "utf8");
+    } catch {
+      return;
+    }
+    const parsed = text
+      .split("\n")
+      .filter((line) => line.trim())
+      .map((line) => {
+        try {
+          return JSON.parse(line) as HistoryEntry;
+        } catch {
+          return null;
+        }
+      });
+    const withItems = parsed.filter((entry): entry is HistoryEntry => Boolean(entry?.items));
+    const drop = new Set(withItems.slice(0, Math.max(0, withItems.length - keep)));
+    const lines = parsed
+      .map((entry) => {
+        if (!entry) return null;
+        if (entry.items && drop.has(entry)) {
+          const { items: _items, ...rest } = entry;
+          return rest;
+        }
+        return entry;
+      })
+      .filter(Boolean)
+      .map((entry) => JSON.stringify(entry));
+    const temp = `${this.eventsPath(id)}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(temp, `${lines.join("\n")}\n`, "utf8");
+    await fs.rename(temp, this.eventsPath(id));
   }
 
   /**
@@ -172,15 +216,39 @@ export class BoardRepository {
       );
     }
 
-    let items: BoardItems = {};
-    for (const { entry } of entries) {
+    // revision 0 is always the empty board
+    if (targetRevision === 0) return { items: {}, revision: 0 };
+
+    // Start from the newest snapshot at or before the target; entries after it are replayed.
+    // Logs written before snapshots existed have none at all and are replayed from empty.
+    const anySnapshot = entries.some(({ entry }) => Boolean(entry.items));
+    let start = -1;
+    for (let index = 0; index < entries.length; index += 1) {
+      const { entry } = entries[index];
       if (entry.revision > targetRevision) break;
-      // revert entries are state snapshots, not command batches
+      if (entry.items && typeof entry.items === "object") start = index;
+    }
+    if (start === -1 && anySnapshot) {
+      throw new HistoryIncompleteError(`revision ${targetRevision} of board ${id} is outside the retained snapshot window`);
+    }
+
+    let items: BoardItems = start >= 0 ? (entries[start].entry.items as BoardItems) : {};
+    for (let index = start >= 0 ? start + 1 : 0; index < entries.length; index += 1) {
+      const { entry } = entries[index];
+      if (entry.revision > targetRevision) break;
+      // snapshots (including revert entries) replace the state outright
       if (entry.items && typeof entry.items === "object") {
         items = entry.items;
         continue;
       }
       const commands = Array.isArray(entry.commands) ? entry.commands : [];
+      // without a snapshot, anything that mints ids or replaces the board cannot be replayed faithfully
+      const unreplayable =
+        entry.type === "revert" ||
+        commands.some((command) => command.type === "diagram" || (command.type === "item.add" && !command.item.id));
+      if (unreplayable) {
+        throw new HistoryIncompleteError(`revision ${entry.revision} of board ${id} is outside the retained snapshot window`);
+      }
       if (!commands.length) continue;
       items = applyCommandsToItems(items, commands, typeof entry.timestamp === "number" ? entry.timestamp : Date.now()).items;
     }

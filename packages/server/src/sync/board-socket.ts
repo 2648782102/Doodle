@@ -9,7 +9,14 @@ export interface BoardBroadcaster {
 }
 
 export function setupBoardSocket(server: http.Server, service: BoardService): BoardBroadcaster {
-  const wss = new WebSocketServer({ server, path: "/ws" });
+  // Only pages served from this machine may open the socket: otherwise any website the
+  // user visits could read the board (cross-site WebSocket hijacking).
+  const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+  const wss = new WebSocketServer({
+    server,
+    path: "/ws",
+    verifyClient: (info: { origin?: string }) => !info.origin || LOCAL_ORIGIN.test(info.origin),
+  });
   const socketBoards = new WeakMap<WebSocket, string>();
 
   wss.on("connection", async (socket, request) => {

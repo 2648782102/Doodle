@@ -1,5 +1,5 @@
 import { applyCommandsToItems, diagnoseBoard, labelAnchor, measureBoard, rerouteMoved, type BoardMetrics } from "@doodle/core";
-import type { BoardCommand, BoardItems, BoardMeta, BoardState, BoardWarning, HistoryEntry, RepairError } from "@doodle/contracts";
+import { DIAGRAM_LIMITS, type BoardCommand, type BoardItems, type BoardMeta, type BoardState, type BoardWarning, type HistoryEntry, type RepairError } from "@doodle/contracts";
 import { BoardRepository } from "../repos/board-repo.js";
 
 const HISTORY_LIMIT = 500;
@@ -155,6 +155,15 @@ export class BoardService {
         added.add(itemId);
         present.add(itemId);
       }
+    }
+    if (present.size > DIAGRAM_LIMITS.itemsPerBoard) {
+      return {
+        code: "BOARD_ITEM_LIMIT",
+        path: "commands",
+        expected: `at most ${DIAGRAM_LIMITS.itemsPerBoard} items per board`,
+        fix: "remove items or draw into another board",
+        received: String(present.size),
+      };
     }
     return null;
   }

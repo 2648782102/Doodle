@@ -6,12 +6,43 @@
 
 ```bash
 pnpm install
-pnpm dev
+pnpm build      # 构建客户端与运行时
+pnpm start      # 启动服务（一个进程同时提供页面、API 和 WebSocket）
 ```
 
-一个进程同时提供页面、API 和 WebSocket。
-
 画板地址：<http://127.0.0.1:8787?board=default>
+
+开发模式：`pnpm dev`（客户端热更新 + 服务端 tsx）。
+
+### 接入 MCP 客户端
+
+先 `pnpm build:runtime`（或 `pnpm build`），然后在 MCP 客户端配置里加：
+
+```json
+{
+  "mcpServers": {
+    "doodle": {
+      "command": "node",
+      "args": ["<仓库路径>/packages/mcp/dist/index.js"],
+      "env": {
+        "DOODLE_URL": "http://127.0.0.1:8787",
+        "DOODLE_BOARD": "default"
+      }
+    }
+  }
+}
+```
+
+`DOODLE_BOARD` 只是默认画板；每个工具都接受 `board` 参数，`board_create` 之后直接传 id 即可。
+
+### 运行边界（本地单机工具）
+
+- 单进程、单文件存储：数据在 `packages/data`（`DOODLE_DATA_DIR` 可改），不要同时起两个实例
+- 默认只监听 `127.0.0.1`（`HOST` 可改）；**没有鉴权**，不要暴露到网络
+- WebSocket 只接受本机来源（localhost / 127.0.0.1）
+- 端口 `PORT`（默认 8787）
+- 限制：节点 ≤ 30、边 ≤ 60、分组 ≤ 12、每批命令 ≤ 50、文本 ≤ 4000 字、每板 ≤ 5000 对象、
+  坐标 ≤ 1e6、尺寸 ≤ 1e5；事件日志只为最近 200 个 revision 保留完整快照（更早的 revision 不能回滚）
 
 ## 功能
 
